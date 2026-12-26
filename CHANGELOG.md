@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### Browser Version (WebGL 2)
+- `build/build-webgl.sh` and `build/build-webgl.ps1` build the game for the browser from `src/` alone: they generate a Unity 2022.3 project, and `NightflowWebGLBuild` creates the scene, configs, URP asset and player settings. The build stops if the scene is incomplete instead of producing a black page. See [build/README.md](build/README.md)
+- Web page template with a loading screen, a start button (browsers allow sound and keyboard capture only after a click) and full screen
+- `WireframeMeshBuilder` - Bakes triangle edges into the mesh, because WebGL 2 has no geometry shaders. The wireframe shaders look the same on every platform. Covered by `WireframeMeshBuilderTests`
+- `GamepadButtons` - Button numbering for browsers and for XInput. Covered by `GamepadButtonsTests`
+
+#### Traffic Collisions
+- **VehicleCollisionSystem** - Traffic and emergency vehicles are solid. Hitting traffic dents the car by closing speed and wrecks it above 25 m/s (`CrashReason.VehicleCollision`, "TRAFFIC COLLISION" on the summary screen). Emergency vehicles shove the player into the next lane and wipe the risk multiplier; they only wreck a player who is braking, slower than 20 m/s or more than 60% damaged (spec 04)
+- **VehicleContact** - The rules as pure logic: which side two cars met on, how hard, when it wrecks, and the speed for following a car (`VehicleContactTests`)
+- **WayThrough** - Keeps moving cars from closing all four lanes in front of the player: the one in the way hurries on or changes lanes (`WayThroughTests`)
+- Traffic keeps its distance to the car ahead and only changes into a lane with room; the autopilot does the same (`AutopilotLogic.TrafficThreat`)
+
 #### Momentum Without Terminal Velocity
 - **VehicleDynamics** - One pure, unit-tested home for how the car builds speed and how it loses control (`VehicleDynamicsTests`, including the tightest bend the track generator can actually build). There is no top speed in any mode: while the player drives, the run carries the car at a pace that keeps climbing (`25 + 0.25·t²/(t + 30) + 0.0012·d` m/s: ~195 km/h at 2 min, ~340 km/h at 4 min, ~505 km/h at 6 min). Throttle boosts above it (shrinking with speed, never zero), the brake trims it but never below 70% of the pace (held, it trails that floor as it rises), and nothing slows the car on its own
 - **Grip and loss of control** - Grip falls with speed (the car goes light: halved at 140 m/s) while corners (`v²·curvature`) and lane changes load the tyres more. Past the limit the car runs wide and the rear steps out; catch it (brake, counter-steer, stop asking) or slide past the survivable slip angle for the speed and the run ends with the new `LOST CONTROL` crash. Slow spins stay survivable; the handbrake gets riskier as the momentum builds. The generated road's tightest bends (it reaches R = 300 m only for a metre or two at segment joins) start to slide at ~97 m/s and spin out without a correction at ~120 m/s; lane changes on a straight slide from ~108 m/s and spin out at ~140 m/s
@@ -28,6 +40,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Hazard.Lane` (lane stored at spawn) and `ScoreSummary.HazardsHit`
 
 ### Fixed
+
+#### Browser Version (WebGL 2)
+- Neon wires exploded into white blobs with multisampling: pixels shaded just outside a triangle have negative edge coordinates, and the glow grew without limit there
+- Bloom washed each car out into a glowing ball; vehicle, lane-marking and hazard glow is lower, and colors brighter than white keep their hue
+- Lane markings, tunnel walls, overpass pillars and barriers faced away from the camera and were invisible; edge lines cut the inside of bends by up to 1.4 m; dashes varied from 0.3 to 4.5 m and are now 3 m everywhere
+- Tunnel and overpass meshes were never removed and piled up for the whole run; the tunnel ceiling hung 5 m above its lights and let the city shine through
+- The road climbed or sank without limit (hundreds of metres within 10 km); slopes now lean back toward level (`TrackGenerationSystem.CenteredPitchChange`)
+- Cars, hazards and lights rode up to 0.45 m above or below the road on slopes, and the ghost up to 11 m from its real place: all of them now use `SplineUtilities.ParameterAtZ`
+- Emergency vehicles drove beside the road instead of in a lane
+- Traffic slowed for a hazard or an emergency vehicle and never sped up again; cars drove through each other; cars that outran a slow player counted toward the traffic limit forever and left the road empty
+- Ghost mode never showed a ghost: recording never started. It now replays the previous run's path
+- Moon, stars, ground fog, speed lines and tire smoke were outside the view distance, drawn in the wrong order or never emitted
+- The leaderboard was always empty, the settings for speedometer, damage display, HUD scale and km/h or mph did nothing, and several symbols were missing from the font
+- A wreck coasting into the next road segment earned the perfect-segment bonus; the crash camera rose through tunnel ceilings
 
 #### Smooth Play
 - Lane changes crawled: the lateral position step was multiplied by `dt` twice (~0.03 at 60 fps), so a lane change took ~18 s and depended on the frame rate. Lateral motion now integrates properly in fixed sub-steps (identical at 30/60/144 fps) and the lane spring tracks the lane-change blend's velocity, so the car follows it without lag
@@ -102,6 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Always Included Shaders registration** - Setup wizard and play-mode auto-setup register all runtime-found Nightflow shaders in GraphicsSettings so player builds don't strip them
 
 ### Changed
+
+#### Roadside City
+- The mesh-based building, city light and skyline systems are switched off (`[DisableAutoCreation]`): nothing drew their output, and they cost time every frame. `CitySkylineRenderer` draws the skyline
 
 #### No Top Speed
 - `GameConstants.MaxForwardSpeed` (80 m/s) is a reference speed, not a cap; traffic stays under 65% of it, so the player pulls further ahead of traffic as the run builds

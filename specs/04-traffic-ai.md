@@ -120,9 +120,31 @@ Only crash if:
 Otherwise:
 - Heavy shake
 - Forced lane displacement
-- Score ends
+- Score ends (the risk multiplier drops to 0; the run goes on)
 
 Emergency vehicles should feel invincible, not lethal.
+
+As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Only a hit from behind can wreck the player. The forced lane change takes 0.45 s and goes to a neighbouring lane without a car alongside; an emergency vehicle that finds none stays behind the bumper and changes lanes itself.
+
+---
+
+## Traffic Collisions
+
+> **Source:** `src/Systems/Core/VehicleContact.cs`, `src/Systems/Simulation/VehicleCollisionSystem.cs`
+
+- A hit counts by **closing speed**, not by the player's speed: tapping a car at 60 m/s that drives 55 m/s is a 5 m/s hit
+- Below 2 m/s the cars only push each other apart
+- Up to 25 m/s the hit dents the car (severity 0.9) and costs 30% of the closing speed
+- Above 25 m/s it wrecks the car: crash reason `VehicleCollision`
+- The other car is knocked up to the player's speed and then changes lanes to get out of the way
+- The same car can hurt the player again after 0.5 s
+- Cars never overlap: the other car gives way, also to a wreck coasting through the crash sequence
+
+### Leaving a way through
+
+Hazard rows are placed so that a lane stays open (spec 05), but moving cars line up on their own. Five times a second `WayThrough` looks 6 s ahead and tries every sequence of lane changes the steering allows. If none gets the player through, the car whose absence would open a way hurries on (up to 1.6 times its cruise speed) or changes lanes.
+
+Traffic also keeps its distance to the car ahead, the player included, and only changes into a lane with room for it. The player coming up from behind counts from 2.5 s away.
 
 ### Default Parameters
 

@@ -86,6 +86,9 @@ namespace Nightflow.Audio
         private List<AudioSource> oneShotPool;
         private int nextOneShotIndex;
 
+        // Sounds already reported as missing
+        private readonly HashSet<string> missingClips = new HashSet<string>();
+
         // Persistent sources
         private AudioSource[] engineSources;   // Idle, Low, Mid, High
         private AudioSource tireRollSource;
@@ -466,7 +469,7 @@ namespace Nightflow.Audio
 
             if (clip == null)
             {
-                Debug.LogWarning($"[AudioManager] Missing audio clip for UI sound type: {evt.Type}");
+                WarnMissingClip($"UI sound type: {evt.Type}");
                 return;
             }
 
@@ -512,7 +515,7 @@ namespace Nightflow.Audio
 
             if (clip == null)
             {
-                Debug.LogWarning($"[AudioManager] Missing audio clip for collision sound type: {evt.Type}");
+                WarnMissingClip($"collision sound type: {evt.Type}");
                 return;
             }
 
@@ -551,6 +554,15 @@ namespace Nightflow.Audio
             }
         }
 
+        /// <summary>
+        /// Reports a missing clip once; UI sounds can ask for one many times a second.
+        /// </summary>
+        private void WarnMissingClip(string sound)
+        {
+            if (missingClips.Add(sound))
+                Debug.LogWarning($"[AudioManager] Missing audio clip for {sound}");
+        }
+
         private void PlayOneShot(OneShotAudioRequest request)
         {
             var source = GetPooledSource();
@@ -559,7 +571,7 @@ namespace Nightflow.Audio
             AudioClip clip = GetClipByID(request.ClipID);
             if (clip == null)
             {
-                Debug.LogWarning($"[AudioManager] Missing audio clip for clip ID: {request.ClipID}");
+                WarnMissingClip($"clip ID: {request.ClipID}");
                 return;
             }
 

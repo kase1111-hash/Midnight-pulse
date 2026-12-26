@@ -86,6 +86,7 @@ namespace Nightflow.Systems
         // Crash camera
         private const float CrashZoomResponse = 2f;       // 1/s
         private const float CrashMaxDistance = 20f;       // max zoom distance
+        private const float CrashTunnelHeight = 4.2f;     // meters above vehicle; tunnel ceilings are 6 m above the road
 
         // Environment offsets (fork pull-back etc.) decay back to neutral
         private const float EnvironmentOffsetDecay = 2f;  // 1/s
@@ -368,7 +369,9 @@ namespace Nightflow.Systems
                     // =========================================================
                     camera.ValueRW.Mode = CameraMode.Crash;
                     targetDistance = CrashMaxDistance;
-                    targetHeight = BaseHeight * 2f;
+                    targetHeight = UnderTunnelCeiling(ref state, playerPos.z)
+                        ? CrashTunnelHeight
+                        : BaseHeight * 2f;
                     targetFOV = camera.ValueRO.FOV;
                     distanceResponse = CrashZoomResponse;
                     heightResponse = CrashZoomResponse;
@@ -472,6 +475,23 @@ namespace Nightflow.Systems
                     ? targetRot
                     : math.slerp(camera.ValueRO.Rotation, targetRot, VehicleDynamics.Damp(LookResponse, deltaTime));
             }
+        }
+
+        /// <summary>
+        /// Whether the crash camera, which stays behind the wreck, is or will
+        /// come to be inside a tunnel.
+        /// </summary>
+        private bool UnderTunnelCeiling(ref SystemState state, float wreckZ)
+        {
+            foreach (var segment in SystemAPI.Query<RefRO<TrackSegment>>().WithAll<TrackSegmentTag>())
+            {
+                if (segment.ValueRO.Type == (int)TrackSegmentType.Tunnel &&
+                    segment.ValueRO.StartZ < wreckZ &&
+                    segment.ValueRO.EndZ > wreckZ - CrashMaxDistance)
+                    return true;
+            }
+
+            return false;
         }
     }
 

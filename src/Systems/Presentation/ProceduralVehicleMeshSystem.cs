@@ -30,26 +30,32 @@ namespace Nightflow.Systems
         /// <summary>Glow intensity multiplier.</summary>
         public float GlowIntensity;
 
-        /// <summary>Last applied front damage (for change detection).</summary>
+        /// <summary>Front dent depth in the current mesh [0, 1] (for change detection).</summary>
         public float LastFrontDamage;
 
-        /// <summary>Last applied rear damage.</summary>
+        /// <summary>Rear dent depth in the current mesh.</summary>
         public float LastRearDamage;
 
-        /// <summary>Last applied left damage.</summary>
+        /// <summary>Left dent depth in the current mesh.</summary>
         public float LastLeftDamage;
 
-        /// <summary>Last applied right damage.</summary>
+        /// <summary>Right dent depth in the current mesh.</summary>
         public float LastRightDamage;
 
-        /// <summary>Last applied total damage.</summary>
-        public float LastTotalDamage;
+        /// <summary>World time of the last damage rebuild (limits how often the mesh is uploaded).</summary>
+        public float LastRebuildTime;
 
         /// <summary>Vehicle length for damage zone calculation.</summary>
         public float VehicleLength;
 
         /// <summary>Vehicle width for damage zone calculation.</summary>
         public float VehicleWidth;
+
+        /// <summary>
+        /// Increases whenever the vertex buffer changes. The renderer rebuilds
+        /// its cached mesh when this differs from the revision it was built from.
+        /// </summary>
+        public int Revision;
     }
 
     /// <summary>
@@ -88,6 +94,17 @@ namespace Nightflow.Systems
         private static readonly float4 BrakeLightColor = new float4(1f, 0.1f, 0.1f, 1f);      // Bright red
 
         // =====================================================================
+        // Body Styles (see VehicleMeshData.BodyStyle)
+        // =====================================================================
+
+        // Internal: ProceduralMeshInitSystem gives the player and emergency vehicles theirs
+        internal const int SedanStyle = 0;
+        private const int SUVStyle = 1;
+        private const int TruckStyle = 2;
+        internal const int PoliceStyle = 3;
+        private const int AmbulanceStyle = 4;
+
+        // =====================================================================
         // Vehicle Dimensions (meters)
         // =====================================================================
 
@@ -113,6 +130,7 @@ namespace Nightflow.Systems
         private const float HeadlightRadius = 0.12f;
         private const float TaillightWidth = 0.2f;
         private const float TaillightHeight = 0.08f;
+        private const float LightProudness = 0.02f;     // Lights sit this far outside the body, or it hides them
 
         [BurstCompile]
         public void OnCreate(ref SystemState state)
@@ -133,16 +151,10 @@ namespace Nightflow.Systems
                     var vertices = SystemAPI.GetBuffer<MeshVertex>(entity);
                     var triangles = SystemAPI.GetBuffer<MeshTriangle>(entity);
                     var subMeshes = SystemAPI.GetBuffer<SubMeshRange>(entity);
-                    vertices.Clear();
-                    triangles.Clear();
-                    subMeshes.Clear();
 
-                    GenerateVehicleMesh(vertices, triangles, subMeshes, PlayerColor, 0, 1.5f, true);
-                    meshData.ValueRW.IsGenerated = true;
-                    meshData.ValueRW.WireframeColor = PlayerColor;
-                    meshData.ValueRW.GlowIntensity = 1.5f;
-                    meshData.ValueRW.VehicleLength = SedanLength;
-                    meshData.ValueRW.VehicleWidth = SedanWidth;
+                    // Always the sedan, as the init system asks for
+                    InitializeMesh(ref meshData.ValueRW, vertices, triangles, subMeshes,
+                                   SedanStyle, PlayerColor, 1.5f);
                 }
             }
 
@@ -157,16 +169,10 @@ namespace Nightflow.Systems
                     var vertices = SystemAPI.GetBuffer<MeshVertex>(entity);
                     var triangles = SystemAPI.GetBuffer<MeshTriangle>(entity);
                     var subMeshes = SystemAPI.GetBuffer<SubMeshRange>(entity);
-                    vertices.Clear();
-                    triangles.Clear();
-                    subMeshes.Clear();
 
-                    // Vary body style based on some property
-                    int bodyStyle = meshData.ValueRO.BodyStyle;
-                    GenerateVehicleMesh(vertices, triangles, subMeshes, TrafficColor, bodyStyle, 1.0f, true);
-                    meshData.ValueRW.IsGenerated = true;
-                    meshData.ValueRW.WireframeColor = TrafficColor;
-                    meshData.ValueRW.GlowIntensity = 1.0f;
+                    // Sedan, SUV or truck, as picked at spawn
+                    InitializeMesh(ref meshData.ValueRW, vertices, triangles, subMeshes,
+                                   meshData.ValueRO.BodyStyle, TrafficColor, 1.0f);
                 }
             }
 
@@ -181,17 +187,12 @@ namespace Nightflow.Systems
                     var vertices = SystemAPI.GetBuffer<MeshVertex>(entity);
                     var triangles = SystemAPI.GetBuffer<MeshTriangle>(entity);
                     var subMeshes = SystemAPI.GetBuffer<SubMeshRange>(entity);
-                    vertices.Clear();
-                    triangles.Clear();
-                    subMeshes.Clear();
 
-                    // Police or ambulance based on body style
-                    int bodyStyle = meshData.ValueRO.BodyStyle;
-                    float4 color = bodyStyle == 3 ? PoliceBlue : AmbulanceRed;
-                    GenerateEmergencyVehicleMesh(vertices, triangles, subMeshes, bodyStyle, 1.2f);
-                    meshData.ValueRW.IsGenerated = true;
-                    meshData.ValueRW.WireframeColor = color;
-                    meshData.ValueRW.GlowIntensity = 1.2f;
+                    // Police unless spawned as an ambulance: the traffic styles have no light bar
+                    int bodyStyle = meshData.ValueRO.BodyStyle == AmbulanceStyle ? AmbulanceStyle : PoliceStyle;
+                    float4 color = bodyStyle == PoliceStyle ? PoliceBlue : AmbulanceRed;
+                    InitializeMesh(ref meshData.ValueRW, vertices, triangles, subMeshes,
+                                   bodyStyle, color, 1.2f);
                 }
             }
 
@@ -206,22 +207,77 @@ namespace Nightflow.Systems
                     var vertices = SystemAPI.GetBuffer<MeshVertex>(entity);
                     var triangles = SystemAPI.GetBuffer<MeshTriangle>(entity);
                     var subMeshes = SystemAPI.GetBuffer<SubMeshRange>(entity);
-                    vertices.Clear();
-                    triangles.Clear();
-                    subMeshes.Clear();
 
-                    GenerateVehicleMesh(vertices, triangles, subMeshes, GhostColor, 0, 0.6f, false);
-                    meshData.ValueRW.IsGenerated = true;
-                    meshData.ValueRW.WireframeColor = GhostColor;
-                    meshData.ValueRW.GlowIntensity = 0.6f;
+                    InitializeMesh(ref meshData.ValueRW, vertices, triangles, subMeshes,
+                                   SedanStyle, GhostColor, 0.6f, generateLights: false);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Records the vehicle's look and generates its first, undamaged mesh.
+        /// </summary>
+        private static void InitializeMesh(
+            ref VehicleMeshData meshData,
+            DynamicBuffer<MeshVertex> vertices,
+            DynamicBuffer<MeshTriangle> triangles,
+            DynamicBuffer<SubMeshRange> subMeshes,
+            int bodyStyle,
+            float4 color,
+            float glowIntensity,
+            bool generateLights = true)
+        {
+            meshData.BodyStyle = bodyStyle;
+            meshData.WireframeColor = color;
+            meshData.GlowIntensity = glowIntensity;
+            GetVehicleDimensions(bodyStyle, out meshData.VehicleLength, out meshData.VehicleWidth,
+                                 out _, out _, out _, out _);
+
+            GenerateUndamagedMesh(meshData, vertices, triangles, subMeshes, generateLights);
+
+            // The new mesh has no dents, so any damage must be applied again
+            meshData.LastFrontDamage = 0f;
+            meshData.LastRearDamage = 0f;
+            meshData.LastLeftDamage = 0f;
+            meshData.LastRightDamage = 0f;
+
+            meshData.IsGenerated = true;
+            meshData.Revision++;
+        }
+
+        /// <summary>
+        /// Replaces the buffers with the undamaged shape of an initialized vehicle.
+        /// VehicleDamageVisualsSystem dents this shape instead of the current one,
+        /// so dents never pile up and a repaired car gets its exact shape back.
+        /// The caller must raise VehicleMeshData.Revision.
+        /// </summary>
+        internal static void GenerateUndamagedMesh(
+            in VehicleMeshData meshData,
+            DynamicBuffer<MeshVertex> vertices,
+            DynamicBuffer<MeshTriangle> triangles,
+            DynamicBuffer<SubMeshRange> subMeshes,
+            bool generateLights = true)
+        {
+            vertices.Clear();
+            triangles.Clear();
+            subMeshes.Clear();
+
+            if (meshData.BodyStyle == PoliceStyle || meshData.BodyStyle == AmbulanceStyle)
+            {
+                GenerateEmergencyVehicleMesh(vertices, triangles, subMeshes,
+                                             meshData.BodyStyle, meshData.GlowIntensity);
+            }
+            else
+            {
+                GenerateVehicleMesh(vertices, triangles, subMeshes, meshData.WireframeColor,
+                                    meshData.BodyStyle, meshData.GlowIntensity, generateLights);
             }
         }
 
         /// <summary>
         /// Generates a wireframe vehicle mesh with headlights and taillights.
         /// </summary>
-        private void GenerateVehicleMesh(
+        private static void GenerateVehicleMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -276,37 +332,46 @@ namespace Nightflow.Systems
         /// <summary>
         /// Generates an emergency vehicle with light bar.
         /// </summary>
-        private void GenerateEmergencyVehicleMesh(
+        private static void GenerateEmergencyVehicleMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             int bodyStyle,
             float glowIntensity)
         {
-            float4 primaryColor = bodyStyle == 3 ? PoliceBlue : AmbulanceWhite;
-            float4 secondaryColor = bodyStyle == 3 ? PoliceRed : AmbulanceRed;
+            float4 primaryColor = bodyStyle == PoliceStyle ? PoliceBlue : AmbulanceWhite;
+            float4 secondaryColor = bodyStyle == PoliceStyle ? PoliceRed : AmbulanceRed;
 
             float length, width, height, hoodHeight, roofStart, roofEnd;
-            GetVehicleDimensions(bodyStyle == 4 ? 2 : 0, out length, out width, out height,
+            GetVehicleDimensions(bodyStyle, out length, out width, out height,
                                  out hoodHeight, out roofStart, out roofEnd);
 
             // Generate body with alternating colors for emergency look
             GenerateEmergencyBodyGeometry(vertices, triangles, primaryColor, secondaryColor,
                                          glowIntensity, length, width, height, hoodHeight, roofStart, roofEnd);
 
-            // Generate light bar on roof
+            // Generate light bar on roof: its housing ends the body, its lamps start the lights
             GenerateLightBar(vertices, triangles, length, width, height, roofStart, roofEnd,
-                            primaryColor, secondaryColor);
+                            primaryColor, secondaryColor, out int lightsStartIndex);
 
             // Generate headlights and taillights
             GenerateHeadlights(vertices, triangles, length, width, hoodHeight);
             GenerateTaillights(vertices, triangles, length, width, hoodHeight);
 
+            // Add body sub-mesh
             subMeshes.Add(new SubMeshRange
             {
                 StartIndex = 0,
-                IndexCount = triangles.Length,
+                IndexCount = lightsStartIndex,
                 MaterialType = 8 // Emergency vehicle
+            });
+
+            // Add lights sub-mesh: the renderer draws this type glowing
+            subMeshes.Add(new SubMeshRange
+            {
+                StartIndex = lightsStartIndex,
+                IndexCount = triangles.Length - lightsStartIndex,
+                MaterialType = 7 // Vehicle lights
             });
         }
 
@@ -316,7 +381,7 @@ namespace Nightflow.Systems
         {
             switch (bodyStyle)
             {
-                case 1: // SUV
+                case SUVStyle:
                     length = SUVLength;
                     width = SUVWidth;
                     height = SUVHeight;
@@ -324,7 +389,8 @@ namespace Nightflow.Systems
                     roofStart = 1.0f;
                     roofEnd = 4.0f;
                     break;
-                case 2: // Truck/Van
+                case TruckStyle:
+                case AmbulanceStyle: // Built on the van
                     length = TruckLength;
                     width = TruckWidth;
                     height = TruckHeight;
@@ -332,7 +398,7 @@ namespace Nightflow.Systems
                     roofStart = 0.8f;
                     roofEnd = 5.0f;
                     break;
-                default: // Sedan
+                default: // Sedan, police
                     length = SedanLength;
                     width = SedanWidth;
                     height = SedanHeight;
@@ -412,18 +478,19 @@ namespace Nightflow.Systems
                     bodyWidth *= 0.95f;
 
                 // Generate 8 vertices for this cross-section
-                // Bottom left corner and go clockwise
+                // Bottom left corner and go clockwise (seen from the front, over the roof).
+                // The two bottom corners lean down so the underside has outward normals too.
                 float groundY = 0.15f; // Slight ground clearance
                 float wheelWellY = 0.4f;
 
-                vertices.Add(new MeshVertex { Position = new float3(-bodyWidth, groundY, z), Normal = new float3(-1, 0, 0), UV = new float2(0, s / 4f), Color = wireColor });
+                vertices.Add(new MeshVertex { Position = new float3(-bodyWidth, groundY, z), Normal = new float3(-1, -0.3f, 0), UV = new float2(0, s / 4f), Color = wireColor });
                 vertices.Add(new MeshVertex { Position = new float3(-bodyWidth, wheelWellY, z), Normal = new float3(-1, 0, 0), UV = new float2(0.15f, s / 4f), Color = wireColor });
                 vertices.Add(new MeshVertex { Position = new float3(-bodyWidth, h * 0.7f, z), Normal = new float3(-1, 0.3f, 0), UV = new float2(0.3f, s / 4f), Color = wireColor });
                 vertices.Add(new MeshVertex { Position = new float3(-bodyWidth * 0.9f, h, z), Normal = new float3(-0.3f, 1, 0), UV = new float2(0.5f, s / 4f), Color = wireColor });
                 vertices.Add(new MeshVertex { Position = new float3(bodyWidth * 0.9f, h, z), Normal = new float3(0.3f, 1, 0), UV = new float2(0.5f, s / 4f), Color = wireColor });
                 vertices.Add(new MeshVertex { Position = new float3(bodyWidth, h * 0.7f, z), Normal = new float3(1, 0.3f, 0), UV = new float2(0.7f, s / 4f), Color = wireColor });
                 vertices.Add(new MeshVertex { Position = new float3(bodyWidth, wheelWellY, z), Normal = new float3(1, 0, 0), UV = new float2(0.85f, s / 4f), Color = wireColor });
-                vertices.Add(new MeshVertex { Position = new float3(bodyWidth, groundY, z), Normal = new float3(1, 0, 0), UV = new float2(1, s / 4f), Color = wireColor });
+                vertices.Add(new MeshVertex { Position = new float3(bodyWidth, groundY, z), Normal = new float3(1, -0.3f, 0), UV = new float2(1, s / 4f), Color = wireColor });
             }
 
             // Generate triangles connecting sections
@@ -441,14 +508,14 @@ namespace Nightflow.Systems
                     int tl = nextSectionStart + v;
                     int tr = nextSectionStart + nextV;
 
-                    // Two triangles per quad
+                    // Two triangles per quad, clockwise from outside: the shader culls back faces
                     triangles.Add(new MeshTriangle { Index = bl });
-                    triangles.Add(new MeshTriangle { Index = tl });
                     triangles.Add(new MeshTriangle { Index = tr });
+                    triangles.Add(new MeshTriangle { Index = tl });
 
                     triangles.Add(new MeshTriangle { Index = bl });
-                    triangles.Add(new MeshTriangle { Index = tr });
                     triangles.Add(new MeshTriangle { Index = br });
+                    triangles.Add(new MeshTriangle { Index = tr });
                 }
             }
 
@@ -462,8 +529,8 @@ namespace Nightflow.Systems
             {
                 int nextV = (v + 1) % vertsPerSection;
                 triangles.Add(new MeshTriangle { Index = frontCenter });
-                triangles.Add(new MeshTriangle { Index = v });
                 triangles.Add(new MeshTriangle { Index = nextV });
+                triangles.Add(new MeshTriangle { Index = v });
             }
 
             // Rear cap
@@ -476,8 +543,8 @@ namespace Nightflow.Systems
             {
                 int nextV = (v + 1) % vertsPerSection;
                 triangles.Add(new MeshTriangle { Index = rearCenter });
-                triangles.Add(new MeshTriangle { Index = rearSectionStart + nextV });
                 triangles.Add(new MeshTriangle { Index = rearSectionStart + v });
+                triangles.Add(new MeshTriangle { Index = rearSectionStart + nextV });
             }
         }
 
@@ -509,16 +576,17 @@ namespace Nightflow.Systems
         {
             float hw = width * 0.5f;
             float hl = length * 0.5f;
-            float frontZ = hl - 0.05f; // Slightly recessed
+            float frontZ = hl + LightProudness;
+            float headY = hoodHeight * 0.5f; // Clear of the bumper's top edge at 0.7 of the hood height
 
             // Left headlight
             GenerateCircularLight(vertices, triangles,
-                new float3(-hw * 0.7f, hoodHeight * 0.6f, frontZ),
+                new float3(-hw * 0.7f, headY, frontZ),
                 HeadlightRadius, HeadlightColor, new float3(0, 0, 1));
 
             // Right headlight
             GenerateCircularLight(vertices, triangles,
-                new float3(hw * 0.7f, hoodHeight * 0.6f, frontZ),
+                new float3(hw * 0.7f, headY, frontZ),
                 HeadlightRadius, HeadlightColor, new float3(0, 0, 1));
         }
 
@@ -532,7 +600,7 @@ namespace Nightflow.Systems
         {
             float hw = width * 0.5f;
             float hl = length * 0.5f;
-            float rearZ = -hl + 0.05f; // Slightly recessed
+            float rearZ = -hl - LightProudness;
 
             float tailY = hoodHeight * 0.5f;
 
@@ -548,14 +616,16 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Generates emergency light bar on roof.
+        /// Generates emergency light bar on roof: the housing, then from
+        /// lampsStartIndex on its lamps, so they can get their own sub-mesh.
         /// </summary>
         private static void GenerateLightBar(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             float length, float width, float height,
             float roofStart, float roofEnd,
-            float4 color1, float4 color2)
+            float4 color1, float4 color2,
+            out int lampsStartIndex)
         {
             float barLength = 0.8f;
             float barWidth = width * 0.6f;
@@ -570,14 +640,17 @@ namespace Nightflow.Systems
                 new float3(barWidth * 0.5f, barHeight * 0.5f, barLength * 0.5f),
                 barColor);
 
+            lampsStartIndex = triangles.Length;
+            float lampY = barY + barHeight + LightProudness;
+
             // Left light (color1)
             GenerateCircularLight(vertices, triangles,
-                new float3(-barWidth * 0.25f, barY + barHeight, barZ),
+                new float3(-barWidth * 0.25f, lampY, barZ),
                 0.08f, color1 * 1.5f, new float3(0, 1, 0));
 
             // Right light (color2)
             GenerateCircularLight(vertices, triangles,
-                new float3(barWidth * 0.25f, barY + barHeight, barZ),
+                new float3(barWidth * 0.25f, lampY, barZ),
                 0.08f, color2 * 1.5f, new float3(0, 1, 0));
         }
 
@@ -622,18 +695,21 @@ namespace Nightflow.Systems
                 });
             }
 
+            // The outer ring turns clockwise seen from +Z, but the other way seen from +Y
+            bool reversed = math.abs(normal.z) > 0.9f ? normal.z < 0f : normal.y > 0f;
+
             // Triangles
             for (int i = 0; i < segments; i++)
             {
                 int next = (i + 1) % segments;
                 triangles.Add(new MeshTriangle { Index = centerIndex });
-                triangles.Add(new MeshTriangle { Index = centerIndex + 1 + i });
-                triangles.Add(new MeshTriangle { Index = centerIndex + 1 + next });
+                triangles.Add(new MeshTriangle { Index = centerIndex + 1 + (reversed ? next : i) });
+                triangles.Add(new MeshTriangle { Index = centerIndex + 1 + (reversed ? i : next) });
             }
         }
 
         /// <summary>
-        /// Helper: Generate a rectangular light.
+        /// Helper: Generate a rectangular light facing along +Z or -Z.
         /// </summary>
         private static void GenerateRectangularLight(
             DynamicBuffer<MeshVertex> vertices,
@@ -653,13 +729,16 @@ namespace Nightflow.Systems
             vertices.Add(new MeshVertex { Position = center + new float3(hw, hh, 0), Normal = normal, UV = new float2(1, 1), Color = glowColor });
             vertices.Add(new MeshVertex { Position = center + new float3(-hw, hh, 0), Normal = normal, UV = new float2(0, 1), Color = glowColor });
 
-            triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 1 });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
+            // The corners as listed face +Z; a light on the rear goes round the other way
+            bool reversed = normal.z < 0f;
 
             triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 3 });
+            triangles.Add(new MeshTriangle { Index = baseIndex + (reversed ? 2 : 1) });
+            triangles.Add(new MeshTriangle { Index = baseIndex + (reversed ? 1 : 2) });
+
+            triangles.Add(new MeshTriangle { Index = baseIndex });
+            triangles.Add(new MeshTriangle { Index = baseIndex + (reversed ? 3 : 2) });
+            triangles.Add(new MeshTriangle { Index = baseIndex + (reversed ? 2 : 3) });
         }
 
         /// <summary>
@@ -693,13 +772,13 @@ namespace Nightflow.Systems
                 });
             }
 
-            // 6 faces (12 triangles)
-            AddBoxTriangle(triangles, baseIndex, 0, 2, 1); AddBoxTriangle(triangles, baseIndex, 0, 3, 2); // Bottom
-            AddBoxTriangle(triangles, baseIndex, 4, 5, 6); AddBoxTriangle(triangles, baseIndex, 4, 6, 7); // Top
-            AddBoxTriangle(triangles, baseIndex, 0, 1, 5); AddBoxTriangle(triangles, baseIndex, 0, 5, 4); // Front
-            AddBoxTriangle(triangles, baseIndex, 2, 3, 7); AddBoxTriangle(triangles, baseIndex, 2, 7, 6); // Back
-            AddBoxTriangle(triangles, baseIndex, 0, 4, 7); AddBoxTriangle(triangles, baseIndex, 0, 7, 3); // Left
-            AddBoxTriangle(triangles, baseIndex, 1, 2, 6); AddBoxTriangle(triangles, baseIndex, 1, 6, 5); // Right
+            // 6 faces (12 triangles), clockwise from outside
+            AddBoxTriangle(triangles, baseIndex, 0, 1, 2); AddBoxTriangle(triangles, baseIndex, 0, 2, 3); // Bottom
+            AddBoxTriangle(triangles, baseIndex, 4, 6, 5); AddBoxTriangle(triangles, baseIndex, 4, 7, 6); // Top
+            AddBoxTriangle(triangles, baseIndex, 0, 5, 1); AddBoxTriangle(triangles, baseIndex, 0, 4, 5); // Rear (-z)
+            AddBoxTriangle(triangles, baseIndex, 2, 7, 3); AddBoxTriangle(triangles, baseIndex, 2, 6, 7); // Front (+z)
+            AddBoxTriangle(triangles, baseIndex, 0, 7, 4); AddBoxTriangle(triangles, baseIndex, 0, 3, 7); // Left
+            AddBoxTriangle(triangles, baseIndex, 1, 6, 2); AddBoxTriangle(triangles, baseIndex, 1, 5, 6); // Right
         }
 
         private static void AddBoxTriangle(DynamicBuffer<MeshTriangle> triangles, int baseIndex, int a, int b, int c)

@@ -14,6 +14,11 @@ namespace Nightflow.UI
     /// </summary>
     public class ChallengeController
     {
+        // Every refresh rebuilds a dozen strings. Four a second reads as live
+        // and keeps that garbage out of nearly every frame.
+        private const float RefreshInterval = 0.25f;
+        private float nextRefreshTime;
+
         private VisualElement challengePanel;
         private Label streakValue;
         private Label timerValue;
@@ -66,8 +71,10 @@ namespace Nightflow.UI
 
         public void Update()
         {
-            if (challengePanel == null || challengeQuery.IsEmpty)
+            if (challengePanel == null || Time.unscaledTime < nextRefreshTime || challengeQuery.IsEmpty)
                 return;
+
+            nextRefreshTime = Time.unscaledTime + RefreshInterval;
 
             var entity = challengeQuery.GetSingletonEntity();
             var state = entityManager.GetComponentData<DailyChallengeState>(entity);
@@ -80,6 +87,7 @@ namespace Nightflow.UI
                 return;
             }
 
+            challengePanel.RemoveFromClassList("hidden");
             UpdateStreak(state);
             UpdateExpirationTimer();
             UpdateChallengeRows(buffer);
@@ -249,7 +257,7 @@ namespace Nightflow.UI
                 ChallengeType.LaneWeaves => $"Perform {challenge.TargetValue:F0} lane weaves",
                 ChallengeType.ThreadNeedle => $"Thread the needle {challenge.TargetValue:F0} times",
                 ChallengeType.ComboChain => $"Build a {challenge.TargetValue:F0}x combo chain",
-                ChallengeType.ReachSpeed => $"Reach {challenge.TargetValue * 3.6f:F0} km/h",
+                ChallengeType.ReachSpeed => $"Reach {SpeedDisplay.FormatMs(challenge.TargetValue)}",
                 ChallengeType.NoBrakeRun => $"Complete {challenge.TargetValue:F0} no-brake runs",
                 _ => "Complete challenge"
             };
@@ -267,7 +275,7 @@ namespace Nightflow.UI
                 ChallengeType.ReachMultiplier =>
                     $"{challenge.CurrentProgress:F1}x / {challenge.TargetValue:F1}x",
                 ChallengeType.ReachSpeed =>
-                    $"{challenge.CurrentProgress * 3.6f:F0} / {challenge.TargetValue * 3.6f:F0} km/h",
+                    $"{SpeedDisplay.FormatMs(challenge.CurrentProgress)} / {SpeedDisplay.FormatMs(challenge.TargetValue)}",
                 _ => $"{challenge.CurrentProgress:F0} / {challenge.TargetValue:F0}"
             };
         }

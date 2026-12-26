@@ -50,6 +50,11 @@ namespace Nightflow.Systems.Presentation
         private Vector4[] _batchColorsBuffer;
         private const int BatchBufferSize = 1023; // Unity's maximum for DrawMeshInstanced
 
+        // Speed line width: physical up close, and never below a few pixels, so
+        // that lines far ahead stay visible. The bright core is about a third of it.
+        private const float SpeedLineWidth = 0.03f;     // meters
+        private const float SpeedLineMinPixels = 6f;
+
         // Warning tracking
         private bool _hasWarnedAboutMissingMaterials;
         private int _missingMaterialFrameCount;
@@ -113,16 +118,16 @@ namespace Nightflow.Systems.Presentation
             particleQuadMesh.RecalculateNormals();
             particleQuadMesh.RecalculateBounds();
 
-            // Elongated quad for speed lines
+            // Unit strip for speed lines, scaled to width (x) and length (z)
             particleLineMesh = new Mesh();
             particleLineMesh.name = "ParticleLine";
 
             Vector3[] lineVertices = new Vector3[]
             {
-                new Vector3(-0.05f, 0, -0.5f),
-                new Vector3(0.05f, 0, -0.5f),
-                new Vector3(0.05f, 0, 0.5f),
-                new Vector3(-0.05f, 0, 0.5f)
+                new Vector3(-0.5f, 0, -0.5f),
+                new Vector3(0.5f, 0, -0.5f),
+                new Vector3(0.5f, 0, 0.5f),
+                new Vector3(-0.5f, 0, 0.5f)
             };
 
             particleLineMesh.vertices = lineVertices;
@@ -147,6 +152,11 @@ namespace Nightflow.Systems.Presentation
             if (mainCamera == null) return;
 
             Quaternion cameraRotation = mainCamera.transform.rotation;
+            Vector3 cameraPosition = mainCamera.transform.position;
+
+            // World size of one pixel per meter of distance
+            float pixelSize = 2f * Mathf.Tan(mainCamera.fieldOfView * 0.5f * Mathf.Deg2Rad)
+                / Mathf.Max(1, mainCamera.pixelHeight);
 
             // Collect particles from all emitters
             Entities
@@ -164,7 +174,7 @@ namespace Nightflow.Systems.Presentation
                             CollectSmokeParticles(particles, cameraRotation);
                             break;
                         case ParticleType.SpeedLine:
-                            CollectSpeedLineParticles(particles);
+                            CollectSpeedLineParticles(particles, cameraPosition, pixelSize);
                             break;
                     }
                 }).Run();
@@ -212,19 +222,26 @@ namespace Nightflow.Systems.Presentation
             }
         }
 
-        private void CollectSpeedLineParticles(DynamicBuffer<Particle> particles)
+        private void CollectSpeedLineParticles(DynamicBuffer<Particle> particles, Vector3 cameraPosition, float pixelSize)
         {
             for (int i = 0; i < particles.Length; i++)
             {
                 var p = particles[i];
 
-                // Speed lines are aligned with velocity, not camera
-                Quaternion rotation = Quaternion.Euler(0, math.degrees(p.Rotation), 0);
+                // Speed lines run along their velocity and roll around it to
+                // show their flat side to the camera
+                Vector3 direction = p.Velocity;
+                if (direction.sqrMagnitude < 0.0001f) continue;
+
+                Vector3 toCamera = cameraPosition - (Vector3)p.Position;
+                Quaternion rotation = Quaternion.LookRotation(direction, toCamera);
+
+                float width = Mathf.Max(SpeedLineWidth, SpeedLineMinPixels * pixelSize * toCamera.magnitude);
 
                 Matrix4x4 matrix = Matrix4x4.TRS(
                     p.Position,
                     rotation,
-                    new Vector3(0.1f, 0.1f, p.Size) // Size is line length
+                    new Vector3(width, 1f, p.Size) // Size is line length
                 );
 
                 speedLineMatrices.Add(matrix);

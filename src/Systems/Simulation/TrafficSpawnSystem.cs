@@ -28,9 +28,10 @@ namespace Nightflow.Systems
         private const int BaseTrafficCount = 12;          // Target vehicles at start
         private const int MaxTrafficCount = 30;           // Maximum vehicles
         private const float SpawnAheadMin = 80f;          // Min spawn distance ahead (at low speed)
-        private const float SpawnAheadMax = 250f;         // Max spawn distance ahead (at low speed)
+        private const float SpawnAheadMax = 500f;         // Max spawn distance ahead (at low speed); closer together, cars wall off the road
         private const float SpawnLeadSeconds = 1.6f;      // At speed, spawn at least this far ahead in time
         private const float DespawnBehind = 60f;          // Distance behind to despawn
+        private const float DespawnAheadMargin = 100f;    // Distance beyond the furthest spawn to despawn
         private const float MinSpacing = 15f;             // Min distance between vehicles
         // GameConstants.LaneWidth uses GameConstants.GameConstants.LaneWidth
 
@@ -113,17 +114,20 @@ namespace Nightflow.Systems
             try
             {
                 // =============================================================
-                // Despawn Traffic Behind Player
+                // Despawn Traffic Behind Player And Far Ahead
                 // =============================================================
+                // Traffic that outruns a slow car (attract mode) would count
+                // toward the target forever and leave the road empty
 
                 float despawnZ = playerZ - DespawnBehind;
+                float despawnAheadZ = playerZ + spawnAheadMax + DespawnAheadMargin;
 
                 foreach (var (transform, entity) in
                     SystemAPI.Query<RefRO<WorldTransform>>()
                         .WithAll<TrafficVehicleTag>()
                         .WithEntityAccess())
                 {
-                    if (transform.ValueRO.Position.z < despawnZ)
+                    if (transform.ValueRO.Position.z < despawnZ || transform.ValueRO.Position.z > despawnAheadZ)
                     {
                         ecb.DestroyEntity(entity);
                         currentCount--;
@@ -166,8 +170,7 @@ namespace Nightflow.Systems
                         if (spawnZ >= segment.ValueRO.StartZ && spawnZ <= segment.ValueRO.EndZ)
                         {
                             HermiteSpline spline = segSpline.ValueRO;
-                            float t = (spawnZ - segment.ValueRO.StartZ) /
-                                      (segment.ValueRO.EndZ - segment.ValueRO.StartZ);
+                            float t = SplineUtilities.ParameterAtZ(spline.P0, spline.T0, spline.P1, spline.T1, spawnZ);
 
                             SplineUtilities.BuildFrameAtT(spline.P0, spline.T0, spline.P1, spline.T1, t,
                                 out float3 splinePos, out float3 forward, out float3 right, out float3 up);
@@ -290,6 +293,7 @@ namespace Nightflow.Systems
             {
                 Size = new float3(0.9f, 0.6f, 2f)
             });
+            ecb.AddComponent(entity, new VehicleContactState());
 
             // Light emitter for rendering
             ecb.AddComponent(entity, new LightEmitter

@@ -107,24 +107,16 @@ namespace Nightflow.Systems
                     // Severity > 0.8 AND v_impact > v_crash
                     // =============================================================
 
-                    if (collision.ValueRO.Occurred)
+                    // Barriers and wrecks have severity > 0.8; for moving cars
+                    // VehicleCollisionSystem marks the hits that wreck (Fatal)
+                    if (collision.ValueRO.Occurred &&
+                        (collision.ValueRO.Fatal ||
+                         (!collision.ValueRO.WithVehicle && collision.ValueRO.Severity > 0.8f &&
+                          collision.ValueRO.ImpactSpeed > crashable.ValueRO.CrashSpeed)))
                     {
-                        Entity hazardEntity = collision.ValueRO.OtherEntity;
-
-                        // Validate hazard entity before accessing components
-                        if (hazardEntity != Entity.Null &&
-                            state.EntityManager.Exists(hazardEntity) &&
-                            SystemAPI.HasComponent<Hazard>(hazardEntity))
-                        {
-                            var hazard = SystemAPI.GetComponent<Hazard>(hazardEntity);
-                            float vImpact = collision.ValueRO.ImpactSpeed;
-
-                            // Lethal hazards (Barrier, CrashedCar) have severity > 0.8
-                            if (hazard.Severity > 0.8f && vImpact > crashable.ValueRO.CrashSpeed)
-                            {
-                                reason = CrashReason.LethalHazard;
-                            }
-                        }
+                        reason = collision.ValueRO.WithVehicle
+                            ? CrashReason.VehicleCollision
+                            : CrashReason.LethalHazard;
                     }
 
                     // FIXME: Condition A uses CrashSpeed threshold from config, but there's no

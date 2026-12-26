@@ -23,6 +23,7 @@ namespace Nightflow.Systems
     /// - Windows randomly toggle on/off to simulate life in the city
     /// - Skyline follows the player, always visible on the horizon
     /// </summary>
+    [DisableAutoCreation] // Deferred — nothing reads this data; CitySkylineRenderer builds and draws its own skyline
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup), OrderFirst = true)]
     public partial struct CitySkylineSystem : ISystem
@@ -369,6 +370,7 @@ namespace Nightflow.Systems
     /// Renders the city skyline as procedural geometry.
     /// Creates quad strips for building silhouettes and point lights for windows.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CitySkylineSystem — computes window positions and discards them
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]   // CitySkylineSystem is OrderFirst in this group
     public partial struct CitySkylineRenderSystem : ISystem

@@ -172,6 +172,11 @@ build.bat
 build.bat --installer
 ```
 
+```bash
+# Build the browser version (WebGL 2) from source with Unity 2022.3
+build/build-webgl.sh
+```
+
 See [Build System](build/README.md) for complete build documentation.
 
 ---

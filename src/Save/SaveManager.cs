@@ -115,6 +115,15 @@ namespace Nightflow.Save
             }
         }
 
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            // A closing browser tab raises neither pause nor quit
+            if (!hasFocus && isDirty)
+            {
+                SaveAll();
+            }
+        }
+
         private void OnApplicationQuit()
         {
             if (saveOnQuit)
@@ -299,7 +308,7 @@ namespace Nightflow.Save
             isDirty = true;
 
             ApplySettingsToGame();
-            SaveSettingsToPrefs();
+            SaveAll();
         }
 
         /// <summary>
@@ -327,7 +336,9 @@ namespace Nightflow.Save
             ApplyAudioSettingsToECS();
             UnityEngine.AudioListener.volume = settings.Audio.MasterVolume;
 
-            // Display
+            #if !UNITY_WEBGL || UNITY_EDITOR
+            // Display (in a browser the page sizes the canvas, and a full screen
+            // request would wait for the first key press and then take over)
             if (settings.Display.Fullscreen != Screen.fullScreen ||
                 settings.Display.ResolutionWidth != Screen.width ||
                 settings.Display.ResolutionHeight != Screen.height)
@@ -339,6 +350,7 @@ namespace Nightflow.Save
                     settings.Display.RefreshRate
                 );
             }
+            #endif
 
             QualitySettings.SetQualityLevel(settings.Display.QualityLevel);
             QualitySettings.vSyncCount = settings.Display.VSync ? 1 : 0;

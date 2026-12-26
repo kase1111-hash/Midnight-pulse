@@ -1,6 +1,10 @@
 // ============================================================================
 // Nightflow - Vehicle Wireframe Shader
 // Specialized wireframe for vehicles with per-vertex color support
+//
+// Edges come from barycentric coordinates in TEXCOORD1, written per triangle
+// corner by WireframeMeshBuilder. There is no geometry stage, because WebGL 2
+// (and Metal) have none. A mesh without that channel renders as solid wire.
 // ============================================================================
 
 Shader "Nightflow/VehicleWireframe"
@@ -40,9 +44,8 @@ Shader "Nightflow/VehicleWireframe"
 
             HLSLPROGRAM
             #pragma vertex vert
-            #pragma geometry geom
             #pragma fragment frag
-            #pragma target 4.0
+            #pragma target 3.0
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
 
@@ -53,6 +56,7 @@ Shader "Nightflow/VehicleWireframe"
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
+                float3 barycentric : TEXCOORD1;
                 float4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -66,19 +70,7 @@ Shader "Nightflow/VehicleWireframe"
                 float4 color : COLOR;
                 float3 viewDirWS : TEXCOORD3;
                 float fogFactor : TEXCOORD4;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-
-            struct GeomOut
-            {
-                float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                float3 normalWS : TEXCOORD1;
-                float2 uv : TEXCOORD2;
-                float4 color : COLOR;
-                float3 viewDirWS : TEXCOORD3;
-                float3 barycentricCoords : TEXCOORD4;
-                float fogFactor : TEXCOORD5;
+                float3 barycentricCoords : TEXCOORD5;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -107,37 +99,12 @@ Shader "Nightflow/VehicleWireframe"
                 output.color = input.color;
                 output.viewDirWS = GetWorldSpaceViewDir(output.positionWS);
                 output.fogFactor = ComputeFogFactor(output.positionCS.z);
+                output.barycentricCoords = input.barycentric;
 
                 return output;
             }
 
-            [maxvertexcount(3)]
-            void geom(triangle Varyings input[3], inout TriangleStream<GeomOut> outputStream)
-            {
-                GeomOut output[3];
-
-                [unroll]
-                for (int i = 0; i < 3; i++)
-                {
-                    UNITY_SETUP_INSTANCE_ID(input[i]);
-                    UNITY_TRANSFER_INSTANCE_ID(input[i], output[i]);
-
-                    output[i].positionCS = input[i].positionCS;
-                    output[i].positionWS = input[i].positionWS;
-                    output[i].normalWS = input[i].normalWS;
-                    output[i].uv = input[i].uv;
-                    output[i].color = input[i].color;
-                    output[i].viewDirWS = input[i].viewDirWS;
-                    output[i].barycentricCoords = float3(i == 0, i == 1, i == 2);
-                    output[i].fogFactor = input[i].fogFactor;
-
-                    outputStream.Append(output[i]);
-                }
-
-                outputStream.RestartStrip();
-            }
-
-            half4 frag(GeomOut input) : SV_Target
+            half4 frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
 
@@ -145,7 +112,9 @@ Shader "Nightflow/VehicleWireframe"
                 float3 normal = normalize(input.normalWS);
 
                 // Wireframe edge detection
-                float3 bary = input.barycentricCoords;
+                // Multisampling can shade a pixel just outside the triangle, where
+                // the coordinates go negative and the glow would blow up
+                float3 bary = saturate(input.barycentricCoords);
                 float3 deltas = fwidth(bary);
                 float3 thickness = deltas * _WireThickness * 50.0;
                 float3 edgeDist = bary / thickness;

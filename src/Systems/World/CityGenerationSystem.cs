@@ -28,6 +28,7 @@ namespace Nightflow.Systems
     /// - Spread generation across frames
     /// - Aggressive frustum + distance culling
     /// </summary>
+    [DisableAutoCreation] // Deferred — no renderer draws building entities yet; CitySkylineRenderer supplies the city look
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     [UpdateAfter(typeof(TrackGenerationSystem))]
@@ -333,6 +334,7 @@ namespace Nightflow.Systems
     /// Generates building meshes from definitions.
     /// Creates simplified geometry for GPU efficiency.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     [UpdateAfter(typeof(CityGenerationSystem))]
@@ -498,6 +500,7 @@ namespace Nightflow.Systems
     /// <summary>
     /// Initializes city generation singletons.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     public partial struct CityInitSystem : ISystem
     {

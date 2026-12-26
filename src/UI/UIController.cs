@@ -67,7 +67,8 @@ namespace Nightflow.UI
 
         private void TryInitializeECS()
         {
-            if (World.DefaultGameObjectInjectionWorld != null)
+            // No root element: InitializeSubControllers has already said so
+            if (menu != null && World.DefaultGameObjectInjectionWorld != null)
             {
                 entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
                 uiStateQuery = entityManager.CreateEntityQuery(typeof(UIState));

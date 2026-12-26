@@ -80,7 +80,7 @@ build/                  # Build scripts (build.ps1, build.bat, installer.iss)
 
 ### System Execution Order (60 ticks/sec)
 
-1. **Simulation Group:** Input → Autopilot → Steering → Lane Magnetism → Movement → Collision → Damage → Track Generation → Traffic AI → Scoring
+1. **Simulation Group:** Input → Autopilot → Steering → Lane Magnetism → Movement → Collision (hazards, then cars) → Damage → Track Generation → Traffic AI → Scoring
 2. **Presentation Group:** Camera → Rendering → Particles → Post-Processing → Audio → UI
 3. **Network/World Groups:** As needed
 
@@ -301,6 +301,8 @@ public struct WeatherAffectedTag : IComponentData { }
 7. **Query Arity:** `SystemAPI.Query` takes at most 7 type arguments; fetch extra components with `SystemAPI.GetComponent(entity)` and never put zero-sized tags in `RefRO`/`RefRW`
 8. **No Terminal Velocity:** Nothing caps or drags the player's speed (`GameConstants.MaxForwardSpeed` is a reference value, not a limit). Runs end when the momentum outruns the grip; tune difficulty through `VehicleDynamics`, never with a speed clamp
 9. **Frame-Rate Independence:** Integrate vehicle motion with `VehicleDynamics.SubSteps` and smooth with `VehicleDynamics.Damp` (exponential), never `lerp(a, b, k * dt)` or a position step that multiplies `dt` twice
+10. **WebGL 2 Is a Target:** No geometry or compute shaders, no threads; wireframe edges are baked into the mesh by `WireframeMeshBuilder`. Build with `build/build-webgl.sh`
+11. **Solid Cars:** `VehicleCollisionSystem` applies the rules in `VehicleContact`; traffic must leave the player a way through (`WayThrough`)
 
 ## Game Flow (who drives, who scores)
 

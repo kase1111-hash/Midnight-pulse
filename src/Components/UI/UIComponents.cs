@@ -24,6 +24,9 @@ namespace Nightflow.Components
         public float SpeedMph;
         public int SpeedTier;           // 0=Cruise, 1=Fast, 2=Boosted
 
+        // Lane indicator
+        public int CurrentLane;         // Lane the car is physically in (0-based from left)
+
         // Score display
         public float Score;
         public float DisplayScore;      // Smoothed for animation
@@ -82,6 +85,8 @@ namespace Nightflow.Components
 
         // Pilot state (true while the autopilot drives; HUD shows the indicator)
         public bool AutopilotActive;
+        public bool TakeoverAllowed;    // No menu or crash sequence: moving a control takes the wheel
+        public bool TakeoverNeedsRelease; // ...but one is still held from before, and must be let go first
     }
 
     /// <summary>

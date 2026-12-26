@@ -205,6 +205,7 @@ namespace Nightflow.Systems
                 Size = new float3(1.0f, 0.8f, 2.5f),
                 Offset = float3.zero
             });
+            ecb.AddComponent(emergency, new VehicleContactState());
 
             // Siren audio source (SirenAudioSystem) and off-screen threat signal
             ecb.AddComponent(emergency, new SirenAudio

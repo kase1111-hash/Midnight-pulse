@@ -171,6 +171,29 @@ namespace Nightflow.Systems
                         nearestHazardDist = forwardDist;
                 }
 
+                // Slower cars ahead: a reason to change lanes long before they are
+                // one to brake
+                float followSpeed = float.MaxValue;
+
+                foreach (var (carTransform, car, carVelocity) in
+                    SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
+                        .WithAny<TrafficVehicleTag, EmergencyVehicleTag>())
+                {
+                    float forwardDist = carTransform.ValueRO.Position.z - playerPos.z;
+                    float carSpeed = carVelocity.ValueRO.Forward;
+                    float threat = AutopilotLogic.TrafficThreat(forwardDist, currentSpeed - carSpeed);
+
+                    laneThreat = AutopilotLogic.AccumulateThreat(laneThreat, car.ValueRO.CurrentLane, threat);
+                    laneThreat = AutopilotLogic.AccumulateThreat(laneThreat, car.ValueRO.TargetLane, threat);
+
+                    bool inMyWay = car.ValueRO.CurrentLane == myLane || car.ValueRO.TargetLane == myLane;
+                    if (inMyWay && forwardDist > 0f)
+                    {
+                        followSpeed = math.min(followSpeed, VehicleContact.FollowSpeed(
+                            forwardDist, carSpeed, AutopilotLogic.ComfortDecel));
+                    }
+                }
+
                 float hazardThreat = myLane >= 0 && myLane < AutopilotLogic.MaxLanes ? laneThreat[myLane] : 0f;
 
                 // Way out if the lane ahead is dangerous: the clearer neighbour
@@ -247,7 +270,10 @@ namespace Nightflow.Systems
                 // (RESTART resets the car in place without disengaging us)
                 _easedSpeed = AutopilotLogic.EaseTargetSpeed(_easedSpeed, goalSpeed, currentSpeed, holdSpeed, deltaTime);
 
-                AutopilotLogic.SpeedControl(currentSpeed, _easedSpeed, out float throttle, out float brake);
+                // Behind a slower car it cannot pass, it keeps its distance (the
+                // eased speed is left alone, to pick up again once the lane clears)
+                AutopilotLogic.SpeedControl(currentSpeed, math.min(_easedSpeed, followSpeed),
+                    out float throttle, out float brake);
                 input.ValueRW.Throttle = throttle;
                 input.ValueRW.Brake = brake;
 

@@ -42,7 +42,14 @@ namespace Nightflow.Input
         private float lastKeyboardInputTime;
         private float lastGamepadInputTime;
         private const float InputModeSwapDelay = 0.5f;
+        private const float GamepadAxisThreshold = 0.2f;
 
+        // Keys the default Horizontal and Vertical axes listen to
+        private static readonly KeyCode[] AxisKeys =
+        {
+            KeyCode.W, KeyCode.A, KeyCode.S, KeyCode.D,
+            KeyCode.UpArrow, KeyCode.LeftArrow, KeyCode.DownArrow, KeyCode.RightArrow
+        };
 
         // Keys that cannot be rebound
         private static readonly HashSet<KeyCode> ForbiddenKeys = new HashSet<KeyCode>
@@ -187,9 +194,11 @@ namespace Nightflow.Input
 
         private bool HasGamepadInput()
         {
-            // Check axes
-            if (Mathf.Abs(UnityEngine.Input.GetAxis("Horizontal")) > 0.2f ||
-                Mathf.Abs(UnityEngine.Input.GetAxis("Vertical")) > 0.2f)
+            // The default Horizontal/Vertical axes also follow WASD and the
+            // arrow keys, so the axes only mean "gamepad" while those are up
+            if (!IsKeyboardMovingAxes() &&
+                (Mathf.Abs(UnityEngine.Input.GetAxisRaw("Horizontal")) > GamepadAxisThreshold ||
+                 Mathf.Abs(UnityEngine.Input.GetAxisRaw("Vertical")) > GamepadAxisThreshold))
             {
                 return true;
             }
@@ -198,45 +207,34 @@ namespace Nightflow.Input
             return IsGamepadInput();
         }
 
+        private static bool IsKeyboardMovingAxes()
+        {
+            foreach (KeyCode key in AxisKeys)
+            {
+                if (UnityEngine.Input.GetKey(key))
+                    return true;
+            }
+            return false;
+        }
+
         #endregion
 
         #region Input Queries
 
         /// <summary>
-        /// Check if an action is currently pressed.
+        /// Check if an action is currently pressed on the keyboard or a gamepad.
         /// </summary>
         public bool IsActionPressed(InputAction action)
         {
-            var binding = GetActiveBinding(action);
-            if (binding == null) return false;
-
-            // Check keyboard
-            if (detectedInputMode != InputMode.Gamepad)
+            var keys = keyboardBindings?.GetBinding(action);
+            if (keys != null &&
+                (IsHeld(keys.GetPrimaryKeyCode()) ||
+                 IsHeld(keys.GetAlternateKeyCode())))
             {
-                var primary = binding.GetPrimaryKeyCode();
-                var alternate = binding.GetAlternateKeyCode();
-
-                if (primary != KeyCode.None && UnityEngine.Input.GetKey(primary))
-                    return true;
-                if (alternate != KeyCode.None && UnityEngine.Input.GetKey(alternate))
-                    return true;
+                return true;
             }
 
-            // Check gamepad
-            if (detectedInputMode != InputMode.Keyboard)
-            {
-                if (!string.IsNullOrEmpty(binding.GamepadButton))
-                {
-                    try
-                    {
-                        if (UnityEngine.Input.GetButton(binding.GamepadButton))
-                            return true;
-                    }
-                    catch { }
-                }
-            }
-
-            return false;
+            return IsHeld(GetGamepadButton(action));
         }
 
         /// <summary>
@@ -244,80 +242,50 @@ namespace Nightflow.Input
         /// </summary>
         public bool IsActionDown(InputAction action)
         {
-            var binding = GetActiveBinding(action);
-            if (binding == null) return false;
-
-            // Check keyboard
-            if (detectedInputMode != InputMode.Gamepad)
+            var keys = keyboardBindings?.GetBinding(action);
+            if (keys != null &&
+                (WentDown(keys.GetPrimaryKeyCode()) ||
+                 WentDown(keys.GetAlternateKeyCode())))
             {
-                var primary = binding.GetPrimaryKeyCode();
-                var alternate = binding.GetAlternateKeyCode();
-
-                if (primary != KeyCode.None && UnityEngine.Input.GetKeyDown(primary))
-                    return true;
-                if (alternate != KeyCode.None && UnityEngine.Input.GetKeyDown(alternate))
-                    return true;
+                return true;
             }
 
-            // Check gamepad
-            if (detectedInputMode != InputMode.Keyboard)
-            {
-                if (!string.IsNullOrEmpty(binding.GamepadButton))
-                {
-                    try
-                    {
-                        if (UnityEngine.Input.GetButtonDown(binding.GamepadButton))
-                            return true;
-                    }
-                    catch { }
-                }
-            }
-
-            return false;
+            return WentDown(GetGamepadButton(action));
         }
 
         /// <summary>
-        /// Get axis value for an action (0 or 1 for digital, -1 to 1 for analog).
+        /// Get axis value for an action (0 or 1 for digital, 0 to 1 for analog).
         /// </summary>
         public float GetActionAxis(InputAction action)
         {
-            var binding = GetActiveBinding(action);
-            if (binding == null) return 0f;
+            if (IsActionPressed(action))
+                return 1f;
 
-            float value = 0f;
+            // Analog value, only while a gamepad is in use
+            var pad = gamepadBindings?.GetBinding(action);
+            if (detectedInputMode != InputMode.Gamepad || pad == null || string.IsNullOrEmpty(pad.GamepadAxis))
+                return 0f;
 
-            // Check keyboard (digital)
-            if (detectedInputMode != InputMode.Gamepad)
+            try
             {
-                var primary = binding.GetPrimaryKeyCode();
-                var alternate = binding.GetAlternateKeyCode();
-
-                if ((primary != KeyCode.None && UnityEngine.Input.GetKey(primary)) ||
-                    (alternate != KeyCode.None && UnityEngine.Input.GetKey(alternate)))
-                {
-                    value = 1f;
-                }
+                float axisValue = UnityEngine.Input.GetAxis(pad.GamepadAxis);
+                return Mathf.Max(0f, pad.GamepadAxisPositive ? axisValue : -axisValue);
             }
-
-            // Check gamepad axis (analog)
-            if (detectedInputMode != InputMode.Keyboard && !string.IsNullOrEmpty(binding.GamepadAxis))
+            catch (System.ArgumentException)
             {
-                try
-                {
-                    float axisValue = UnityEngine.Input.GetAxis(binding.GamepadAxis);
-                    if (binding.GamepadAxisPositive)
-                    {
-                        value = Mathf.Max(value, Mathf.Max(0f, axisValue));
-                    }
-                    else
-                    {
-                        value = Mathf.Max(value, Mathf.Max(0f, -axisValue));
-                    }
-                }
-                catch { }
+                // The project's Input Manager has no axis of that name
+                return 0f;
             }
+        }
 
-            return value;
+        // Keys a browser cannot identify arrive as None, so None never counts
+        private static bool IsHeld(KeyCode key) => key != KeyCode.None && UnityEngine.Input.GetKey(key);
+
+        private static bool WentDown(KeyCode key) => key != KeyCode.None && UnityEngine.Input.GetKeyDown(key);
+
+        private KeyCode GetGamepadButton(InputAction action)
+        {
+            return GamepadButtons.Resolve(gamepadBindings?.GetBinding(action)?.GamepadButton);
         }
 
         /// <summary>
@@ -399,12 +367,6 @@ namespace Nightflow.Input
                 }
             }
             return 0f;
-        }
-
-        private InputBinding GetActiveBinding(InputAction action)
-        {
-            var preset = detectedInputMode == InputMode.Gamepad ? gamepadBindings : keyboardBindings;
-            return preset?.GetBinding(action);
         }
 
         #endregion
@@ -612,10 +574,10 @@ namespace Nightflow.Input
         {
             return key switch
             {
-                KeyCode.UpArrow => "↑",
-                KeyCode.DownArrow => "↓",
-                KeyCode.LeftArrow => "←",
-                KeyCode.RightArrow => "→",
+                KeyCode.UpArrow => "UP",
+                KeyCode.DownArrow => "DOWN",
+                KeyCode.LeftArrow => "LEFT",
+                KeyCode.RightArrow => "RIGHT",
                 KeyCode.Space => "SPACE",
                 KeyCode.Return => "ENTER",
                 KeyCode.Escape => "ESC",

@@ -223,6 +223,7 @@ namespace Nightflow.Systems
 
             // Get player state
             float3 playerPos = float3.zero;
+            float playerLateral = 0f;
             float playerSpeed = 0f;
             int playerLane = 0;
             bool playerDrifting = false;
@@ -237,6 +238,7 @@ namespace Nightflow.Systems
                     .WithEntityAccess())
             {
                 playerPos = transform.ValueRO.Position;
+                playerLateral = laneFollower.ValueRO.LateralOffset;
                 playerSpeed = velocity.ValueRO.Forward;
                 playerLane = laneFollower.ValueRO.CurrentLane;
                 playerDrifting = driftState.ValueRO.IsDrifting;
@@ -317,15 +319,21 @@ namespace Nightflow.Systems
             var stillTrackedIds = new FixedList128Bytes<int>();
             var stillTrackedDist = new FixedList128Bytes<float>();
 
-            foreach (var (transform, laneFollower, entity) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>>()
+            foreach (var (transform, laneFollower, contactState, entity) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<VehicleContactState>>()
                     .WithAll<TrafficVehicleTag>()
                     .WithEntityAccess())
             {
+                // Hitting a car is not a close pass
+                if (contactState.ValueRO.Hit)
+                    continue;
+
                 float3 trafficPos = transform.ValueRO.Position;
                 float3 toTraffic = trafficPos - playerPos;
                 float forwardDist = toTraffic.z;  // Positive = ahead, negative = behind
-                float lateralDist = math.abs(toTraffic.x);
+
+                // Across the road, not along world x: the road curves away from it
+                float lateralDist = math.abs(laneFollower.ValueRO.LateralOffset - playerLateral);
                 int entityId = entity.Index;
 
                 // Check if this vehicle is in our tracking zone
@@ -396,6 +404,10 @@ namespace Nightflow.Systems
                     .WithAll<HazardTag>()
                     .WithEntityAccess())
             {
+                // Running a hazard over is not a dodge
+                if (hazard.ValueRO.Hit)
+                    continue;
+
                 float3 hazardPos = transform.ValueRO.Position;
                 float forwardDist = hazardPos.z - playerPos.z;
                 float lateralDist = math.abs(hazardPos.x - playerPos.x);
@@ -641,7 +653,8 @@ namespace Nightflow.Systems
             {
                 // Crossed into a new segment
                 // Check if we completed the previous segment without taking damage
-                if (_segmentDamageAccum < 0.01f && playerSpeed >= 25f)
+                // (a wreck coasting into the next segment has not)
+                if (_segmentDamageAccum < 0.01f && playerSpeed >= 25f && !playerCrashed)
                 {
                     // Perfect segment! No damage taken and maintaining speed
                     riskBonus += PerfectSegmentRiskBonus;

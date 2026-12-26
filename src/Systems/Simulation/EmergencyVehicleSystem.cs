@@ -8,6 +8,7 @@ using Unity.Burst;
 using Unity.Mathematics;
 using Nightflow.Components;
 using Nightflow.Tags;
+using Nightflow.Utilities;
 using Nightflow.Config;
 
 namespace Nightflow.Systems
@@ -20,10 +21,14 @@ namespace Nightflow.Systems
     /// Urgency: u = clamp(1 - |d_f|/d_max, 0, 1)
     /// Avoidance: x_avoid = dir × k_a × u × w
     /// Escalation: If u > 0.6 AND time > 1.5s → aggressive overtake
+    ///
+    /// d_l is measured across the road, not along world x: the road curves away
+    /// from x = 0, so world x says nothing about which lane a car is in.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     [UpdateAfter(typeof(TrafficAISystem))]
+    [UpdateAfter(typeof(EmergencySpawnSystem))]  // puts a new vehicle on the road in the frame it appears
     public partial struct EmergencyVehicleSystem : ISystem
     {
         // Emergency vehicle parameters
@@ -47,6 +52,16 @@ namespace Nightflow.Systems
         private const float EscalatedFlashRate = 8f;
         private const float LightIntensityBoost = 3f;
 
+        // Road following
+        private const float RideHeight = 0.5f;            // m above the road surface, like all traffic
+        private const float LateralResponse = 8f;         // 1/s
+        private const float MaxLateralSpeed = 6f;         // m/s
+
+        // Up against the player's rear bumper: half lengths and half widths of
+        // both cars (VehicleCollisionSystem) plus a little
+        private const float BumperDistance = 4.8f;        // m
+        private const float BumperWidth = 1.9f;           // m
+
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
@@ -57,7 +72,9 @@ namespace Nightflow.Systems
             // =============================================================
 
             float3 playerPos = float3.zero;
+            float playerLateral = 0f;
             int playerLane = 0;
+            int playerTargetLane = 0;
             float playerSpeed = 0f;
             float playerSteer = 0f;
             Entity playerEntity = Entity.Null;
@@ -66,11 +83,12 @@ namespace Nightflow.Systems
                 SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>,
                                RefRO<Velocity>, RefRO<PlayerInput>>()
                     .WithAll<PlayerVehicleTag>()
-                    .WithNone<CrashedTag>()
                     .WithEntityAccess())
             {
                 playerPos = transform.ValueRO.Position;
+                playerLateral = laneFollower.ValueRO.LateralOffset;
                 playerLane = laneFollower.ValueRO.CurrentLane;
+                playerTargetLane = laneFollower.ValueRO.TargetLane;
                 playerSpeed = velocity.ValueRO.Forward;
                 playerSteer = input.ValueRO.Steer;
                 playerEntity = entity;
@@ -88,28 +106,42 @@ namespace Nightflow.Systems
             // Update Emergency Vehicles
             // =============================================================
 
-            foreach (var (emergencyAI, velocity, transform, laneFollower, steeringState, lightEmitter) in
+            foreach (var (emergencyAI, velocity, transform, laneFollower, steeringState, lightEmitter, contactState) in
                 SystemAPI.Query<RefRW<EmergencyAI>, RefRW<Velocity>,
                                RefRW<WorldTransform>, RefRW<LaneFollower>,
-                               RefRW<SteeringState>, RefRW<LightEmitter>>()
+                               RefRW<SteeringState>, RefRW<LightEmitter>,
+                               RefRO<VehicleContactState>>()
                     .WithAll<EmergencyVehicleTag>())
             {
-                // Maintain emergency speed
-                velocity.ValueRW.Forward = emergencySpeed;
-
                 // =============================================================
                 // Calculate Approach Geometry
                 // =============================================================
 
-                float3 toPlayer = playerPos - transform.ValueRO.Position;
+                float3 position = transform.ValueRO.Position;
+                bool onTrack = FindTrackFrame(ref state, position.z, out float splineT,
+                    out float3 splinePos, out float3 forward, out float3 right, out float3 up,
+                    out float halfRoadWidth);
 
-                // d_f = forward distance (positive = player ahead)
-                float dF = toPlayer.z;
+                float currentLateral = onTrack
+                    ? math.dot(position - splinePos, right)
+                    : laneFollower.ValueRO.LateralOffset;
 
-                // d_l = lateral distance
-                float dL = toPlayer.x;
+                // d_f = forward distance (positive = player ahead); the road
+                // heading stays within ~25 deg of +Z, so z stands in for it
+                float dF = playerPos.z - position.z;
+
+                // d_l = lateral distance (positive = player to the right)
+                float dL = playerLateral - currentLateral;
 
                 emergencyAI.ValueRW.ApproachDistance = dF;
+
+                // Maintain emergency speed. After ramming the player it stays
+                // behind the bumper until one of them is out of the way
+                // (VehicleCollisionSystem deals out the hit)
+                bool onBumper = contactState.ValueRO.Hit && dF > 0f &&
+                                dF < BumperDistance + emergencySpeed * deltaTime &&
+                                math.abs(dL) < BumperWidth;
+                velocity.ValueRW.Forward = onBumper ? math.min(playerSpeed, emergencySpeed) : emergencySpeed;
 
                 // =============================================================
                 // Calculate Urgency
@@ -181,19 +213,20 @@ namespace Nightflow.Systems
                 {
                     int targetLane = currentLane;
 
-                    if (emergencyAI.ValueRO.AggressiveOvertake)
+                    // Go around the player: only when it is in the way, and into
+                    // the next lane. A vehicle that already has a lane of its own
+                    // keeps it, or it would cut across the player's
+                    bool playerInTheWay = playerLane == currentLane || playerTargetLane == currentLane;
+                    bool timeToPass = emergencyAI.ValueRO.AggressiveOvertake ||
+                                      (dF > 20f && dF < 100f) || onBumper;
+
+                    if (playerInTheWay && dF > 0f && timeToPass)
                     {
-                        // Aggressive: pick lane away from player
-                        targetLane = (playerLane <= 1) ? 3 : 0;
-                    }
-                    else if (dF > 20f && dF < 100f)
-                    {
-                        // Approaching: try to pick clear lane
-                        // Prefer lane opposite to player
-                        if (playerLane == currentLane)
-                        {
-                            targetLane = (currentLane <= 1) ? currentLane + 1 : currentLane - 1;
-                        }
+                        targetLane = (currentLane <= 1) ? currentLane + 1 : currentLane - 1;
+
+                        // Not into the lane the player is leaving or making for
+                        if (targetLane == playerLane || targetLane == playerTargetLane)
+                            targetLane = currentLane * 2 - targetLane;
                     }
 
                     if (targetLane != currentLane && targetLane >= 0 && targetLane <= 3)
@@ -229,9 +262,6 @@ namespace Nightflow.Systems
                 // Position Update
                 // =============================================================
 
-                float3 forward = new float3(0, 0, 1);
-                transform.ValueRW.Position += forward * velocity.ValueRO.Forward * deltaTime;
-
                 // Lateral movement for lane following
                 float targetLateral = (laneFollower.ValueRO.CurrentLane - 1.5f) * GameConstants.LaneWidth;
 
@@ -247,18 +277,42 @@ namespace Nightflow.Systems
                     targetLateral = math.lerp(sourceLateral, destLateral, lambda);
                 }
 
-                float currentLateral = transform.ValueRO.Position.x;
-                float lateralError = targetLateral - currentLateral;
-                float lateralSpeed = math.clamp(lateralError * 8f, -6f, 6f);
-                transform.ValueRW.Position += new float3(lateralSpeed * deltaTime, 0, 0);
+                if (onTrack)
+                {
+                    // Spawned beside the road: straight into its lane, 200 m
+                    // behind the player where nobody sees it
+                    if (math.abs(currentLateral) > halfRoadWidth)
+                    {
+                        position = splinePos + right * targetLateral;
+                        currentLateral = targetLateral;
+                    }
+
+                    // On the surface here; the step along the tangent below
+                    // keeps it there on slopes
+                    position.y = splinePos.y + up.y * RideHeight;
+
+                    laneFollower.ValueRW.SplineParameter = splineT;
+                    transform.ValueRW.Rotation = quaternion.LookRotation(forward, up);
+                }
+
+                float maxStep = MaxLateralSpeed * deltaTime;
+                float lateralStep = math.clamp(
+                    (targetLateral - currentLateral) * VehicleDynamics.Damp(LateralResponse, deltaTime),
+                    -maxStep, maxStep);
+
+                position += forward * velocity.ValueRO.Forward * deltaTime + right * lateralStep;
+
+                transform.ValueRW.Position = position;
+                laneFollower.ValueRW.LateralOffset = currentLateral + lateralStep;
             }
 
             // =============================================================
             // Update Player Emergency Detection
             // =============================================================
 
-            foreach (var (detection, transform, input) in
-                SystemAPI.Query<RefRW<EmergencyDetection>, RefRO<WorldTransform>, RefRO<PlayerInput>>()
+            foreach (var (detection, transform, laneFollower, input) in
+                SystemAPI.Query<RefRW<EmergencyDetection>, RefRO<WorldTransform>,
+                               RefRO<LaneFollower>, RefRO<PlayerInput>>()
                     .WithAll<PlayerVehicleTag>())
             {
                 detection.ValueRW.NearestDistance = float.MaxValue;
@@ -272,7 +326,7 @@ namespace Nightflow.Systems
                 {
                     float3 toEmergency = emergencyTransform.ValueRO.Position - transform.ValueRO.Position;
                     float dF = -toEmergency.z; // Positive = emergency behind
-                    float dL = toEmergency.x;
+                    float dL = emergencyLane.ValueRO.LateralOffset - laneFollower.ValueRO.LateralOffset;
 
                     // Check if in detection cone
                     if (dF > 0 && dF < DetectionDistance && math.abs(dL) < DetectionWidth)
@@ -318,6 +372,38 @@ namespace Nightflow.Systems
                 detection.ValueRW.WarningActive = detection.ValueRO.ApproachingFromBehind &&
                                                    detection.ValueRO.TimeToArrival < WarningTime * 2f;
             }
+        }
+
+        /// <summary>
+        /// Road frame at the given Z: the spline point, its axes and half the
+        /// road's width. False, with the world axes, where no segment is loaded.
+        /// </summary>
+        private bool FindTrackFrame(ref SystemState state, float z, out float splineT,
+            out float3 splinePos, out float3 forward, out float3 right, out float3 up,
+            out float halfRoadWidth)
+        {
+            foreach (var (segment, spline) in
+                SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
+                    .WithAll<TrackSegmentTag>())
+            {
+                if (z < segment.ValueRO.StartZ || z > segment.ValueRO.EndZ)
+                    continue;
+
+                HermiteSpline road = spline.ValueRO;
+                splineT = SplineUtilities.ParameterAtZ(road.P0, road.T0, road.P1, road.T1, z);
+                SplineUtilities.BuildFrameAtT(road.P0, road.T0, road.P1, road.T1, splineT,
+                    out splinePos, out forward, out right, out up);
+                halfRoadWidth = segment.ValueRO.NumLanes * GameConstants.LaneWidth * 0.5f;
+                return true;
+            }
+
+            splineT = 0f;
+            splinePos = float3.zero;
+            forward = new float3(0, 0, 1);
+            right = new float3(1, 0, 0);
+            up = new float3(0, 1, 0);
+            halfRoadWidth = 0f;
+            return false;
         }
     }
 }

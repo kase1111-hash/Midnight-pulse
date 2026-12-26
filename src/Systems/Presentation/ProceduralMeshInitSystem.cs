@@ -38,10 +38,16 @@ namespace Nightflow.Systems
                         .WithNone<VehicleMeshData>()
                         .WithEntityAccess())
                 {
+                    int bodyStyle = entity.Index % 3;          // sedan / SUV / truck variety for traffic
+                    if (SystemAPI.HasComponent<PlayerVehicleTag>(entity))
+                        bodyStyle = ProceduralVehicleMeshSystem.SedanStyle;
+                    else if (SystemAPI.HasComponent<EmergencyVehicleTag>(entity))
+                        bodyStyle = ProceduralVehicleMeshSystem.PoliceStyle;
+
                     ecb.AddComponent(entity, new VehicleMeshData
                     {
                         IsGenerated = false,
-                        BodyStyle = entity.Index % 3,          // sedan / SUV / truck variety for traffic
+                        BodyStyle = bodyStyle,
                         WireframeColor = new float4(1f, 1f, 1f, 1f),
                         GlowIntensity = 1f
                     });

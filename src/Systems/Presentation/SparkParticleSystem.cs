@@ -145,7 +145,9 @@ namespace Nightflow.Systems.Presentation
         private Particle CreateSpark(float3 position, float3 normal, float3 relativeVelocity, ref Random rng)
         {
             // Calculate spark direction (reflect off surface with random spread)
-            float3 reflectDir = math.reflect(math.normalize(relativeVelocity), normal);
+            // A request may carry no velocity; normalize would turn that into NaN,
+            // which the check below does not catch
+            float3 reflectDir = math.reflect(math.normalizesafe(relativeVelocity), normal);
             if (math.lengthsq(reflectDir) < 0.01f)
             {
                 reflectDir = normal;

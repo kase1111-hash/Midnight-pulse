@@ -101,6 +101,7 @@ namespace Nightflow.Systems
             int lengthSegments = geometry.LengthSegments;
             int archSegments = geometry.ArchSegments;
             float wallHeight = geometry.WallHeight;
+            float archRise = math.max(0f, geometry.CeilingHeight - wallHeight);
             float wallOffset = geometry.WallOffset;
 
             // Generate left wall
@@ -123,7 +124,7 @@ namespace Nightflow.Systems
             // Generate ceiling arch
             int ceilingStartIndex = triangles.Length;
             GenerateCeiling(vertices, triangles, spline, lengthSegments,
-                archSegments, wallOffset, wallHeight, CeilingColor);
+                archSegments, wallOffset, wallHeight, archRise, CeilingColor);
 
             // Add ceiling sub-mesh
             int ceilingIndexCount = triangles.Length - ceilingStartIndex;
@@ -146,7 +147,7 @@ namespace Nightflow.Systems
             float lateralOffset,
             float height,
             float4 color,
-            bool faceInward)
+            bool leftSide)
         {
             int startVert = vertices.Length;
 
@@ -159,7 +160,7 @@ namespace Nightflow.Systems
                     out float3 position, out float3 forward, out float3 right, out float3 up);
 
                 float3 wallBase = position + right * lateralOffset;
-                float3 normal = faceInward ? right : -right;
+                float3 normal = leftSide ? right : -right; // Toward the road
 
                 // Bottom vertex
                 vertices.Add(new MeshVertex
@@ -185,23 +186,24 @@ namespace Nightflow.Systems
             {
                 int baseIdx = startVert + z * 2;
 
-                if (faceInward)
+                // Front faces toward the road: the driver only ever sees the inside
+                if (leftSide)
                 {
                     triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
+                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
                     triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
                     triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
                     triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
+                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
                 }
                 else
                 {
                     triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
                     triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
                     triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
+                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
+                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
+                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
                 }
             }
         }
@@ -214,6 +216,7 @@ namespace Nightflow.Systems
             int archSegments,
             float wallOffset,
             float wallHeight,
+            float archRise,
             float4 color)
         {
             int startVert = vertices.Length;
@@ -230,13 +233,13 @@ namespace Nightflow.Systems
                 for (int a = 0; a <= archSegments; a++)
                 {
                     float archT = a / (float)archSegments;
-                    float angle = math.PI * archT; // 0 to PI for half-circle
+                    float angle = math.PI * archT; // 0 to PI for half-ellipse
 
                     float x = math.cos(angle) * wallOffset;
-                    float y = wallHeight + math.sin(angle) * (wallOffset * 0.5f);
+                    float y = wallHeight + math.sin(angle) * archRise;
 
                     float3 archPos = position + right * x + up * y;
-                    float3 archNormal = -math.normalize(new float3(math.cos(angle), math.sin(angle) * 0.5f, 0));
+                    float3 archNormal = -math.normalize(new float3(math.cos(angle) * archRise, math.sin(angle) * wallOffset, 0));
                     archNormal = right * archNormal.x + up * archNormal.y;
 
                     vertices.Add(new MeshVertex

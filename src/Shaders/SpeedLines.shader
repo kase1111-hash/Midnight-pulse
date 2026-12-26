@@ -8,10 +8,12 @@ Shader "Nightflow/SpeedLines"
     Properties
     {
         _TintColor ("Tint Color", Color) = (0.8, 1, 1, 0.8)
-        _EmissionIntensity ("Emission Intensity", Range(0, 5)) = 2.0
-        _LineWidth ("Line Width", Range(0.01, 0.5)) = 0.1
-        _LineFalloff ("Line Falloff", Range(0.1, 5)) = 2.0
-        _CoreBrightness ("Core Brightness", Range(1, 10)) = 3.0
+        _EmissionIntensity ("Emission Intensity", Range(0, 5)) = 1.0
+        // Lit share of the quad. ParticleRenderSystem sizes the quad in pixels,
+        // so a small share here makes the streaks vanish
+        _LineWidth ("Line Width", Range(0.01, 1)) = 1.0
+        _LineFalloff ("Line Falloff", Range(0.1, 5)) = 1.5
+        _CoreBrightness ("Core Brightness", Range(1, 10)) = 1.5
     }
 
     SubShader

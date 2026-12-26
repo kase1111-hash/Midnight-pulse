@@ -237,9 +237,16 @@ namespace Nightflow.Systems
                 }
             }
 
-            // Generate base cap (bottom ring to center)
-            int baseCenterIndex = vertexCount; // We'd need to add a center vertex
-            // For wireframe, we can skip the base cap or add it
+            // Top cap, the last ring to the apex. The base cap is left out: it lies on the road.
+            int apexIndex = vertexCount - 1;
+            int topRingStart = (ringsCount - 1) * ConeRadialSegments;
+            for (int i = 0; i < ConeRadialSegments; i++)
+            {
+                int nextI = (i + 1) % ConeRadialSegments;
+                triangles.Add(new MeshTriangle { Index = apexIndex });
+                triangles.Add(new MeshTriangle { Index = topRingStart + nextI });
+                triangles.Add(new MeshTriangle { Index = topRingStart + i });
+            }
 
             // Add sub-mesh range
             subMeshes.Add(new SubMeshRange
@@ -301,7 +308,7 @@ namespace Nightflow.Systems
                 }
             }
 
-            // Generate triangles
+            // Generate triangles, clockwise from outside: the shader culls back faces
             for (int i = 0; i < segments; i++)
             {
                 int nextI = (i + 1) % segments;
@@ -315,12 +322,12 @@ namespace Nightflow.Systems
                     int v3 = nextI * ringSegments + nextJ;
 
                     triangles.Add(new MeshTriangle { Index = v0 });
-                    triangles.Add(new MeshTriangle { Index = v2 });
                     triangles.Add(new MeshTriangle { Index = v3 });
+                    triangles.Add(new MeshTriangle { Index = v2 });
 
                     triangles.Add(new MeshTriangle { Index = v0 });
-                    triangles.Add(new MeshTriangle { Index = v3 });
                     triangles.Add(new MeshTriangle { Index = v1 });
+                    triangles.Add(new MeshTriangle { Index = v3 });
                 }
             }
 
@@ -353,7 +360,7 @@ namespace Nightflow.Systems
             uint seed = 42u;
             float height = 0.25f;
 
-            // Bottom ring
+            // Bottom ring. Only the sides are drawn, so both rings carry side normals.
             for (int i = 0; i < DebrisPoints; i++)
             {
                 float angle = (i / (float)DebrisPoints) * math.PI * 2f;
@@ -364,7 +371,7 @@ namespace Nightflow.Systems
                 vertices.Add(new MeshVertex
                 {
                     Position = new float3(math.cos(angle) * radius, 0, math.sin(angle) * radius),
-                    Normal = new float3(0, -1, 0),
+                    Normal = new float3(math.cos(angle), 0, math.sin(angle)),
                     UV = new float2(i / (float)DebrisPoints, 0),
                     Color = DebrisColor
                 });
@@ -382,7 +389,7 @@ namespace Nightflow.Systems
                 vertices.Add(new MeshVertex
                 {
                     Position = new float3(math.cos(angle) * radius, height * heightVar, math.sin(angle) * radius),
-                    Normal = new float3(0, 1, 0),
+                    Normal = math.normalize(new float3(math.cos(angle), 1, math.sin(angle))),
                     UV = new float2(i / (float)DebrisPoints, 1),
                     Color = DebrisColor
                 });
@@ -543,6 +550,8 @@ namespace Nightflow.Systems
 
         /// <summary>
         /// Helper to add a quad (two triangles) to the mesh buffers.
+        /// Corners go counterclockwise seen from the side the normal points to;
+        /// the triangles reverse them, because Unity draws clockwise faces.
         /// </summary>
         private static void AddQuad(
             DynamicBuffer<MeshVertex> vertices,
@@ -559,13 +568,13 @@ namespace Nightflow.Systems
 
             // Triangle 1
             triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 1 });
             triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
+            triangles.Add(new MeshTriangle { Index = baseIndex + 1 });
 
             // Triangle 2
             triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
             triangles.Add(new MeshTriangle { Index = baseIndex + 3 });
+            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
         }
     }
 }

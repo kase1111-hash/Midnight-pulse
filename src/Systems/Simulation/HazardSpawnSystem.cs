@@ -278,7 +278,8 @@ namespace Nightflow.Systems
                 return false;
 
             TrackSpan span = segments[spanIndex];
-            float t = (z - span.StartZ) / (span.EndZ - span.StartZ);
+            float t = SplineUtilities.ParameterAtZ(
+                span.Spline.P0, span.Spline.T0, span.Spline.P1, span.Spline.T1, z);
             SplineUtilities.BuildFrameAtT(span.Spline.P0, span.Spline.T0, span.Spline.P1, span.Spline.T1, t,
                 out float3 roadPos, out float3 forward, out float3 right, out float3 up);
 

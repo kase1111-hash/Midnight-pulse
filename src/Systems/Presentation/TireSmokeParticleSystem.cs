@@ -51,21 +51,35 @@ namespace Nightflow.Systems.Presentation
         {
             float deltaTime = SystemAPI.Time.DeltaTime;
 
+            // The smoke comes from the player's tyres, but its emitter is an
+            // entity of its own: the player's one emitter already makes sparks
+            WorldTransform playerTransform = default;
+            DriftVisualState playerDrift = default;
+
+            foreach (var (transform, driftState) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<DriftVisualState>>()
+                    .WithAll<PlayerVehicleTag>())
+            {
+                playerTransform = transform.ValueRO;
+                playerDrift = driftState.ValueRO;
+                break;
+            }
+
             // Update smoke emitters based on drift state
-            foreach (var (transform, driftState, emitter, particleBuffer) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<DriftVisualState>, RefRW<ParticleEmitter>, DynamicBuffer<Particle>>())
+            foreach (var (emitter, particleBuffer) in
+                SystemAPI.Query<RefRW<ParticleEmitter>, DynamicBuffer<Particle>>())
             {
                 if (emitter.ValueRO.Type != ParticleType.TireSmoke)
                     continue;
 
                 // Emit smoke based on drift intensity
-                if (driftState.ValueRO.IsDrifting && driftState.ValueRO.DriftIntensity > 0.1f)
+                if (playerDrift.IsDrifting && playerDrift.DriftIntensity > 0.1f)
                 {
                     EmitTireSmoke(
                         particleBuffer,
                         ref emitter.ValueRW,
-                        transform.ValueRO,
-                        driftState.ValueRO,
+                        playerTransform,
+                        playerDrift,
                         deltaTime,
                         ref random
                     );
@@ -182,7 +196,9 @@ namespace Nightflow.Systems.Presentation
                 grayValue + cyanTint * 1.5f,
                 0.6f * intensity
             );
-            float4 colorEnd = new float4(grayValue * 0.5f, grayValue * 0.5f, grayValue * 0.5f, 0f);
+
+            // Both lifetimes must match, or the fade starts part-way through
+            float lifetime = SmokeLifetime * rng.NextFloat(0.8f, 1.2f);
 
             return new Particle
             {
@@ -193,8 +209,8 @@ namespace Nightflow.Systems.Presentation
                 Size = SmokeSizeStart * rng.NextFloat(0.8f, 1.2f),
                 Rotation = rng.NextFloat(0f, math.PI * 2f),
                 RotationSpeed = rng.NextFloat(-1f, 1f),
-                Lifetime = SmokeLifetime * rng.NextFloat(0.8f, 1.2f),
-                MaxLifetime = SmokeLifetime,
+                Lifetime = lifetime,
+                MaxLifetime = lifetime,
                 EmissionIntensity = 0.3f * intensity // Subtle glow from ambient neon
             };
         }
@@ -238,14 +254,19 @@ namespace Nightflow.Systems.Presentation
     }
 
     /// <summary>
-    /// Updates drift state based on vehicle physics.
+    /// Turns the player's drift and tyre load into the state the smoke is made
+    /// from: a car sliding sideways smokes, and so do tyres pushed past their
+    /// grip in a fast bend before the rear steps out.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
+    [UpdateAfter(typeof(VehicleMovementSystem))]  // writes this frame's slip angle
     public partial struct DriftDetectionSystem : ISystem
     {
-        private const float DriftAngleThreshold = 5f; // Degrees
-        private const float SlipThreshold = 0.3f;
+        private const float DriftAngleThreshold = 5f;     // degrees
+        private const float FullDriftAngle = 45f;         // degrees
+        private const float MinSmokeSpeed = 10f;          // m/s
+        private const float FullSlideExcess = 0.5f;       // tyre load past the limit for full smoke
 
         public void OnCreate(ref SystemState state)
         {
@@ -257,41 +278,38 @@ namespace Nightflow.Systems.Presentation
         {
             float deltaTime = SystemAPI.Time.DeltaTime;
 
-            // Update drift state for vehicles with drift detection
-            foreach (var (transform, velocity, driftState) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<VehicleVelocity>, RefRW<DriftVisualState>>())
+            foreach (var (drift, traction, velocity, driftVisual) in
+                SystemAPI.Query<RefRO<DriftState>, RefRO<TractionState>, RefRO<Velocity>, RefRW<DriftVisualState>>()
+                    .WithAll<PlayerVehicleTag>())
             {
-                float3 forward = math.forward(transform.ValueRO.Rotation);
-                float3 velocityDir = math.normalizesafe(velocity.ValueRO.Linear);
+                float angle = math.degrees(math.abs(drift.ValueRO.SlipAngle));
+                bool fastEnough = velocity.ValueRO.Forward > MinSmokeSpeed;
+                bool sideways = angle > DriftAngleThreshold;
+                bool sliding = traction.ValueRO.Sliding;
 
-                // Calculate drift angle
-                float dotProduct = math.dot(forward, velocityDir);
-                float angle = math.degrees(math.acos(math.clamp(dotProduct, -1f, 1f)));
-
-                // Determine if drifting
-                bool isDrifting = angle > DriftAngleThreshold && math.length(velocity.ValueRO.Linear) > 10f;
-
-                driftState.ValueRW.IsDrifting = isDrifting;
-                driftState.ValueRW.DriftAngle = angle;
-                driftState.ValueRW.DriftIntensity = math.saturate(angle / 45f); // Max at 45 degrees
-
-                if (isDrifting)
+                float intensity = 0f;
+                if (sideways)
                 {
-                    driftState.ValueRW.DriftTime += deltaTime;
+                    intensity = math.saturate(angle / FullDriftAngle);
                 }
-                else
+                if (sliding)
                 {
-                    driftState.ValueRW.DriftTime = 0f;
+                    intensity = math.max(intensity, math.saturate((traction.ValueRO.Usage - 1f) / FullSlideExcess));
                 }
 
-                // Wheel slip would come from vehicle physics
-                // For now, estimate based on drift angle
-                float slip = driftState.ValueRO.DriftIntensity;
-                driftState.ValueRW.WheelSlip = new float4(
-                    slip * 0.3f,  // FL
-                    slip * 0.3f,  // FR
-                    slip,         // RL
-                    slip          // RR
+                bool isDrifting = fastEnough && (sideways || sliding);
+
+                driftVisual.ValueRW.IsDrifting = isDrifting;
+                driftVisual.ValueRW.DriftAngle = angle;
+                driftVisual.ValueRW.DriftIntensity = intensity;
+                driftVisual.ValueRW.DriftTime = isDrifting ? driftVisual.ValueRO.DriftTime + deltaTime : 0f;
+
+                // The rear steps out: its tyres do most of the sliding
+                driftVisual.ValueRW.WheelSlip = new float4(
+                    intensity * 0.3f,  // FL
+                    intensity * 0.3f,  // FR
+                    intensity,         // RL
+                    intensity          // RR
                 );
             }
         }

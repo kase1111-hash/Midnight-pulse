@@ -145,20 +145,23 @@ namespace Nightflow.Systems
                 if (math.abs(segmentLength) < 0.001f)
                     continue;
 
-                float segmentProgress = math.saturate((playerZ - currentSegment.StartZ) / segmentLength);
+                float splineT = SplineUtilities.ParameterAtZ(
+                    currentSpline.P0, currentSpline.T0,
+                    currentSpline.P1, currentSpline.T1,
+                    playerZ);
 
                 SplineUtilities.BuildFrameAtT(
                     currentSpline.P0, currentSpline.T0,
                     currentSpline.P1, currentSpline.T1,
-                    segmentProgress,
+                    splineT,
                     out float3 splinePos, out float3 forward, out float3 right, out float3 up);
 
                 float curvature = SplineUtilities.EvaluateSignedCurvature(
                     currentSpline.P0, currentSpline.T0,
                     currentSpline.P1, currentSpline.T1,
-                    segmentProgress);
+                    splineT);
 
-                laneFollower.ValueRW.SplineParameter = segmentProgress;
+                laneFollower.ValueRW.SplineParameter = splineT;
 
                 // =============================================================
                 // Lane target (position and velocity)

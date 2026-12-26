@@ -1,6 +1,6 @@
 # Nightflow Build System
 
-Build scripts for creating Windows standalone builds and installers.
+Build scripts for the browser version (WebGL 2), Windows standalone builds and installers.
 
 ## Versioning
 
@@ -90,6 +90,47 @@ Build/
 Installer/
 └── Nightflow_Setup_<version>.exe
 ```
+
+## Browser Build (WebGL 2)
+
+Runs in current desktop versions of Chrome, Edge, Firefox and Safari. A keyboard or a gamepad is needed; there are no touch controls.
+
+**Prerequisites:** Unity 2022.3 LTS with the **WebGL Build Support** module and an activated licence. No Unity project is needed: the script generates one in `.webgl-project/` from `src/`, `build/webgl/Packages/manifest.json` and the page template in `build/webgl/WebGLTemplates/`, then creates the scene, configs and URP settings itself (`src/Editor/NightflowWebGLBuild.cs`).
+
+Linux and macOS:
+
+```bash
+build/build-webgl.sh
+```
+
+Windows:
+
+```powershell
+.\build\build-webgl.ps1
+```
+
+| Option (`.sh`) | Option (`.ps1`) | Description |
+|--------|--------|-------------|
+| `--unity <path>` | `-UnityPath <path>` | Unity editor to use (or set `UNITY_PATH`) |
+| `--output <folder>` | `-Output <folder>` | Output folder, default `dist/webgl` |
+| `--development` | `-Development` | Uncompressed build with full error messages |
+| `--test` | | Run the EditMode tests instead of building |
+
+The first build takes a long time because Unity imports the packages and compiles C# to WebAssembly. Later builds reuse `.webgl-project/Library`.
+
+Browsers do not load the game from `file://`. To play a finished build on your own computer, serve the folder and open http://localhost:8080:
+
+```bash
+python3 -m http.server 8080 -d dist/webgl
+```
+
+Any static host works; no special response headers are needed. Saves and settings are stored in the browser, per site.
+
+### What differs in the browser
+
+- Escape leaves full screen, so **P** pauses. Backspace goes back in menus
+- There is no Quit entry, no resolution or full-screen setting (the page has a full-screen button), and no steering-wheel force feedback
+- Sound starts after the first click or key press
 
 ## Project Architecture
 

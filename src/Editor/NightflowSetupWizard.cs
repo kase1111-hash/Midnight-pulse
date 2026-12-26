@@ -28,6 +28,7 @@ namespace Nightflow.Editor
     {
         private const string ConfigPath = "Assets/Config";
         private const string ScenesPath = "Assets/Scenes";
+        private static readonly Vector2Int PanelReferenceResolution = new Vector2Int(1920, 1080);
 
         private bool _createConfigs = true;
         private bool _createScene = true;
@@ -309,6 +310,8 @@ namespace Nightflow.Editor
             "Nightflow/GroundFog",
             "Nightflow/NeonVertexGlow",
             "Nightflow/NightSkybox",
+            "Unlit/Color",
+            "Unlit/Transparent",
         };
 
         /// <summary>
@@ -339,7 +342,10 @@ namespace Nightflow.Editor
             {
                 var shader = Shader.Find(shaderName);
                 if (shader == null)
+                {
+                    Log.SystemError("NightflowSetup", $"Shader not found: {shaderName}. It will be missing from builds.");
                     continue;
+                }
 
                 bool alreadyIncluded = false;
                 for (int i = 0; i < alwaysIncluded.arraySize; i++)
@@ -507,8 +513,37 @@ namespace Nightflow.Editor
                 uiDocument.visualTreeAsset = uxmlAsset;
             }
 
-            // UI Controller
+            // Without panel settings UI Toolkit draws nothing
+            uiDocument.panelSettings = EnsurePanelSettings();
+
+            // UI Controller, and the settings screen its menus open
             uiDocGO.AddComponent<UIController>();
+            uiDocGO.AddComponent<SettingsUIController>();
+        }
+
+        /// <summary>
+        /// Loads or creates the panel settings and theme every UIDocument in
+        /// the game needs. The HUD style sheet is laid out in 1080p pixels.
+        /// </summary>
+        public static PanelSettings EnsurePanelSettings()
+        {
+            EnsureDirectory(ConfigPath);
+
+            string themePath = $"{ConfigPath}/NightflowTheme.tss";
+            if (AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(themePath) == null)
+            {
+                File.WriteAllText(themePath, "@import url(\"unity-theme://default\");\n");
+                AssetDatabase.ImportAsset(themePath);
+            }
+
+            var panel = CreateAssetIfNotExists<PanelSettings>($"{ConfigPath}/NightflowPanel.asset");
+            panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(themePath);
+            panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+            panel.referenceResolution = PanelReferenceResolution;
+            panel.match = 1f;
+            EditorUtility.SetDirty(panel);
+            return panel;
         }
 
         private static void CreateRenderingHierarchy()

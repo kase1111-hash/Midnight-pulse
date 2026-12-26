@@ -41,6 +41,38 @@ namespace Nightflow.Tests
 
         #endregion
 
+        #region TrafficThreat
+
+        [Test]
+        public void TrafficThreat_RisesToOneAtTheBumper()
+        {
+            Assert.AreEqual(1f, AutopilotLogic.TrafficThreat(VehicleContact.FollowReach, 10f), 1e-5f);
+            Assert.AreEqual(1f, AutopilotLogic.TrafficThreat(1f, 10f), 1e-5f);
+            Assert.AreEqual(0.5f, AutopilotLogic.TrafficThreat(VehicleContact.FollowReach + 30f, 10f), 1e-5f);
+        }
+
+        [Test]
+        public void TrafficThreat_FurtherThanTheLookAhead_IsZero()
+        {
+            float far = VehicleContact.FollowReach + 10f * AutopilotLogic.TrafficThreatSeconds;
+
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(far, 10f), 1e-5f);
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(far * 2f, 10f), 1e-5f);
+        }
+
+        [Test]
+        public void TrafficThreat_CarBehindOrNotBeingCaught_IsZero()
+        {
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(-10f, 10f));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(0f, 10f));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(20f, 0f));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(20f, -5f));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(20f, float.NaN));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(float.NaN, 10f));
+        }
+
+        #endregion
+
         #region Lanes
 
         [Test]

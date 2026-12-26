@@ -170,7 +170,7 @@ namespace Nightflow.Rendering
             _chromaticAberration.intensity.overrideState = true;
 
             // Motion Blur
-            _motionBlur.active = true;
+            _motionBlur.active = MotionBlurSupported;
             _motionBlur.intensity.overrideState = true;
             _motionBlur.quality.overrideState = true;
 
@@ -247,7 +247,7 @@ namespace Nightflow.Rendering
             // Motion Blur
             _motionBlur.intensity.value = config.motionBlurIntensity;
             _motionBlur.quality.value = GetMotionBlurQuality(config.motionBlurSamples);
-            _motionBlur.active = config.motionBlurEnabled;
+            _motionBlur.active = config.motionBlurEnabled && MotionBlurSupported;
 
             // Film Grain
             _filmGrain.intensity.value = config.grainIntensity;
@@ -257,6 +257,13 @@ namespace Nightflow.Rendering
             _colorAdjustments.saturation.value = (config.saturation - 1f) * 100f; // Convert to -100 to 100 range
             _colorAdjustments.contrast.value = (config.contrast - 1f) * 100f;
         }
+
+        /// <summary>
+        /// Camera motion blur reads depth, where the wireframe road and cars
+        /// are missing because they are drawn as transparent. In a browser it
+        /// would cost an extra depth pass and blur almost nothing.
+        /// </summary>
+        private static bool MotionBlurSupported => Application.platform != RuntimePlatform.WebGLPlayer;
 
         private MotionBlurQuality GetMotionBlurQuality(int samples)
         {

@@ -670,10 +670,10 @@ namespace Nightflow.Save
             preset.Bindings.Add(new InputBinding(InputAction.Pause, "Start"));
             preset.Bindings.Add(new InputBinding(InputAction.Confirm, "ButtonA"));
             preset.Bindings.Add(new InputBinding(InputAction.Cancel, "ButtonB"));
-            preset.Bindings.Add(new InputBinding(InputAction.MenuUp, "") { GamepadAxis = "DPadVertical", GamepadAxisPositive = true });
-            preset.Bindings.Add(new InputBinding(InputAction.MenuDown, "") { GamepadAxis = "DPadVertical", GamepadAxisPositive = false });
-            preset.Bindings.Add(new InputBinding(InputAction.MenuLeft, "") { GamepadAxis = "DPadHorizontal", GamepadAxisPositive = false });
-            preset.Bindings.Add(new InputBinding(InputAction.MenuRight, "") { GamepadAxis = "DPadHorizontal", GamepadAxisPositive = true });
+            preset.Bindings.Add(new InputBinding(InputAction.MenuUp, "DPadUp") { GamepadAxis = "DPadVertical", GamepadAxisPositive = true });
+            preset.Bindings.Add(new InputBinding(InputAction.MenuDown, "DPadDown") { GamepadAxis = "DPadVertical", GamepadAxisPositive = false });
+            preset.Bindings.Add(new InputBinding(InputAction.MenuLeft, "DPadLeft") { GamepadAxis = "DPadHorizontal", GamepadAxisPositive = false });
+            preset.Bindings.Add(new InputBinding(InputAction.MenuRight, "DPadRight") { GamepadAxis = "DPadHorizontal", GamepadAxisPositive = true });
 
             return preset;
         }

@@ -1,0 +1,353 @@
+// ============================================================================
+// Nightflow - Vehicle Collision System
+// The player touching traffic and emergency vehicles
+// ============================================================================
+
+using Unity.Burst;
+using Unity.Entities;
+using Unity.Mathematics;
+using Nightflow.Buffers;
+using Nightflow.Components;
+using Nightflow.Config;
+using Nightflow.Tags;
+using Nightflow.Utilities;
+
+namespace Nightflow.Systems
+{
+    /// <summary>
+    /// Collides the player with other cars. CollisionSystem handles road hazards;
+    /// this system runs right after it and hands the harder of the two hits on to
+    /// ImpulseSystem, DamageSystem and CrashSystem through CollisionEvent.
+    ///
+    /// Traffic: hits count by closing speed, like hitting a barrier. A tap costs
+    /// momentum and dents the car, closing faster than TrafficCrashSpeed
+    /// wrecks it. The other car is knocked up to the player's speed and
+    /// TrafficAISystem steers it out of the way.
+    ///
+    /// Emergency vehicles (spec 04, "Collision Rules (Fairness)"): they shove the
+    /// player into the next lane and wipe the risk multiplier. They only wreck a
+    /// player who is braking, slow or already badly damaged.
+    ///
+    /// Cars never overlap on screen: the other car always gives way, also to a
+    /// wreck coasting through the crash sequence, and the player only does where
+    /// the barrier leaves the other car no room.
+    /// </summary>
+    [BurstCompile]
+    [UpdateInGroup(typeof(SimulationSystemGroup))]
+    [UpdateAfter(typeof(CollisionSystem))]
+    [UpdateBefore(typeof(ImpulseSystem))]
+    public partial struct VehicleCollisionSystem : ISystem
+    {
+        // Player collision box (half-extents, as in CollisionSystem)
+        private const float PlayerHalfWidth = 0.9f;
+        private const float PlayerHalfLength = 2.2f;
+
+        // Nothing further away than this along the road can touch the player (m)
+        private const float BroadPhaseDistance = 10f;
+
+        // A shove by an emergency vehicle: as quick as a lane change gets (s),
+        // into a lane with this much free road around the player (m)
+        private const float ShoveDuration = 0.45f;
+        private const float ShoveClearance = 12f;
+
+        [BurstCompile]
+        public void OnUpdate(ref SystemState state)
+        {
+            float deltaTime = SystemAPI.Time.DeltaTime;
+
+            // =============================================================
+            // Get Player State
+            // =============================================================
+
+            Entity playerEntity = Entity.Null;
+            float3 playerPos = float3.zero;
+            quaternion playerRot = quaternion.identity;
+            Velocity playerVelocity = default;
+            float playerYaw = 0f;
+
+            foreach (var (transform, velocity, drift, entity) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<Velocity>, RefRO<DriftState>>()
+                    .WithAll<PlayerVehicleTag>()
+                    .WithEntityAccess())
+            {
+                playerEntity = entity;
+                playerPos = transform.ValueRO.Position;
+                playerRot = transform.ValueRO.Rotation;
+                playerVelocity = velocity.ValueRO;
+                playerYaw = drift.ValueRO.YawOffset;
+                break;
+            }
+
+            if (playerEntity == Entity.Null)
+                return;
+
+            // Without road under the car there is no "ahead" or "beside" to judge by
+            if (!FindRoadFrame(ref state, playerPos.z, out float3 roadCentre,
+                    out float3 forward, out float3 right, out float halfRoadWidth))
+                return;
+
+            bool crashed = SystemAPI.HasComponent<CrashedTag>(playerEntity);
+
+            var playerBody = new ContactBody
+            {
+                HalfSize = VehicleContact.YawedHalfSize(new float2(PlayerHalfWidth, PlayerHalfLength), playerYaw),
+                Velocity = new float2(playerVelocity.Lateral, playerVelocity.Forward)
+            };
+
+            // =============================================================
+            // Contact With Each Car
+            // =============================================================
+
+            Entity hitEntity = Entity.Null;
+            Contact hit = default;
+            bool hitEmergency = false;
+            float3 hitNormal = float3.zero;
+            float3 hitPoint = float3.zero;
+
+            float playerPush = 0f;       // sideways move the barrier forces on the player (m)
+            float playerBounce = 0f;     // sideways speed the player gets from door contact (m/s)
+            int busyLanes = 0;           // lanes with a car alongside (bit per lane)
+
+            foreach (var (transform, velocity, laneFollower, shape, contactState, entity) in
+                SystemAPI.Query<RefRW<WorldTransform>, RefRW<Velocity>, RefRW<LaneFollower>,
+                               RefRO<CollisionShape>, RefRW<VehicleContactState>>()
+                    .WithAny<TrafficVehicleTag, EmergencyVehicleTag>()
+                    .WithEntityAccess())
+            {
+                contactState.ValueRW.Cooldown = math.max(0f, contactState.ValueRO.Cooldown - deltaTime);
+
+                // The player has moved this frame, the other cars move after this
+                // system: compare the positions that will be drawn
+                float3 toOther = transform.ValueRO.Position - playerPos;
+                var offset = new float2(math.dot(toOther, right),
+                    math.dot(toOther, forward) + velocity.ValueRO.Forward * deltaTime);
+
+                if (math.abs(offset.y) < ShoveClearance)
+                {
+                    busyLanes |= 1 << math.clamp(laneFollower.ValueRO.CurrentLane, 0, 31);
+                    busyLanes |= 1 << math.clamp(laneFollower.ValueRO.TargetLane, 0, 31);
+                }
+
+                if (math.abs(offset.y) > BroadPhaseDistance)
+                    continue;
+
+                float2 otherHalfSize = shape.ValueRO.Size.xz;
+                Contact contact = VehicleContact.Detect(offset, playerBody, new ContactBody
+                {
+                    HalfSize = otherHalfSize,
+                    Velocity = new float2(velocity.ValueRO.Lateral, velocity.ValueRO.Forward)
+                });
+
+                if (!contact.Touching)
+                    continue;
+
+                bool emergency = SystemAPI.HasComponent<EmergencyVehicleTag>(entity);
+
+                // =============================================================
+                // Move Apart
+                // =============================================================
+
+                if (contact.EndOn)
+                {
+                    transform.ValueRW.Position += forward * (contact.Side.y * contact.Depth);
+                }
+                else
+                {
+                    // Not through the barrier: what is left moves the player
+                    float lateral = math.dot(transform.ValueRO.Position - roadCentre, right);
+                    float limit = math.max(halfRoadWidth - otherHalfSize.x, math.abs(lateral));
+                    float moved = math.clamp(lateral + contact.Side.x * contact.Depth, -limit, limit) - lateral;
+
+                    transform.ValueRW.Position += right * moved;
+                    laneFollower.ValueRW.LateralOffset += moved;
+                    playerPush -= contact.Side.x * (contact.Depth - math.abs(moved));
+                }
+
+                if (contact.ClosingSpeed < VehicleContact.MinImpactSpeed)
+                    continue;
+
+                // =============================================================
+                // Exchange Speed
+                // =============================================================
+                // Emergency vehicles are not to be stopped or pushed around
+
+                if (contact.EndOn)
+                {
+                    // Ahead: knocked up to the player's speed, while ImpulseSystem
+                    // takes a share of the impact off the player's, so the cars
+                    // part. Behind: it brakes to the player's speed
+                    if (!emergency)
+                        velocity.ValueRW.Forward = playerVelocity.Forward;
+                }
+                else
+                {
+                    float change = contact.Side.x * contact.ClosingSpeed * (1f + VehicleContact.SideBounce);
+                    if (emergency)
+                    {
+                        playerBounce -= change;
+                    }
+                    else
+                    {
+                        velocity.ValueRW.Lateral += change * 0.5f;
+                        playerBounce -= change * 0.5f;
+                    }
+                }
+
+                // =============================================================
+                // Register The Hit
+                // =============================================================
+
+                if (crashed || contactState.ValueRO.Cooldown > 0f)
+                    continue;
+
+                contactState.ValueRW.Cooldown = VehicleContact.RepeatDelay;
+                contactState.ValueRW.Hit = true;
+
+                if (hitEntity == Entity.Null || contact.ClosingSpeed > hit.ClosingSpeed)
+                {
+                    hitEntity = entity;
+                    hit = contact;
+                    hitEmergency = emergency;
+                    hitNormal = -(right * contact.Side.x + forward * contact.Side.y);
+                    hitPoint = playerPos - hitNormal * math.dot(playerBody.HalfSize, math.abs(contact.Side));
+                }
+            }
+
+            // =============================================================
+            // Player Response
+            // =============================================================
+
+            if (playerPush != 0f)
+            {
+                var transform = SystemAPI.GetComponentRW<WorldTransform>(playerEntity);
+                transform.ValueRW.Position += right * playerPush;
+            }
+
+            if (playerBounce != 0f)
+            {
+                var velocity = SystemAPI.GetComponentRW<Velocity>(playerEntity);
+                velocity.ValueRW.Lateral += playerBounce;
+            }
+
+            if (hitEntity == Entity.Null)
+                return;
+
+            bool fatal = !hitEmergency && hit.ClosingSpeed > VehicleContact.TrafficCrashSpeed;
+            if (hitEmergency)
+            {
+                ShoveAside(ref state, playerEntity, hit.Side.x, busyLanes);
+
+                if (SystemAPI.HasComponent<RiskState>(playerEntity))
+                {
+                    var risk = SystemAPI.GetComponentRW<RiskState>(playerEntity);
+                    risk.ValueRW.Value = 0f;
+                }
+
+                fatal = hit.Side.y < 0f && VehicleContact.EmergencyRamWrecks(
+                    SystemAPI.GetComponent<PlayerInput>(playerEntity).Brake > VehicleDynamics.PedalDeadzone,
+                    playerVelocity.Forward,
+                    SystemAPI.GetComponent<DamageState>(playerEntity).Total,
+                    SystemAPI.GetComponent<Crashable>(playerEntity).CrashThreshold);
+            }
+
+            // The harder of this frame's hits wins over a road hazard's
+            var collision = SystemAPI.GetComponentRW<CollisionEvent>(playerEntity);
+            if (fatal || !collision.ValueRO.Occurred || hit.ClosingSpeed > collision.ValueRO.ImpactSpeed)
+            {
+                collision.ValueRW = new CollisionEvent
+                {
+                    Occurred = true,
+                    OtherEntity = hitEntity,
+                    ImpactSpeed = hit.ClosingSpeed,
+                    Normal = hitNormal,
+                    ContactPoint = hitPoint,
+                    LocalNormal = math.rotate(math.inverse(playerRot), hitNormal),
+                    Severity = hitEmergency ? VehicleContact.EmergencySeverity : VehicleContact.TrafficSeverity,
+                    MassFactor = VehicleContact.VehicleMassFactor,
+                    WithVehicle = true,
+                    Fatal = fatal
+                };
+            }
+
+            // Sparks, impact flash and scrape audio
+            if (SystemAPI.HasBuffer<CollisionEffectEvent>(playerEntity))
+            {
+                SystemAPI.GetBuffer<CollisionEffectEvent>(playerEntity).Add(new CollisionEffectEvent
+                {
+                    Position = hitPoint,
+                    Normal = hitNormal,
+                    RelativeVelocity = -hitNormal * hit.ClosingSpeed,
+                    Impulse = hit.ClosingSpeed,
+                    Type = CollisionType.VehicleVehicle
+                });
+            }
+        }
+
+        /// <summary>
+        /// Forces the player into the next lane: away from the car that hit it,
+        /// else toward the middle of the road; the other way if that lane is
+        /// taken. With both taken the player keeps the lane.
+        /// </summary>
+        private void ShoveAside(ref SystemState state, Entity player, float hitSide, int busyLanes)
+        {
+            var steering = SystemAPI.GetComponentRW<SteeringState>(player);
+            if (steering.ValueRO.ChangingLanes)
+                return;
+
+            var laneFollower = SystemAPI.GetComponentRW<LaneFollower>(player);
+            int lane = laneFollower.ValueRO.CurrentLane;
+
+            int direction = hitSide != 0f
+                ? (hitSide > 0f ? -1 : 1)
+                : (lane < GameConstants.DefaultNumLanes / 2 ? 1 : -1);
+
+            if (!IsFree(lane + direction, busyLanes))
+            {
+                direction = -direction;
+                if (!IsFree(lane + direction, busyLanes))
+                    return;
+            }
+
+            steering.ValueRW.ChangingLanes = true;
+            steering.ValueRW.LaneChangeAborting = false;
+            steering.ValueRW.LaneChangeTimer = 0f;
+            steering.ValueRW.LaneChangeDuration = ShoveDuration;
+            steering.ValueRW.LaneChangeDir = direction;
+            laneFollower.ValueRW.TargetLane = lane + direction;
+        }
+
+        private static bool IsFree(int lane, int busyLanes)
+        {
+            return lane >= 0 && lane < GameConstants.DefaultNumLanes && (busyLanes & (1 << lane)) == 0;
+        }
+
+        /// <summary>
+        /// The road at the given Z: centre point, directions and half width.
+        /// False if no segment covers it.
+        /// </summary>
+        private bool FindRoadFrame(ref SystemState state, float z, out float3 centre,
+            out float3 forward, out float3 right, out float halfWidth)
+        {
+            foreach (var (segment, spline) in
+                SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
+                    .WithAll<TrackSegmentTag>())
+            {
+                if (z < segment.ValueRO.StartZ || z > segment.ValueRO.EndZ)
+                    continue;
+
+                HermiteSpline s = spline.ValueRO;
+                float t = SplineUtilities.ParameterAtZ(s.P0, s.T0, s.P1, s.T1, z);
+                SplineUtilities.BuildFrameAtT(s.P0, s.T0, s.P1, s.T1, t,
+                    out centre, out forward, out right, out _);
+                halfWidth = segment.ValueRO.NumLanes * GameConstants.LaneWidth * 0.5f;
+                return true;
+            }
+
+            centre = float3.zero;
+            forward = new float3(0f, 0f, 1f);
+            right = new float3(1f, 0f, 0f);
+            halfWidth = 0f;
+            return false;
+        }
+    }
+}

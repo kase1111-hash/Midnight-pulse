@@ -30,6 +30,12 @@ namespace Nightflow.Components
 
         /// <summary>Whether currently yielding to emergency vehicle.</summary>
         public bool Yielding;
+
+        /// <summary>
+        /// Seconds left to hurry on because this car closes the player's last
+        /// way through (WayThrough).
+        /// </summary>
+        public float GiveWayTimer;
     }
 
     /// <summary>

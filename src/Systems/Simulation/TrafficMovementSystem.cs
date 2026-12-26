@@ -44,7 +44,6 @@ namespace Nightflow.Systems
                 // =============================================================
 
                 HermiteSpline currentSpline = default;
-                TrackSegment currentSegment = default;
                 bool foundSegment = false;
 
                 foreach (var (segment, spline) in
@@ -54,7 +53,6 @@ namespace Nightflow.Systems
                     if (myZ >= segment.ValueRO.StartZ && myZ <= segment.ValueRO.EndZ)
                     {
                         currentSpline = spline.ValueRO;
-                        currentSegment = segment.ValueRO;
                         foundSegment = true;
                         break;
                     }
@@ -71,17 +69,18 @@ namespace Nightflow.Systems
                 // Calculate Spline Frame
                 // =============================================================
 
-                float segmentProgress = (myZ - currentSegment.StartZ) /
-                                        (currentSegment.EndZ - currentSegment.StartZ);
-                segmentProgress = math.saturate(segmentProgress);
+                float splineT = SplineUtilities.ParameterAtZ(
+                    currentSpline.P0, currentSpline.T0,
+                    currentSpline.P1, currentSpline.T1,
+                    myZ);
 
                 SplineUtilities.BuildFrameAtT(
                     currentSpline.P0, currentSpline.T0,
                     currentSpline.P1, currentSpline.T1,
-                    segmentProgress,
+                    splineT,
                     out float3 splinePos, out float3 forward, out float3 right, out float3 up);
 
-                laneFollower.ValueRW.SplineParameter = segmentProgress;
+                laneFollower.ValueRW.SplineParameter = splineT;
 
                 // =============================================================
                 // Calculate Target Lane Position

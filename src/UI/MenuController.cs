@@ -6,8 +6,12 @@ using UnityEngine.UIElements;
 using Unity.Entities;
 using System.Collections.Generic;
 using Nightflow.Components;
+using Nightflow.Input;
 using Nightflow.Systems.UI;
 using Nightflow.Utilities;
+// Only this name: Nightflow.Save also has a GameMode, which would clash with
+// the one in Nightflow.Components
+using InputAction = Nightflow.Save.InputAction;
 
 namespace Nightflow.UI
 {
@@ -29,6 +33,7 @@ namespace Nightflow.UI
         private VisualElement creditsOverlay;
         private VisualElement modeSelectOverlay;
         private VisualElement leaderboardOverlay;
+        private readonly LeaderboardController leaderboard = new LeaderboardController();
         private Label crashTitle;
         private Label highscoreLabel;
 
@@ -53,7 +58,13 @@ namespace Nightflow.UI
 
         // Mode selection state
         private const int ModeCount = 4;
+        #if UNITY_WEBGL && !UNITY_EDITOR
+        // A web page has nothing to quit to, so the last item (QUIT) is hidden
+        private const int MainMenuItemCount = 4;
+        #else
         private const int MainMenuItemCount = 5;
+        #endif
+        private int lastRebindFrame = -1;
         private int selectedModeIndex;
 
         // Settings overlay bookkeeping (settings can open from main menu or pause)
@@ -84,6 +95,7 @@ namespace Nightflow.UI
             creditsOverlay = root.Q<VisualElement>("credits-overlay");
             modeSelectOverlay = root.Q<VisualElement>("mode-select-overlay");
             leaderboardOverlay = root.Q<VisualElement>("leaderboard-overlay");
+            leaderboard.Initialize(root);
             crashTitle = root.Q<Label>("gameover-title");
             highscoreLabel = root.Q<Label>("highscore-text");
 
@@ -171,10 +183,39 @@ namespace Nightflow.UI
             // Leaderboard back button
             var leaderboardBackButton = root.Q<Button>("leaderboard-back");
             if (leaderboardBackButton != null) leaderboardBackButton.clicked += OnLeaderboardBackClicked;
+
+            // This class reads the keys for these screens itself. UI Toolkit
+            // must not focus the same buttons, or Enter would also press
+            // whichever one it had focused.
+            Button[] keyDrivenButtons =
+            {
+                playButton, leaderboardButton, settingsMenuButton, creditsButton, quitMenuButton,
+                modeStartButton, modeBackButton, retryButton, menuButton
+            };
+            foreach (Button button in keyDrivenButtons)
+            {
+                if (button != null) button.focusable = false;
+            }
+
+            #if UNITY_WEBGL && !UNITY_EDITOR
+            if (quitMenuButton != null) quitMenuButton.style.display = DisplayStyle.None;
+            if (quitButtonPause != null) quitButtonPause.style.display = DisplayStyle.None;
+            #endif
         }
 
         public void HandleMenuInput()
         {
+            // A key pressed to rebind an action (or Escape to cancel) must not
+            // also work the menu
+            var bindings = InputBindingManager.Instance;
+            if (bindings != null && bindings.IsRebinding)
+            {
+                lastRebindFrame = Time.frameCount;
+                return;
+            }
+            if (lastRebindFrame >= 0 && Time.frameCount - lastRebindFrame <= 1)
+                return;
+
             var gameStateQuery = entityManager.CreateEntityQuery(typeof(Components.GameState));
             if (gameStateQuery.IsEmpty)
             {
@@ -196,7 +237,7 @@ namespace Nightflow.UI
                 }
             }
 
-            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+            if (BackOrPausePressed(gameState))
             {
                 HandleEscapeKey(ref gameState, entity);
             }
@@ -219,9 +260,35 @@ namespace Nightflow.UI
             gameStateQuery.Dispose();
         }
 
+        /// <summary>
+        /// Escape always counts. Browsers keep Escape for leaving full screen,
+        /// so the Pause binding (P) also pauses, and the Cancel binding
+        /// (Backspace) also goes back in menus.
+        /// </summary>
+        private static bool BackOrPausePressed(in Components.GameState gameState)
+        {
+            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+                return true;
+
+            var bindings = InputBindingManager.Instance;
+            if (bindings == null || gameState.CrashPhase == CrashFlowPhase.Summary)
+                return false;
+
+            bool pauseApplies = gameState.CurrentMenu == MenuState.None || gameState.CurrentMenu == MenuState.Pause;
+            return (pauseApplies && bindings.IsActionDown(InputAction.Pause)) ||
+                   (gameState.CurrentMenu != MenuState.None && bindings.IsActionDown(InputAction.Cancel));
+        }
+
+        private static bool ActionDown(InputAction action)
+        {
+            var bindings = InputBindingManager.Instance;
+            return bindings != null && bindings.IsActionDown(action);
+        }
+
         private static bool ConfirmPressed()
         {
-            return UnityEngine.Input.GetKeyDown(KeyCode.Return) ||
+            return ActionDown(InputAction.Confirm) ||
+                   UnityEngine.Input.GetKeyDown(KeyCode.Return) ||
                    UnityEngine.Input.GetKeyDown(KeyCode.KeypadEnter) ||
                    UnityEngine.Input.GetKeyDown(KeyCode.Space);
         }
@@ -233,9 +300,9 @@ namespace Nightflow.UI
         private void HandleModeSelectInput()
         {
             int delta = 0;
-            if (UnityEngine.Input.GetKeyDown(KeyCode.RightArrow) || UnityEngine.Input.GetKeyDown(KeyCode.D))
+            if (UnityEngine.Input.GetKeyDown(KeyCode.RightArrow) || UnityEngine.Input.GetKeyDown(KeyCode.D) || ActionDown(InputAction.MenuRight))
                 delta = 1;
-            else if (UnityEngine.Input.GetKeyDown(KeyCode.LeftArrow) || UnityEngine.Input.GetKeyDown(KeyCode.A))
+            else if (UnityEngine.Input.GetKeyDown(KeyCode.LeftArrow) || UnityEngine.Input.GetKeyDown(KeyCode.A) || ActionDown(InputAction.MenuLeft))
                 delta = -1;
 
             if (delta != 0)
@@ -348,11 +415,13 @@ namespace Nightflow.UI
             {
                 // Keyboard/gamepad navigation: Up/Down (or W/S) moves, Enter activates.
                 // The "press start" key above is consumed first so it never activates an item.
-                int itemCount = mainMenuState.ItemCount > 0 ? mainMenuState.ItemCount : MainMenuItemCount;
+                int itemCount = mainMenuState.ItemCount > 0
+                    ? Mathf.Min(mainMenuState.ItemCount, MainMenuItemCount)
+                    : MainMenuItemCount;
                 int delta = 0;
-                if (UnityEngine.Input.GetKeyDown(KeyCode.DownArrow) || UnityEngine.Input.GetKeyDown(KeyCode.S))
+                if (UnityEngine.Input.GetKeyDown(KeyCode.DownArrow) || UnityEngine.Input.GetKeyDown(KeyCode.S) || ActionDown(InputAction.MenuDown))
                     delta = 1;
-                else if (UnityEngine.Input.GetKeyDown(KeyCode.UpArrow) || UnityEngine.Input.GetKeyDown(KeyCode.W))
+                else if (UnityEngine.Input.GetKeyDown(KeyCode.UpArrow) || UnityEngine.Input.GetKeyDown(KeyCode.W) || ActionDown(InputAction.MenuUp))
                     delta = -1;
 
                 if (delta != 0)
@@ -416,8 +485,12 @@ namespace Nightflow.UI
 
             if (showLeaderboard)
             {
-                if (leaderboardOverlay != null)
+                if (leaderboardOverlay != null && leaderboardOverlay.ClassListContains("hidden"))
+                {
+                    // Read once per visit: runs are only saved while driving
+                    leaderboard.Refresh();
                     leaderboardOverlay.RemoveFromClassList("hidden");
+                }
             }
             else if (leaderboardOverlay != null && !leaderboardOverlay.ClassListContains("hidden"))
             {
@@ -492,6 +565,7 @@ namespace Nightflow.UI
                 else
                 {
                     pressStartText.RemoveFromClassList("blink");
+                    pressStartText.style.display = DisplayStyle.None;
                 }
             }
 
@@ -546,6 +620,7 @@ namespace Nightflow.UI
                 CrashReason.CompoundFailure => "SPUN OUT",
                 CrashReason.ComponentFailure => "MECHANICAL FAILURE",
                 CrashReason.LostControl => "LOST CONTROL",
+                CrashReason.VehicleCollision => "TRAFFIC COLLISION",
                 _ => "CRASHED"
             };
         }
@@ -568,7 +643,7 @@ namespace Nightflow.UI
                 summaryMaxMultiplier.text = $"x{uiState.HighestMultiplier:F1}";
 
             if (summaryMaxSpeed != null)
-                summaryMaxSpeed.text = $"{Mathf.RoundToInt(summary.MaxSpeed)} km/h";
+                summaryMaxSpeed.text = SpeedDisplay.FormatKmh(summary.MaxSpeed);
 
             if (summaryFinalScore != null)
                 summaryFinalScore.text = summary.FinalScore.ToString("N0");

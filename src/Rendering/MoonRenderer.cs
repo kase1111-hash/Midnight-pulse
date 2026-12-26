@@ -2,12 +2,11 @@
 // Nightflow - Moon Renderer
 // Renders the moon with accurate phase based on real system date/time
 // Low-res stylized appearance with glow, full moon gets subtle halo ring
+// The meshes are built once around the origin and drawn around the camera
 // ============================================================================
 
 using UnityEngine;
 using UnityEngine.Rendering;
-using Unity.Entities;
-using Unity.Mathematics;
 using System;
 using System.Collections.Generic;
 using Nightflow.Components;
@@ -20,6 +19,7 @@ namespace Nightflow.Rendering
     /// Features low-res stylized look with glow effect.
     /// </summary>
     [ExecuteAlways]
+    [DefaultExecutionOrder(100)] // After CameraSyncBridge has moved the camera
     public class MoonRenderer : MonoBehaviour
     {
         [Header("Rendering")]
@@ -28,14 +28,16 @@ namespace Nightflow.Rendering
         [SerializeField] private Camera targetCamera;
 
         [Header("Moon Position")]
-        [Tooltip("Fixed azimuth angle (degrees from north)")]
-        [SerializeField] private float moonAzimuth = 135f;
+        [Tooltip("Fixed azimuth angle (degrees from north, +Z). The road always comes back to +Z, so a small " +
+            "angle keeps the moon ahead of the driver; at 11 it stands over a dip in the skyline")]
+        [SerializeField] private float moonAzimuth = 11f;
 
-        [Tooltip("Fixed elevation angle (degrees above horizon)")]
-        [SerializeField] private float moonElevation = 45f;
+        [Tooltip("Fixed elevation angle (degrees above horizon). The view ends about 17 degrees up at low speed " +
+            "and 27 at 30 m/s; the skyline near this azimuth reaches 10.6")]
+        [SerializeField] private float moonElevation = 15f;
 
-        [Tooltip("Distance to moon billboard")]
-        [SerializeField] private float renderDistance = 1800f;
+        [Tooltip("Distance to moon billboard; must lie behind the skyline (800 m) and in front of the stars (900 m)")]
+        [SerializeField] private float renderDistance = 850f;
 
         [Header("Moon Appearance")]
         [Tooltip("Angular size in degrees (real moon is ~0.5)")]
@@ -70,6 +72,12 @@ namespace Nightflow.Rendering
 
         [SerializeField] private Color haloColor = new Color(0.7f, 0.75f, 0.85f, 1f);
 
+        // Over the stars, behind the city: the silhouettes hide it by depth
+        private const int MoonQueue = (int)RenderQueue.GeometryLast + 20;
+
+        // Brightness of the shadowed part of the disc, lit by the earth
+        private const float Earthshine = 0.03f;
+
         // Lunar calculation constants
         private const double SynodicMonth = 29.530588853; // Days
         private static readonly DateTime ReferenceNewMoon = new DateTime(2000, 1, 6, 18, 14, 0, DateTimeKind.Utc);
@@ -88,7 +96,7 @@ namespace Nightflow.Rendering
         private List<Vector3> _vertices = new List<Vector3>();
         private List<Color> _colors = new List<Color>();
         private List<int> _triangles = new List<int>();
-        private List<Vector2> _uvs = new List<Vector2>();
+        private bool _needsRebuild = true;
 
         private void Awake()
         {
@@ -100,49 +108,60 @@ namespace Nightflow.Rendering
             CreateDefaultMaterials();
         }
 
-        private void Start()
+#if UNITY_EDITOR
+        private void OnValidate()
         {
-            CalculateMoonPhase();
-            BuildMeshes();
+            _needsRebuild = true;
         }
+#endif
 
         private void CreateDefaultMaterials()
         {
-            // Moon surface material (unlit, slightly transparent for soft edge)
+            // Moon surface material. The phase is in the vertex alpha, which the
+            // stock Unlit shaders ignore; their fog would also turn the disc
+            // into the flat fog color at this distance
             if (moonMaterial == null)
             {
-                var shader = Shader.Find("Unlit/Transparent");
-                if (shader == null) shader = Shader.Find("Unlit/Color");
-
-                moonMaterial = new Material(shader);
-                moonMaterial.color = moonColor;
-                moonMaterial.renderQueue = (int)RenderQueue.Transparent + 5;
+                moonMaterial = CreateGlowMaterial(1f);
             }
 
-            // Glow material (additive blend)
+            // Glow material, for the halo around the disc
             if (glowMaterial == null)
             {
-                // Prefer the vertex glow shader; the moon rides above the
-                // haze, so its halo ignores distance fog
-                var glowShader = Shader.Find("Nightflow/NeonVertexGlow");
-                if (glowShader != null)
-                {
-                    glowMaterial = new Material(glowShader);
-                    glowMaterial.SetFloat("_Intensity", 1.5f);
-                    glowMaterial.SetFloat("_FogInfluence", 0f);
-                    return;
-                }
+                glowMaterial = CreateGlowMaterial(1.5f);
+            }
+        }
 
+        /// <summary>
+        /// Creates an additive vertex color material for the moon.
+        /// </summary>
+        private static Material CreateGlowMaterial(float intensity)
+        {
+            Material material;
+
+            // Prefer the vertex glow shader; the moon rides above the
+            // haze, so it ignores distance fog
+            var glowShader = Shader.Find("Nightflow/NeonVertexGlow");
+            if (glowShader != null)
+            {
+                material = new Material(glowShader);
+                material.SetFloat("_Intensity", intensity);
+                material.SetFloat("_FogInfluence", 0f);
+            }
+            else
+            {
                 var shader = Shader.Find("Particles/Standard Unlit");
                 if (shader == null) shader = Shader.Find("Unlit/Transparent");
 
-                glowMaterial = new Material(shader);
-                glowMaterial.SetFloat("_Mode", 4);
-                glowMaterial.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-                glowMaterial.SetInt("_DstBlend", (int)BlendMode.One);
-                glowMaterial.SetInt("_ZWrite", 0);
-                glowMaterial.renderQueue = (int)RenderQueue.Transparent;
+                material = new Material(shader);
+                material.SetFloat("_Mode", 4);
+                material.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+                material.SetInt("_DstBlend", (int)BlendMode.One);
+                material.SetInt("_ZWrite", 0);
             }
+
+            material.renderQueue = MoonQueue;
+            return material;
         }
 
         private void CalculateMoonPhase()
@@ -166,7 +185,7 @@ namespace Nightflow.Rendering
             _currentPhase = (MoonPhase)phaseIndex;
         }
 
-        private void Update()
+        private void LateUpdate()
         {
             // The camera may be created after this renderer (auto-setup order);
             // keep retrying so the effect follows the player instead of the origin
@@ -175,11 +194,13 @@ namespace Nightflow.Rendering
                 targetCamera = Camera.main;
             }
 
-            // Recalculate phase periodically (every frame is fine, it's cheap)
-            CalculateMoonPhase();
-
-            // Rebuild meshes (phase affects shape)
-            BuildMeshes();
+            // The phase moves by about 3% a day, so once per session is enough
+            if (_needsRebuild)
+            {
+                CalculateMoonPhase();
+                BuildMeshes();
+                _needsRebuild = false;
+            }
 
             // Render
             RenderMoon();
@@ -187,9 +208,7 @@ namespace Nightflow.Rendering
 
         private void BuildMeshes()
         {
-            Vector3 playerPos = targetCamera != null ? targetCamera.transform.position : Vector3.zero;
-
-            // Calculate moon world position
+            // Calculate moon position relative to the camera
             float aziRad = moonAzimuth * Mathf.Deg2Rad;
             float elevRad = moonElevation * Mathf.Deg2Rad;
 
@@ -199,20 +218,18 @@ namespace Nightflow.Rendering
             float sinAzi = Mathf.Sin(aziRad);
 
             Vector3 moonPos = new Vector3(
-                playerPos.x + cosElev * sinAzi * renderDistance,
-                playerPos.y + sinElev * renderDistance,
-                playerPos.z + cosElev * cosAzi * renderDistance
+                cosElev * sinAzi * renderDistance,
+                sinElev * renderDistance,
+                cosElev * cosAzi * renderDistance
             );
 
             // Calculate moon size in world units
             float moonWorldSize = renderDistance * Mathf.Tan(angularSize * Mathf.Deg2Rad * 0.5f) * 2f;
 
-            // Get billboard vectors
-            Vector3 toCamera = (targetCamera != null ? targetCamera.transform.position : Vector3.zero) - moonPos;
-            toCamera.Normalize();
-            Vector3 up = Vector3.up;
-            Vector3 right = Vector3.Cross(up, toCamera).normalized;
-            up = Vector3.Cross(toCamera, right).normalized;
+            // Get billboard vectors, as the viewer sees them
+            Vector3 toCamera = -moonPos.normalized;
+            Vector3 right = Vector3.Cross(toCamera, Vector3.up).normalized;
+            Vector3 up = Vector3.Cross(right, toCamera);
 
             // Build moon disc mesh with phase shadow
             BuildMoonDisc(moonPos, right, up, moonWorldSize);
@@ -224,6 +241,10 @@ namespace Nightflow.Rendering
             BuildHaloRing(moonPos, right, up, moonWorldSize);
         }
 
+        /// <summary>
+        /// Builds the disc as horizontal slices, each split into a lit and a
+        /// dark part at the terminator (the edge of the shadow).
+        /// </summary>
         private void BuildMoonDisc(Vector3 center, Vector3 right, Vector3 up, float size)
         {
             _vertices.Clear();
@@ -231,38 +252,39 @@ namespace Nightflow.Rendering
             _triangles.Clear();
 
             float radius = size * 0.5f;
-            int segments = moonResolution;
+            int slices = moonResolution / 2;
 
-            // Center vertex
-            _vertices.Add(center);
-            _colors.Add(moonColor);
+            // The terminator is half an ellipse whose width follows the phase:
+            // on the lit edge at new moon (1), through the center at the
+            // quarters (0), on the far edge at full moon (-1).
+            // Seen from the northern hemisphere the waxing moon is lit from the
+            // right and the waning moon from the left.
+            float terminator = Mathf.Cos(_phaseProgress * Mathf.PI * 2f);
+            Vector3 litSide = _phaseProgress < 0.5f ? right : -right;
 
-            // Edge vertices with phase-based illumination
-            for (int i = 0; i <= segments; i++)
+            Color dark = moonColor;
+            dark.a = Earthshine;
+
+            for (int i = 0; i <= slices; i++)
             {
-                float angle = (i / (float)segments) * Mathf.PI * 2f;
-                float x = Mathf.Cos(angle);
-                float y = Mathf.Sin(angle);
+                float angle = i / (float)slices * Mathf.PI;
+                Vector3 middle = center + up * (Mathf.Cos(angle) * radius);
+                Vector3 edge = litSide * (Mathf.Sin(angle) * radius);
 
-                Vector3 edgePos = center + (right * x + up * y) * radius;
-
-                // Calculate illumination for this point based on phase
-                // The terminator (shadow line) moves across the moon
-                float illuminationAtPoint = CalculatePointIllumination(x);
-
-                Color vertColor = moonColor;
-                vertColor.a = illuminationAtPoint;
-
-                _vertices.Add(edgePos);
-                _colors.Add(vertColor);
+                _vertices.Add(middle + edge);
+                _colors.Add(moonColor);
+                _vertices.Add(middle + edge * terminator);
+                _colors.Add(moonColor);
+                _vertices.Add(middle + edge * terminator);
+                _colors.Add(dark);
+                _vertices.Add(middle - edge);
+                _colors.Add(dark);
             }
 
-            // Triangles (fan from center)
-            for (int i = 1; i <= segments; i++)
+            for (int i = 0; i < slices; i++)
             {
-                _triangles.Add(0);
-                _triangles.Add(i);
-                _triangles.Add(i + 1);
+                AddSlice(i * 4);        // Lit part
+                AddSlice(i * 4 + 2);    // Dark part
             }
 
             // Create or update mesh
@@ -276,43 +298,21 @@ namespace Nightflow.Rendering
             _moonMesh.SetVertices(_vertices);
             _moonMesh.SetColors(_colors);
             _moonMesh.SetTriangles(_triangles, 0);
-            _moonMesh.RecalculateNormals();
         }
 
-        private float CalculatePointIllumination(float x)
+        /// <summary>
+        /// Joins two neighboring vertices of one slice to the same two of the next.
+        /// The mirrored waning disc winds the other way; the shader draws both sides.
+        /// </summary>
+        private void AddSlice(int baseIdx)
         {
-            // x is horizontal position on moon disc (-1 to 1)
-            // Phase progress determines where the terminator line is
+            _triangles.Add(baseIdx);
+            _triangles.Add(baseIdx + 4);
+            _triangles.Add(baseIdx + 1);
 
-            // Convert phase to terminator position
-            // At new moon (0), entire moon is dark
-            // At full moon (0.5), entire moon is lit
-            // We use the x coordinate to determine if point is in shadow
-
-            float phase = _phaseProgress;
-
-            if (phase < 0.5f)
-            {
-                // Waxing: right side lit, shadow recedes from right to left
-                // Terminator position: starts at right (-1), moves to left (1)
-                float terminator = -1f + phase * 4f; // -1 to 1 as phase goes 0 to 0.5
-                return x > terminator ? 1f : ShadowFade(x, terminator);
-            }
-            else
-            {
-                // Waning: left side goes dark, shadow grows from right
-                // Terminator position: starts at left (1), moves to right (-1)
-                float terminator = 3f - phase * 4f; // 1 to -1 as phase goes 0.5 to 1
-                return x < terminator ? 1f : ShadowFade(x, terminator);
-            }
-        }
-
-        private float ShadowFade(float x, float terminator)
-        {
-            // Soft edge at terminator
-            float distance = Mathf.Abs(x - terminator);
-            float fade = 1f - Mathf.Clamp01(distance / 0.3f);
-            return fade * 0.2f; // Dark side still slightly visible (earthshine)
+            _triangles.Add(baseIdx + 1);
+            _triangles.Add(baseIdx + 4);
+            _triangles.Add(baseIdx + 5);
         }
 
         private void BuildGlowDisc(Vector3 center, Vector3 right, Vector3 up, float moonSize)
@@ -469,22 +469,26 @@ namespace Nightflow.Rendering
 
         private void RenderMoon()
         {
+            Matrix4x4 placement = targetCamera != null
+                ? Matrix4x4.Translate(targetCamera.transform.position)
+                : Matrix4x4.identity;
+
             // Draw glow first (behind moon)
             if (_glowMesh != null && glowMaterial != null)
             {
-                Graphics.DrawMesh(_glowMesh, Matrix4x4.identity, glowMaterial, 0);
+                Graphics.DrawMesh(_glowMesh, placement, glowMaterial, 0);
             }
 
             // Draw moon disc
             if (_moonMesh != null && moonMaterial != null)
             {
-                Graphics.DrawMesh(_moonMesh, Matrix4x4.identity, moonMaterial, 0);
+                Graphics.DrawMesh(_moonMesh, placement, moonMaterial, 0);
             }
 
             // Draw halo (in front, additive)
             if (_haloMesh != null && _haloMesh.vertexCount > 0 && glowMaterial != null)
             {
-                Graphics.DrawMesh(_haloMesh, Matrix4x4.identity, glowMaterial, 0);
+                Graphics.DrawMesh(_haloMesh, placement, glowMaterial, 0);
             }
         }
 

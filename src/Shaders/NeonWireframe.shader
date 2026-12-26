@@ -1,6 +1,10 @@
 // ============================================================================
 // Nightflow - Neon Wireframe Shader
 // Renders geometry as glowing wireframe edges with bloom support
+//
+// Edges come from barycentric coordinates in TEXCOORD1, written per triangle
+// corner by WireframeMeshBuilder. There is no geometry stage, because WebGL 2
+// (and Metal) have none. A mesh without that channel renders as solid wire.
 // ============================================================================
 
 Shader "Nightflow/NeonWireframe"
@@ -37,9 +41,8 @@ Shader "Nightflow/NeonWireframe"
 
             HLSLPROGRAM
             #pragma vertex vert
-            #pragma geometry geom
             #pragma fragment frag
-            #pragma target 4.0
+            #pragma target 3.0
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
 
@@ -50,22 +53,12 @@ Shader "Nightflow/NeonWireframe"
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
+                float3 barycentric : TEXCOORD1;
                 float4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct Varyings
-            {
-                float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                float3 normalWS : TEXCOORD1;
-                float2 uv : TEXCOORD2;
-                float fogFactor : TEXCOORD3;
-                float4 color : COLOR;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-
-            struct GeomOut
             {
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
@@ -103,44 +96,19 @@ Shader "Nightflow/NeonWireframe"
                 output.uv = TRANSFORM_TEX(input.uv, _MainTex);
                 output.fogFactor = ComputeFogFactor(output.positionCS.z);
                 output.color = input.color;
+                output.barycentricCoords = input.barycentric;
 
                 return output;
             }
 
-            [maxvertexcount(3)]
-            void geom(triangle Varyings input[3], inout TriangleStream<GeomOut> outputStream)
-            {
-                GeomOut output[3];
-
-                // Pass through with barycentric coordinates for edge detection
-                [unroll]
-                for (int i = 0; i < 3; i++)
-                {
-                    UNITY_SETUP_INSTANCE_ID(input[i]);
-                    UNITY_TRANSFER_INSTANCE_ID(input[i], output[i]);
-
-                    output[i].positionCS = input[i].positionCS;
-                    output[i].positionWS = input[i].positionWS;
-                    output[i].normalWS = input[i].normalWS;
-                    output[i].uv = input[i].uv;
-                    output[i].fogFactor = input[i].fogFactor;
-                    output[i].color = input[i].color;
-
-                    // Assign barycentric coordinates
-                    output[i].barycentricCoords = float3(i == 0, i == 1, i == 2);
-
-                    outputStream.Append(output[i]);
-                }
-
-                outputStream.RestartStrip();
-            }
-
-            half4 frag(GeomOut input) : SV_Target
+            half4 frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
 
                 // Calculate distance to nearest edge using barycentric coordinates
-                float3 bary = input.barycentricCoords;
+                // Multisampling can shade a pixel just outside the triangle, where
+                // the coordinates go negative and the glow would blow up
+                float3 bary = saturate(input.barycentricCoords);
                 float3 deltas = fwidth(bary);
                 float3 smoothing = deltas * 1.5;
                 float3 thickness = deltas * _WireThickness * 50.0;

@@ -317,14 +317,15 @@ namespace Nightflow.Systems
 
                 float r = radius * (1f - t * 0.2f); // Slight taper
 
-                // 4 vertices per cross-section
+                // 4 vertices per cross-section, in order around the arm (top, front,
+                // bottom, back): neighbours are joined, so opposite corners must not be adjacent
                 vertices.Add(new MeshVertex { Position = center + new float3(0, r, 0), Normal = new float3(0, 1, 0), UV = new float2(t, 0), Color = color });
-                vertices.Add(new MeshVertex { Position = center + new float3(0, -r, 0), Normal = new float3(0, -1, 0), UV = new float2(t, 0.25f), Color = color });
-                vertices.Add(new MeshVertex { Position = center + new float3(0, 0, r), Normal = new float3(0, 0, 1), UV = new float2(t, 0.5f), Color = color });
+                vertices.Add(new MeshVertex { Position = center + new float3(0, 0, r), Normal = new float3(0, 0, 1), UV = new float2(t, 0.25f), Color = color });
+                vertices.Add(new MeshVertex { Position = center + new float3(0, -r, 0), Normal = new float3(0, -1, 0), UV = new float2(t, 0.5f), Color = color });
                 vertices.Add(new MeshVertex { Position = center + new float3(0, 0, -r), Normal = new float3(0, 0, -1), UV = new float2(t, 0.75f), Color = color });
             }
 
-            // Connect segments
+            // Connect segments, clockwise from outside: the shader culls back faces
             for (int s = 0; s < armSegments; s++)
             {
                 int sectionStart = baseIndex + s * segments;
@@ -335,12 +336,12 @@ namespace Nightflow.Systems
                     int nextV = (v + 1) % segments;
 
                     triangles.Add(new MeshTriangle { Index = sectionStart + v });
-                    triangles.Add(new MeshTriangle { Index = nextSectionStart + v });
                     triangles.Add(new MeshTriangle { Index = nextSectionStart + nextV });
+                    triangles.Add(new MeshTriangle { Index = nextSectionStart + v });
 
                     triangles.Add(new MeshTriangle { Index = sectionStart + v });
-                    triangles.Add(new MeshTriangle { Index = nextSectionStart + nextV });
                     triangles.Add(new MeshTriangle { Index = sectionStart + nextV });
+                    triangles.Add(new MeshTriangle { Index = nextSectionStart + nextV });
                 }
             }
         }
@@ -375,13 +376,14 @@ namespace Nightflow.Systems
             vertices.Add(new MeshVertex { Position = lightCenter + new float3(hw, 0, hd), Normal = new float3(0, -1, 0), UV = new float2(1, 1), Color = brightGlow });
             vertices.Add(new MeshVertex { Position = lightCenter + new float3(-hw, 0, hd), Normal = new float3(0, -1, 0), UV = new float2(0, 1), Color = brightGlow });
 
+            // Clockwise seen from below, where the light shines
             triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
             triangles.Add(new MeshTriangle { Index = baseIndex + 1 });
+            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
 
             triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 3 });
             triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
+            triangles.Add(new MeshTriangle { Index = baseIndex + 3 });
         }
 
         /// <summary>
@@ -473,18 +475,19 @@ namespace Nightflow.Systems
                 });
             }
 
-            AddBoxTriangle(triangles, baseIndex, 0, 2, 1);
-            AddBoxTriangle(triangles, baseIndex, 0, 3, 2);
-            AddBoxTriangle(triangles, baseIndex, 4, 5, 6);
-            AddBoxTriangle(triangles, baseIndex, 4, 6, 7);
-            AddBoxTriangle(triangles, baseIndex, 0, 1, 5);
-            AddBoxTriangle(triangles, baseIndex, 0, 5, 4);
-            AddBoxTriangle(triangles, baseIndex, 2, 3, 7);
-            AddBoxTriangle(triangles, baseIndex, 2, 7, 6);
-            AddBoxTriangle(triangles, baseIndex, 0, 4, 7);
-            AddBoxTriangle(triangles, baseIndex, 0, 7, 3);
-            AddBoxTriangle(triangles, baseIndex, 1, 2, 6);
-            AddBoxTriangle(triangles, baseIndex, 1, 6, 5);
+            // 6 faces, clockwise from outside
+            AddBoxTriangle(triangles, baseIndex, 0, 1, 2);
+            AddBoxTriangle(triangles, baseIndex, 0, 2, 3);
+            AddBoxTriangle(triangles, baseIndex, 4, 6, 5);
+            AddBoxTriangle(triangles, baseIndex, 4, 7, 6);
+            AddBoxTriangle(triangles, baseIndex, 0, 5, 1);
+            AddBoxTriangle(triangles, baseIndex, 0, 4, 5);
+            AddBoxTriangle(triangles, baseIndex, 2, 7, 3);
+            AddBoxTriangle(triangles, baseIndex, 2, 6, 7);
+            AddBoxTriangle(triangles, baseIndex, 0, 7, 4);
+            AddBoxTriangle(triangles, baseIndex, 0, 3, 7);
+            AddBoxTriangle(triangles, baseIndex, 1, 6, 2);
+            AddBoxTriangle(triangles, baseIndex, 1, 5, 6);
         }
 
         private static void AddBoxTriangle(

@@ -128,6 +128,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(playerEntity, new LaneTransition());
             ecb.AddComponent(playerEntity, new DriftState());
             ecb.AddComponent(playerEntity, new TractionState());
+            ecb.AddComponent(playerEntity, new DriftVisualState());   // tire smoke
             ecb.AddComponent(playerEntity, new SpeedTier { Tier = 0, Multiplier = 1f });
 
             // Lane following
@@ -574,6 +575,35 @@ namespace Nightflow.Systems
             });
             ecb.AddBuffer<Particle>(speedLineEntity);
             ecb.AddBuffer<ParticleSpawnRequest>(speedLineEntity);
+
+            // Tire-smoke particle emitter + storage. An entity of its own: the
+            // player already carries the spark emitter (TireSmokeParticleSystem)
+            Entity tireSmokeEntity = ecb.CreateEntity();
+            ecb.AddComponent(tireSmokeEntity, new ParticleEmitter
+            {
+                Type = ParticleType.TireSmoke,
+                Position = float3.zero,
+                Direction = new float3(0f, 0f, -1f),
+                Spread = float3.zero,
+                EmissionRate = 0f,
+                EmissionAccumulator = 0f,
+                IsActive = true,
+                IsBurst = false,
+                BurstCount = 0,
+                MaxParticles = 64,          // 30 per second for 1.4 s at most
+                ColorStart = new float4(0.6f, 0.6f, 0.65f, 0.4f),
+                ColorEnd = new float4(0.4f, 0.4f, 0.45f, 0f),
+                SizeStart = 0.3f,
+                SizeEnd = 1.5f,
+                SpeedMin = 1f,
+                SpeedMax = 3f,
+                LifetimeMin = 1f,
+                LifetimeMax = 1.4f,
+                GravityMultiplier = 0f,
+                Drag = 2f
+            });
+            ecb.AddBuffer<Particle>(tireSmokeEntity);
+            ecb.AddBuffer<ParticleSpawnRequest>(tireSmokeEntity);
 
             // Adaptive difficulty profile singleton (AdaptiveDifficultySystem, spawners)
             Entity difficultyEntity = ecb.CreateEntity();

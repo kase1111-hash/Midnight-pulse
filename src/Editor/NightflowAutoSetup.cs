@@ -233,6 +233,9 @@ namespace Nightflow.Editor
             public bool HasCameraSyncBridge;
             public bool HasProceduralMeshRenderer;
             public bool HasUIController;
+            public bool HasPanelSettings;
+            public bool HasUILayout;
+            public bool HasSettingsUIController;
             public bool HasPostProcessingController;
             public bool HasAtmosphereController;
             public bool HasParticleMaterialProvider;
@@ -248,6 +251,10 @@ namespace Nightflow.Editor
                 HasCameraSyncBridge &&
                 HasProceduralMeshRenderer &&
                 HasUIController &&
+                HasPanelSettings &&
+                HasUILayout &&
+                HasSettingsUIController &&
+                HasPostProcessingController &&
                 HasAtmosphereController &&
                 HasParticleMaterialProvider;
 
@@ -266,6 +273,10 @@ namespace Nightflow.Editor
                     if (!HasCameraSyncBridge) items.Add("CameraSyncBridge");
                     if (!HasProceduralMeshRenderer) items.Add("ProceduralMeshRenderer");
                     if (!HasUIController) items.Add("UIController");
+                    if (!HasPanelSettings) items.Add("Panel settings on the UI Document");
+                    if (!HasUILayout) items.Add("NightflowHUD layout on the UI Document");
+                    if (!HasSettingsUIController) items.Add("SettingsUIController");
+                    if (!HasPostProcessingController) items.Add("PostProcessingController");
                     if (!HasAtmosphereController) items.Add("AtmosphereController");
                     if (!HasParticleMaterialProvider) items.Add("ParticleMaterialProvider");
                     return items;
@@ -316,7 +327,15 @@ namespace Nightflow.Editor
             result.HasMainCamera = Camera.main != null;
             result.HasCameraSyncBridge = Object.FindFirstObjectByType<CameraSyncBridge>() != null;
             result.HasProceduralMeshRenderer = Object.FindFirstObjectByType<ProceduralMeshRenderer>() != null;
-            result.HasUIController = Object.FindFirstObjectByType<UIController>() != null;
+            var uiController = Object.FindFirstObjectByType<UIController>();
+            result.HasUIController = uiController != null;
+
+            var uiDocument = uiController != null
+                ? uiController.GetComponent<UnityEngine.UIElements.UIDocument>()
+                : null;
+            result.HasPanelSettings = uiDocument != null && uiDocument.panelSettings != null;
+            result.HasUILayout = uiDocument != null && uiDocument.visualTreeAsset != null;
+            result.HasSettingsUIController = Object.FindFirstObjectByType<SettingsUIController>() != null;
             result.HasPostProcessingController = Object.FindFirstObjectByType<PostProcessingController>() != null;
             result.HasAtmosphereController = Object.FindFirstObjectByType<AtmosphereController>() != null;
             result.HasParticleMaterialProvider = Object.FindFirstObjectByType<ParticleMaterialProvider>() != null;
@@ -521,29 +540,21 @@ namespace Nightflow.Editor
                 sceneModified = true;
             }
 
-            // Step 5: Create UI hierarchy if needed
+            // Step 5: Create the UI hierarchy, or complete the existing one
             if (!validation.HasUIController)
             {
                 var uiRoot = FindOrCreateRoot("[UI]");
 
                 var uiDocGO = new GameObject("HUD");
                 uiDocGO.transform.SetParent(uiRoot.transform);
-
-                var uiDocument = uiDocGO.AddComponent<UnityEngine.UIElements.UIDocument>();
-
-                // Try to find and assign the UXML
-                string[] guids = AssetDatabase.FindAssets("NightflowHUD t:VisualTreeAsset");
-                if (guids.Length > 0)
-                {
-                    string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-                    var uxmlAsset = AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.VisualTreeAsset>(path);
-                    if (uxmlAsset != null)
-                    {
-                        uiDocument.visualTreeAsset = uxmlAsset;
-                    }
-                }
-
+                uiDocGO.AddComponent<UnityEngine.UIElements.UIDocument>();
                 uiDocGO.AddComponent<UIController>();
+                sceneModified = true;
+            }
+
+            if (!validation.HasPanelSettings || !validation.HasUILayout || !validation.HasSettingsUIController)
+            {
+                CompleteUI(Object.FindFirstObjectByType<UIController>().gameObject);
                 sceneModified = true;
             }
 
@@ -573,6 +584,30 @@ namespace Nightflow.Editor
                 EditorSceneManager.MarkSceneDirty(SceneManager.GetActiveScene());
                 Log.System("NightflowAutoSetup", "Scene auto-configured for play mode!");
             }
+        }
+
+        private static void CompleteUI(GameObject hud)
+        {
+            var uiDocument = hud.GetComponent<UnityEngine.UIElements.UIDocument>();
+            if (uiDocument == null)
+                uiDocument = hud.AddComponent<UnityEngine.UIElements.UIDocument>();
+
+            if (uiDocument.visualTreeAsset == null)
+            {
+                string[] guids = AssetDatabase.FindAssets("NightflowHUD t:VisualTreeAsset");
+                if (guids.Length > 0)
+                {
+                    uiDocument.visualTreeAsset = AssetDatabase.LoadAssetAtPath<UnityEngine.UIElements.VisualTreeAsset>(
+                        AssetDatabase.GUIDToAssetPath(guids[0]));
+                }
+            }
+
+            // Without panel settings UI Toolkit draws nothing
+            if (uiDocument.panelSettings == null)
+                uiDocument.panelSettings = NightflowSetupWizard.EnsurePanelSettings();
+
+            if (hud.GetComponent<SettingsUIController>() == null)
+                hud.AddComponent<SettingsUIController>();
         }
 
         private static GameObject FindOrCreateRoot(string name)

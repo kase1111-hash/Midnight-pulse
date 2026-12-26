@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Midnight Pulse</title>
+<meta name="description" content="An endless night drive on a neon freeway. One life: flow or crash.">
+<meta name="theme-color" content="#0e0d1f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230e0d1f'/%3E%3Cpath d='M3 29 14 6M29 29 18 6' stroke='%234588ff' stroke-width='3'/%3E%3Cpath d='M16 29v-7m0-5v-4' stroke='%23ffb054' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --night: #0e0d1f;
+    --haze: #232048;
+    --lane: #4588ff;
+    --sodium: #ffb054;
+    --text: #e3e5f7;
+    --muted: #a5a8cd;
+    /* Road-sign lettering: Bahnschrift ships with Windows, DIN Alternate with macOS */
+    --sign: Bahnschrift, "DIN Alternate", "Barlow", "Roboto", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: var(--night); color: var(--text); font: 16px/1.45 var(--sign); }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: var(--night); outline: none; }
+
+  #cover { position: fixed; inset: 0; display: grid; grid-template-rows: 1fr auto; overflow: auto; background: var(--night); transition: opacity .5s; }
+  #cover.leaving { opacity: 0; pointer-events: none; }
+  #cover[hidden] { display: none; }
+  #road { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .title { position: relative; align-self: start; padding: clamp(24px, 7vh, 80px) 24px 0; text-align: center; }
+  h1 { font-weight: 600; font-size: clamp(40px, 9vw, 108px); line-height: .95; letter-spacing: -.01em; text-wrap: balance; }
+  .title p { margin-top: 14px; color: var(--muted); font-size: clamp(16px, 2vw, 20px); }
+
+  .dash { position: relative; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 24px 48px; padding: 24px clamp(20px, 5vw, 64px) clamp(20px, 5vh, 48px); background: linear-gradient(transparent, rgb(14 13 31 / .92) 56px); }
+  dl { display: grid; grid-template-columns: auto auto; gap: 6px 18px; font-size: 16px; }
+  dt { color: var(--muted); }
+  kbd { font: inherit; padding: 1px 7px; border: 1px solid var(--lane); border-radius: 4px; color: var(--text); }
+  .go { display: grid; gap: 10px; justify-items: end; margin-left: auto; text-align: right; }
+  #status { color: var(--muted); max-width: 46ch; font-variant-numeric: tabular-nums; }
+  #status.error { color: var(--sodium); }
+
+  button { font: 600 20px/1 var(--sign); cursor: pointer; }
+  #start { padding: 16px 28px; border: 0; border-radius: 6px; background: var(--sodium); color: #1d1206; }
+  #start:hover { background: #ffc37d; }
+  #start[hidden] { display: none; }
+  :focus-visible { outline: 3px solid var(--lane); outline-offset: 3px; }
+
+  #fullscreen { position: fixed; top: 12px; right: 12px; padding: 9px 12px; border: 1px solid var(--haze); border-radius: 4px; background: rgb(14 13 31 / .7); color: var(--text); font-size: 15px; font-weight: 400; opacity: 0; transition: opacity .25s; }
+  body.pointer #fullscreen, #fullscreen:focus-visible { opacity: 1; }
+  body:not(.playing) #fullscreen, :fullscreen #fullscreen { display: none; }
+
+  #touch { display: none; color: var(--sodium); flex-basis: 100%; }
+  @media (hover: none) and (pointer: coarse) { #touch { display: block; } }
+  @media (max-width: 640px) { .go { margin: 0; justify-items: start; text-align: left; } }
+  @media (prefers-reduced-motion: reduce) { #cover, #fullscreen { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720" tabindex="-1" aria-label="Midnight Pulse game"></canvas>
+
+<main id="cover">
+  <canvas id="road" aria-hidden="true"></canvas>
+  <div class="title">
+    <h1>Midnight Pulse</h1>
+    <p>One freeway, one life. Speed builds until you lose the car.</p>
+  </div>
+  <div class="dash">
+    <p id="touch">Touch steering is not supported yet. Connect a keyboard to drive.</p>
+    <dl>
+      <dt>Steer</dt><dd><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd></dd>
+      <dt>Accelerate, brake</dt><dd><kbd>W</kbd> <kbd>S</kbd> or <kbd>↑</kbd> <kbd>↓</kbd></dd>
+      <dt>Handbrake</dt><dd><kbd>Space</kbd></dd>
+      <dt>Pause</dt><dd><kbd>P</kbd></dd>
+    </dl>
+    <div class="go">
+      <p id="status" role="status">Loading the game</p>
+      <button id="start" type="button" hidden>Start driving</button>
+    </div>
+  </div>
+</main>
+
+<button id="fullscreen" type="button">Full screen</button>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const game = $('game'), cover = $('cover'), status = $('status'), start = $('start');
+  let progress = 0;
+
+  // The road on the cover is the loading bar: it lights up toward the horizon.
+  function drawRoad() {
+    const c = $('road'), dpr = Math.min(devicePixelRatio || 1, 2);
+    const w = c.width = c.clientWidth * dpr, h = c.height = c.clientHeight * dpr, g = c.getContext('2d');
+    const top = Math.round(h * .52), half = Math.max(w * .62, h * .8), near = 1, far = 26;
+    const at = z => (1 / z - 1 / far) / (1 / near - 1 / far);       // 1 at the bumper, 0 at the horizon
+    const x = (lane, z) => w / 2 + lane * half * at(z), y = z => top + (h - top) * at(z);
+    const sky = g.createLinearGradient(0, 0, 0, top);
+    sky.addColorStop(0, '#0e0d1f'); sky.addColorStop(1, '#2b2656');
+    g.fillStyle = sky; g.fillRect(0, 0, w, top);
+    const ground = g.createLinearGradient(0, top, 0, h);
+    ground.addColorStop(0, '#2b2656'); ground.addColorStop(.18, '#0e0d1f');
+    g.fillStyle = ground; g.fillRect(0, top, w, h - top);
+    const lit = Math.pow(far, progress);
+    const line = (lane, z0, z1, color) => {
+      const width = z => Math.max(half * .011 * at(z), dpr * .6);
+      g.fillStyle = color; g.beginPath();
+      g.moveTo(x(lane, z0) - width(z0), y(z0)); g.lineTo(x(lane, z0) + width(z0), y(z0));
+      g.lineTo(x(lane, z1) + width(z1), y(z1)); g.lineTo(x(lane, z1) - width(z1), y(z1)); g.fill();
+    };
+    const run = (lane, z0, z1, on) => {
+      if (lit < z1) line(lane, Math.max(z0, lit), z1, '#2f2c5c');
+      if (lit > z0) line(lane, z0, Math.min(z1, lit), on);
+    };
+    for (const edge of [-1, 1]) run(edge, near, far, '#4588ff');
+    for (const lane of [-.5, 0, .5])
+      for (let z = near; z < far; z += 1) run(lane, z, z + .45, '#ffb054');
+  }
+  addEventListener('resize', () => { if (!cover.hidden) drawRoad(); });
+  drawRoad();
+
+  function fail(message) {
+    status.textContent = message;
+    status.classList.add('error');
+  }
+
+  if (!document.createElement('canvas').getContext('webgl2')) {
+    fail('This browser has WebGL 2 turned off. Turn on hardware acceleration in the browser settings, or open this page in a current version of Chrome, Edge, Firefox or Safari.');
+    return;
+  }
+
+  const config = {
+    dataUrl: 'Build/{{{ DATA_FILENAME }}}',
+    frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}',
+    codeUrl: 'Build/{{{ CODE_FILENAME }}}',
+    streamingAssetsUrl: 'StreamingAssets',
+    companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+    productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+    productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    // Write saves to the browser's storage as soon as the game writes them
+    autoSyncPersistentDataPath: true,
+    // Bloom at full 4K costs more than it shows
+    devicePixelRatio: Math.min(devicePixelRatio || 1, 1.5),
+    showBanner: (message, type) => {
+      if (type === 'error') fail('The game stopped: ' + message + ' Reload the page to try again.');
+      else console.warn(message);
+    }
+  };
+
+  const loader = document.createElement('script');
+  loader.src = 'Build/{{{ LOADER_FILENAME }}}';
+  loader.onerror = () => fail('The game files did not load. Check your connection, then reload the page. If you opened this file from disk, it has to be served by a web server.');
+  loader.onload = () => {
+    createUnityInstance(game, config, p => {
+      progress = p;
+      status.textContent = 'Loading the game: ' + Math.round(p * 100) + '%';
+      drawRoad();
+    }).then(instance => {
+      window.unityInstance = instance;
+      status.textContent = 'Ready';
+      start.hidden = false;
+      start.focus();
+    }).catch(error => fail('The game could not start: ' + (error && error.message || error)));
+  };
+  document.body.appendChild(loader);
+
+  // Browsers only give a page the keyboard and sound after a click or key press
+  start.addEventListener('click', () => {
+    cover.classList.add('leaving');
+    document.body.classList.add('playing');
+    game.focus();
+    setTimeout(() => { cover.hidden = true; }, 500);
+  });
+
+  $('fullscreen').addEventListener('click', async () => {
+    try {
+      await document.documentElement.requestFullscreen();
+      // Chrome and Edge can hand Escape to the game while in full screen
+      if (navigator.keyboard && navigator.keyboard.lock) await navigator.keyboard.lock(['Escape']);
+    } catch (e) { console.warn(e); }
+    game.focus();
+  });
+
+  let idle;
+  addEventListener('pointermove', () => {
+    document.body.classList.add('pointer');
+    clearTimeout(idle);
+    idle = setTimeout(() => document.body.classList.remove('pointer'), 2000);
+  });
+})();
+</script>
+</body>
+</html>

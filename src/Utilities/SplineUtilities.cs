@@ -4,22 +4,23 @@
 // ============================================================================
 
 using Unity.Mathematics;
-using Unity.Burst;
 
 namespace Nightflow.Utilities
 {
     /// <summary>
     /// Static utilities for Hermite spline operations.
     /// Used by TrackGenerationSystem and LaneMagnetismSystem.
+    ///
+    /// Not marked [BurstCompile]: Burst would treat each method as an entry
+    /// point, which cannot take float3 by value. Called from a Burst-compiled
+    /// system the methods are compiled with it anyway.
     /// </summary>
-    [BurstCompile]
     public static class SplineUtilities
     {
         /// <summary>
         /// Evaluates cubic Hermite spline position at parameter t.
         /// S(t) = (2t³-3t²+1)P₀ + (t³-2t²+t)T₀ + (-2t³+3t²)P₁ + (t³-t²)T₁
         /// </summary>
-        [BurstCompile]
         public static float3 EvaluatePosition(float3 p0, float3 t0, float3 p1, float3 t1, float t)
         {
             // Clamp t to valid range [0, 1] to prevent invalid geometry
@@ -40,7 +41,6 @@ namespace Nightflow.Utilities
         /// Evaluates cubic Hermite spline first derivative (tangent) at parameter t.
         /// S'(t) = (6t²-6t)P₀ + (3t²-4t+1)T₀ + (-6t²+6t)P₁ + (3t²-2t)T₁
         /// </summary>
-        [BurstCompile]
         public static float3 EvaluateTangent(float3 p0, float3 t0, float3 p1, float3 t1, float t)
         {
             // Clamp t to valid range [0, 1] to prevent invalid values
@@ -60,7 +60,6 @@ namespace Nightflow.Utilities
         /// Evaluates cubic Hermite spline second derivative at parameter t.
         /// S''(t) = (12t-6)P₀ + (6t-4)T₀ + (-12t+6)P₁ + (6t-2)T₁
         /// </summary>
-        [BurstCompile]
         public static float3 EvaluateSecondDerivative(float3 p0, float3 t0, float3 p1, float3 t1, float t)
         {
             // Clamp t to valid range [0, 1] to prevent invalid values
@@ -78,7 +77,6 @@ namespace Nightflow.Utilities
         /// Computes curvature at parameter t.
         /// κ(t) = ‖S'(t) × S''(t)‖ / ‖S'(t)‖³
         /// </summary>
-        [BurstCompile]
         public static float EvaluateCurvature(float3 p0, float3 t0, float3 p1, float3 t1, float t)
         {
             // Clamp t to valid range [0, 1] to prevent invalid values
@@ -102,7 +100,6 @@ namespace Nightflow.Utilities
         /// left. v² × this is the lateral acceleration needed to follow it.
         /// κ_h(t) = (S'(t) × S''(t)).y / ‖S'(t)‖³
         /// </summary>
-        [BurstCompile]
         public static float EvaluateSignedCurvature(float3 p0, float3 t0, float3 p1, float3 t1, float t)
         {
             t = math.saturate(t);
@@ -122,7 +119,6 @@ namespace Nightflow.Utilities
         /// Right: R(t) = normalize(F(t) × Up)
         /// Up': U'(t) = R(t) × F(t)
         /// </summary>
-        [BurstCompile]
         public static void BuildFrenetFrame(float3 tangent, out float3 forward, out float3 right, out float3 up)
         {
             forward = math.normalizesafe(tangent, new float3(0, 0, 1));
@@ -143,7 +139,6 @@ namespace Nightflow.Utilities
         /// <summary>
         /// Builds frame at specific spline parameter.
         /// </summary>
-        [BurstCompile]
         public static void BuildFrameAtT(float3 p0, float3 t0, float3 p1, float3 t1, float t,
                                          out float3 position, out float3 forward, out float3 right, out float3 up)
         {
@@ -153,10 +148,35 @@ namespace Nightflow.Utilities
         }
 
         /// <summary>
+        /// Finds the parameter t where the spline reaches a world z. The share
+        /// of the segment's z span is not t: near the joints the spline covers
+        /// half as much road per step of t as on average, so taking one for the
+        /// other gives a point up to ~10 m along the road from the one meant.
+        /// Newton's method from that share; the result is clamped to [0, 1].
+        /// </summary>
+        public static float ParameterAtZ(float3 p0, float3 t0, float3 p1, float3 t1, float z)
+        {
+            float length = p1.z - p0.z;
+            if (math.abs(length) < 0.001f) return 0f;
+
+            float t = math.saturate((z - p0.z) / length);
+
+            // Three steps take the largest starting error to float precision
+            for (int i = 0; i < 3; i++)
+            {
+                float slope = EvaluateTangent(p0, t0, p1, t1, t).z;
+                if (math.abs(slope) < 0.001f) break; // Sideways here: no step to take
+
+                t = math.saturate(t - (EvaluatePosition(p0, t0, p1, t1, t).z - z) / slope);
+            }
+
+            return t;
+        }
+
+        /// <summary>
         /// Gets lane center position offset from spline center.
         /// S_i(t) = S(t) + R(t) × (i × w)
         /// </summary>
-        [BurstCompile]
         public static float3 GetLanePosition(float3 splinePos, float3 right, int laneIndex, float laneWidth)
         {
             // Lane 0 = leftmost, lanes increase to the right
@@ -169,7 +189,6 @@ namespace Nightflow.Utilities
         /// Smoothstep interpolation for lane changes.
         /// λ(t) = 3t² - 2t³
         /// </summary>
-        [BurstCompile]
         public static float Smoothstep(float t)
         {
             t = math.saturate(t);
@@ -179,7 +198,6 @@ namespace Nightflow.Utilities
         /// <summary>
         /// Approximate arc length of spline segment using numerical integration.
         /// </summary>
-        [BurstCompile]
         public static float ApproximateArcLength(float3 p0, float3 t0, float3 p1, float3 t1, int samples = 16)
         {
             return ApproximateArcLengthTo(p0, t0, p1, t1, 1f, samples);
@@ -188,7 +206,6 @@ namespace Nightflow.Utilities
         /// <summary>
         /// Approximate arc length of the spline segment from t=0 to t=tEnd via trapezoidal sampling.
         /// </summary>
-        [BurstCompile]
         public static float ApproximateArcLengthTo(float3 p0, float3 t0, float3 p1, float3 t1, float tEnd, int samples = 16)
         {
             tEnd = math.saturate(tEnd);
@@ -213,7 +230,6 @@ namespace Nightflow.Utilities
         /// Uses binary search with proper partial arc-length integration so the returned t
         /// is accurate for non-uniform Hermite splines.
         /// </summary>
-        [BurstCompile]
         public static float ArcLengthToParameter(float3 p0, float3 t0, float3 p1, float3 t1,
                                                   float targetLength, float totalLength, int iterations = 8)
         {
@@ -240,7 +256,6 @@ namespace Nightflow.Utilities
         /// <summary>
         /// Generates deterministic random value from seed and index.
         /// </summary>
-        [BurstCompile]
         public static uint Hash(uint seed, uint index)
         {
             uint hash = seed;
@@ -255,7 +270,6 @@ namespace Nightflow.Utilities
         /// <summary>
         /// Converts hash to float in range [0, 1].
         /// </summary>
-        [BurstCompile]
         public static float HashToFloat(uint hash)
         {
             return (hash & 0x7FFFFF) / (float)0x7FFFFF;
@@ -264,7 +278,6 @@ namespace Nightflow.Utilities
         /// <summary>
         /// Converts hash to float in range [min, max].
         /// </summary>
-        [BurstCompile]
         public static float HashToFloatRange(uint hash, float min, float max)
         {
             return min + HashToFloat(hash) * (max - min);

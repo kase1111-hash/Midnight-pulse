@@ -100,6 +100,7 @@ namespace Nightflow.Systems
             float3 closestContactPoint = float3.zero;
             float closestImpactSpeed = 0f;
             float closestSeverity = 0f;
+            float closestMassFactor = 0f;
             int newHazardHits = 0;
 
             foreach (var (hazardTransform, hazard, collisionShape, entity) in
@@ -172,6 +173,7 @@ namespace Nightflow.Systems
                     closestContactPoint = contactPoint;
                     closestImpactSpeed = impactSpeed;
                     closestSeverity = hazard.ValueRO.Severity;
+                    closestMassFactor = hazard.ValueRO.MassFactor;
                 }
 
                 // Mark hazard as hit
@@ -204,6 +206,11 @@ namespace Nightflow.Systems
                     collision.ValueRW.ImpactSpeed = closestImpactSpeed;
                     collision.ValueRW.Normal = closestNormal;
                     collision.ValueRW.ContactPoint = closestContactPoint;
+                    collision.ValueRW.LocalNormal = math.rotate(math.inverse(playerRot), closestNormal);
+                    collision.ValueRW.Severity = closestSeverity;
+                    collision.ValueRW.MassFactor = closestMassFactor;
+                    collision.ValueRW.WithVehicle = false;
+                    collision.ValueRW.Fatal = false;
                 }
 
                 // Effect event for sparks, impact flash and scrape audio

@@ -44,6 +44,9 @@ namespace Nightflow.Input
                 Log.System("InputBootstrap", "Created InputBindingManager");
             }
 
+            #if !UNITY_WEBGL || UNITY_EDITOR
+            // Racing wheels need axes that browsers do not expose; there a wheel
+            // would only take the pedals away from the keyboard
             // Create WheelInputManager for Logitech G920/G29 support
             if (WheelInputManager.Instance == null)
             {
@@ -59,6 +62,7 @@ namespace Nightflow.Input
                 ffbGo.AddComponent<ForceFeedbackController>();
                 Log.System("InputBootstrap", "Created ForceFeedbackController");
             }
+            #endif
         }
 
         /// <summary>

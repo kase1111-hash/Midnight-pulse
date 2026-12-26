@@ -26,6 +26,7 @@ namespace Nightflow.Systems
     /// - LOD2 (150-400m): Billboard impostor
     /// - Cull (400m+): Not rendered
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     [UpdateBefore(typeof(CityGenerationSystem))]
@@ -179,6 +180,7 @@ namespace Nightflow.Systems
     /// Manages impostor billboard orientation.
     /// Keeps distant building billboards facing the camera.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     public partial struct ImpostorBillboardSystem : ISystem
@@ -238,6 +240,7 @@ namespace Nightflow.Systems
     /// Culls buildings that are too far or behind camera.
     /// Disables rendering for culled entities.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     [UpdateBefore(typeof(ImpostorBillboardSystem))]
@@ -276,6 +279,7 @@ namespace Nightflow.Systems
     /// Converts distant buildings to lightweight impostors.
     /// Reduces GPU load for buildings beyond LOD2 threshold.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     [UpdateAfter(typeof(CityLODSystem))]
@@ -333,6 +337,7 @@ namespace Nightflow.Systems
     /// <summary>
     /// Applies distance-based alpha fade for smooth LOD transitions.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     [UpdateAfter(typeof(BuildingCullingSystem))]

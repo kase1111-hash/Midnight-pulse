@@ -165,6 +165,10 @@ namespace Nightflow.UI
 
             // Display toggles/dropdowns
             toggleFullscreen = root.Q<Toggle>("toggle-fullscreen");
+            #if UNITY_WEBGL && !UNITY_EDITOR
+            // The page has its own full screen button
+            if (toggleFullscreen != null) toggleFullscreen.parent.style.display = DisplayStyle.None;
+            #endif
             toggleVsync = root.Q<Toggle>("toggle-vsync");
             dropdownQuality = root.Q<DropdownField>("dropdown-quality");
             toggleFps = root.Q<Toggle>("toggle-fps");

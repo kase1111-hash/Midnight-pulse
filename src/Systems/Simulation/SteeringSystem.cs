@@ -46,9 +46,10 @@ namespace Nightflow.Systems
         // lane-change time), the same window HazardPlacement keeps two lanes
         // free in. It scales with speed, but unlike a fixed number of seconds
         // it never refuses a change because of something far down the road.
-        private const float BlockCheckAhead = 12f;
-        private const float BlockCheckBehind = 10f;
-        private const float BlockBehindSeconds = 1.5f;    // faster cars closing from behind
+        // WayThrough plans with the same numbers.
+        private const float BlockCheckAhead = WayThrough.ChangeRoomAhead;
+        private const float BlockCheckBehind = WayThrough.ChangeRoomBehind;
+        private const float BlockBehindSeconds = WayThrough.ChangeBehindSeconds;  // faster cars closing from behind
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -65,12 +66,20 @@ namespace Nightflow.Systems
                 SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
                     .WithAll<TrafficVehicleTag>())
             {
-                blockers.Add(new BlockerInfo
+                var blocker = new BlockerInfo
                 {
                     Z = transform.ValueRO.Position.z,
                     Lane = laneFollower.ValueRO.CurrentLane,
                     Speed = velocity.ValueRO.Forward
-                });
+                };
+                blockers.Add(blocker);
+
+                // A car changing lanes takes up both of them
+                if (laneFollower.ValueRO.TargetLane != blocker.Lane)
+                {
+                    blocker.Lane = laneFollower.ValueRO.TargetLane;
+                    blockers.Add(blocker);
+                }
             }
 
             foreach (var (transform, hazard) in

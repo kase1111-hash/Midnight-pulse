@@ -305,11 +305,12 @@ namespace Nightflow.Systems
             {
                 if (playerZ >= segment.ValueRO.StartZ && playerZ <= segment.ValueRO.EndZ)
                 {
-                    float length = segment.ValueRO.EndZ - segment.ValueRO.StartZ;
-                    if (math.abs(length) < 0.001f)
+                    if (math.abs(segment.ValueRO.EndZ - segment.ValueRO.StartZ) < 0.001f)
                         break;
 
-                    float t = math.saturate((playerZ - segment.ValueRO.StartZ) / length);
+                    float t = SplineUtilities.ParameterAtZ(
+                        spline.ValueRO.P0, spline.ValueRO.T0,
+                        spline.ValueRO.P1, spline.ValueRO.T1, playerZ);
 
                     SplineUtilities.BuildFrameAtT(
                         spline.ValueRO.P0, spline.ValueRO.T0,

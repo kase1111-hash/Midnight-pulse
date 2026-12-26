@@ -57,6 +57,30 @@
     display: none;
 }
 
+/* HUD size setting: each panel scales towards the screen edge it sits on */
+.score-container { transform-origin: left top; }
+.multiplier-container { transform-origin: center top; }
+.distance-container { transform-origin: right top; }
+.left-panel { transform-origin: left top; }
+.right-panel { transform-origin: right top; }
+.bottom-bar { transform-origin: center bottom; }
+
+.hud-small .score-container,
+.hud-small .multiplier-container,
+.hud-small .distance-container,
+.hud-small .side-panel,
+.hud-small .bottom-bar {
+    scale: 0.8 0.8;
+}
+
+.hud-large .score-container,
+.hud-large .multiplier-container,
+.hud-large .distance-container,
+.hud-large .side-panel,
+.hud-large .bottom-bar {
+    scale: 1.25 1.25;
+}
+
 .label-small {
     font-size: 10px;
     color: var(--color-text-secondary);
@@ -187,12 +211,13 @@
     background-color: var(--color-red);
 }
 
+/* Two boxes per row: front corners above rear corners */
 .damage-zones {
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: center;
     margin-top: var(--spacing-sm);
     width: 60px;
-    height: 80px;
     align-self: center;
 }
 
@@ -231,8 +256,16 @@
 }
 
 .warning-icon {
-    font-size: 24px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-width: 2px;
+    border-color: var(--color-red);
+    border-radius: 12px;
+    font-size: 16px;
     color: var(--color-red);
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
     margin-right: var(--spacing-sm);
 }
 
@@ -347,6 +380,26 @@
 
 .boost-icon {
     color: var(--color-magenta);
+    -unity-font-style: bold;
+}
+
+/* Ring with a dot in it */
+.autopilot-icon {
+    width: 16px;
+    height: 16px;
+    border-width: 2px;
+    border-color: var(--color-cyan);
+    border-radius: 8px;
+    margin-right: var(--spacing-sm);
+    justify-content: center;
+    align-items: center;
+}
+
+.autopilot-icon-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: var(--color-cyan);
 }
 
 /* ============================================================================
@@ -424,10 +477,28 @@
     translate: -50% 0;
 }
 
+/* A chevron: a box with two borders, standing on its corner */
 .arrow-icon {
-    font-size: 48px;
-    color: var(--color-red);
-    text-shadow: var(--glow-orange);
+    width: 28px;
+    height: 28px;
+    margin: 8px;
+    border-color: var(--color-red);
+    rotate: 45deg;
+}
+
+.emergency-arrow.left .arrow-icon {
+    border-left-width: 6px;
+    border-bottom-width: 6px;
+}
+
+.emergency-arrow.right .arrow-icon {
+    border-right-width: 6px;
+    border-top-width: 6px;
+}
+
+.emergency-arrow.behind .arrow-icon {
+    border-left-width: 6px;
+    border-top-width: 6px;
 }
 
 .arrow-label {
@@ -437,7 +508,7 @@
 }
 
 .emergency-arrow.flash .arrow-icon {
-    color: var(--color-blue);
+    border-color: var(--color-blue);
 }
 
 /* ============================================================================
@@ -500,6 +571,11 @@
 .menu-button:hover {
     background-color: rgba(0, 255, 255, 0.2);
     scale: 1.05 1.05;
+}
+
+.menu-button:focus {
+    background-color: rgba(0, 255, 255, 0.2);
+    border-color: #FFFFFF;
 }
 
 .menu-button:active {
@@ -694,7 +770,7 @@
 .mode-description {
     font-size: 11px;
     color: var(--color-text-secondary);
-    text-align: center;
+    -unity-text-align: middle-center;
     white-space: normal;
 }
 
@@ -1081,6 +1157,15 @@
 .entry-distance {
     font-size: 10px;
     color: rgba(0, 255, 255, 0.5);
+}
+
+/* Shown when no run has been saved yet */
+.leaderboard-message {
+    font-size: 14px;
+    color: var(--color-text-secondary);
+    -unity-text-align: middle-center;
+    white-space: normal;
+    padding: var(--spacing-xl) var(--spacing-md);
 }
 
 /* Mode Badge */
@@ -1549,7 +1634,7 @@
 .credits-section-content {
     font-size: 16px;
     color: var(--color-text-primary);
-    text-align: center;
+    -unity-text-align: middle-center;
 }
 
 .credits-divider {
@@ -1562,7 +1647,7 @@
 .credits-thanks {
     font-size: 12px;
     color: var(--color-text-secondary);
-    text-align: center;
+    -unity-text-align: middle-center;
     white-space: normal;
     margin-top: var(--spacing-lg);
 }
@@ -1781,6 +1866,14 @@
 .hint-action {
     font-size: 10px;
     color: var(--color-text-secondary);
+}
+
+/* On the title panel the hints sit under the menu, not at the screen edge */
+.main-menu-panel .menu-hints {
+    position: relative;
+    bottom: 0;
+    flex-wrap: wrap;
+    margin-top: var(--spacing-md);
 }
 
 /* ============================================================================
@@ -2152,7 +2245,10 @@
 }
 
 .streak-icon {
-    font-size: 14px;
+    font-size: 9px;
+    color: rgba(255, 150, 50, 0.8);
+    -unity-font-style: bold;
+    letter-spacing: 1px;
     margin-right: 4px;
 }
 
@@ -2292,10 +2388,15 @@
     display: none;
 }
 
+/* A tick: the left and bottom edges of a flat box, turned */
 .check-icon {
-    font-size: 12px;
-    color: #00FF64;
-    -unity-font-style: bold;
+    width: 10px;
+    height: 6px;
+    margin-bottom: 3px;
+    border-left-width: 2px;
+    border-bottom-width: 2px;
+    border-color: #00FF64;
+    rotate: -45deg;
 }
 
 /* Weekly Section */

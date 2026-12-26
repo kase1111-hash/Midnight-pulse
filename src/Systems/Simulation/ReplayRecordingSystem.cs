@@ -1,11 +1,10 @@
 // ============================================================================
 // Nightflow - Replay Recording System
-// Records player inputs at fixed timesteps for replay/ghost playback
+// Records the path of each run for the ghost to drive in the next one
 // ============================================================================
 
 using Unity.Entities;
 using Unity.Burst;
-using Unity.Mathematics;
 using Nightflow.Components;
 using Nightflow.Tags;
 using Nightflow.Buffers;
@@ -13,170 +12,139 @@ using Nightflow.Buffers;
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Records player inputs at fixed timesteps for deterministic replay.
+    /// Records where the car was during a run, and hands the finished path to
+    /// the ghost when the next run starts.
     ///
-    /// From spec:
-    /// - Record: globalSeed + fixed-timestep input log
-    /// - Deterministic via seeded PRNG and pure math
+    /// The path is recorded relative to the road, not as world positions or as
+    /// inputs. The world never resets between runs: a new run starts further
+    /// down the same endless road, so the last run's positions are far behind
+    /// and long since unloaded, and re-driving its inputs on a different piece
+    /// of road, among different traffic, would not repeat the run.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
+    [UpdateAfter(typeof(GameStateSystem))]    // starts runs: the hand-over must see a new one at once
     [UpdateBefore(typeof(AutopilotSystem))]
     public partial struct ReplayRecordingSystem : ISystem
     {
         // Recording parameters
-        private const float RecordingInterval = 1f / 60f;   // 60 Hz fixed timestep
-        private const int MaxInputsPerRun = 1024;           // Match buffer capacity
+        private const float SampleInterval = 0.1f;          // s (playback interpolates)
+        private const int MaxSamples = 18000;               // half an hour of driving
+
+        // A run abandoned within its first second is not worth racing, and
+        // must not wipe the real run before it
+        private const int MinGhostSamples = 10;
+
+        private int _recordedRun;
 
         public void OnCreate(ref SystemState state)
         {
-            // Require ReplaySystemState singleton
+            _recordedRun = 0;
             state.RequireForUpdate<ReplaySystemState>();
+
+            // Both paths live on one entity of their own for the whole session
+            state.EntityManager.CreateEntity(
+                ComponentType.ReadWrite<RunPathSample>(),
+                ComponentType.ReadWrite<GhostPathSample>());
         }
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            float deltaTime = SystemAPI.Time.DeltaTime;
+            DynamicBuffer<RunPathSample> path = SystemAPI.GetSingletonBuffer<RunPathSample>();
 
-            // Get replay system state singleton
+            // =============================================================
+            // New run: the last one becomes the ghost
+            // =============================================================
+
+            if (SystemAPI.TryGetSingleton<GameSessionState>(out var session) &&
+                session.RunCount != _recordedRun)
+            {
+                _recordedRun = session.RunCount;
+
+                if (path.Length >= MinGhostSamples)
+                {
+                    DynamicBuffer<GhostPathSample> ghostPath = SystemAPI.GetSingletonBuffer<GhostPathSample>();
+                    ghostPath.Clear();
+                    for (int i = 0; i < path.Length; i++)
+                    {
+                        ghostPath.Add(new GhostPathSample { Sample = path[i] });
+                    }
+                }
+
+                path.Clear();
+            }
+
+            // =============================================================
+            // Record while the player drives
+            // =============================================================
+
+            bool recording = false;
+
+            foreach (var (scoreSession, summary, laneFollower, driftState, autopilot) in
+                SystemAPI.Query<RefRO<ScoreSession>, RefRO<ScoreSummary>, RefRO<LaneFollower>,
+                               RefRO<DriftState>, RefRO<Autopilot>>()
+                    .WithAll<PlayerVehicleTag>()
+                    .WithNone<CrashedTag>())
+            {
+                // The run's clock and distance stand still under the autopilot
+                if (!scoreSession.ValueRO.Active || autopilot.ValueRO.Enabled || path.Length >= MaxSamples)
+                    break;
+
+                recording = true;
+
+                float time = summary.ValueRO.TimeSurvived;
+                if (path.Length > 0 && time < path[path.Length - 1].Time + SampleInterval)
+                    break;
+
+                path.Add(new RunPathSample
+                {
+                    Time = time,
+                    Distance = scoreSession.ValueRO.Distance,
+                    LateralOffset = laneFollower.ValueRO.LateralOffset,
+                    YawOffset = driftState.ValueRO.YawOffset
+                });
+                break; // Only one player vehicle
+            }
+
             foreach (var replayState in SystemAPI.Query<RefRW<ReplaySystemState>>())
             {
-                if (!replayState.ValueRO.IsRecording)
-                    continue;
-
-                // Update recording time
-                replayState.ValueRW.RecordingTime += deltaTime;
-                replayState.ValueRW.TimeSinceLastRecord += deltaTime;
-
-                // Check if we should record this frame
-                if (replayState.ValueRO.TimeSinceLastRecord < RecordingInterval)
-                    continue;
-
-                // Record input from player vehicle
-                foreach (var (input, transform, velocity, buffer) in
-                    SystemAPI.Query<RefRO<PlayerInput>, RefRO<WorldTransform>,
-                                   RefRO<Velocity>, DynamicBuffer<InputLogEntry>>()
-                        .WithAll<PlayerVehicleTag>()
-                        .WithNone<CrashedTag>())
-                {
-                    // Check buffer capacity
-                    if (buffer.Length >= MaxInputsPerRun)
-                    {
-                        // Buffer full - stop recording
-                        replayState.ValueRW.IsRecording = false;
-                        continue;
-                    }
-
-                    // Create input log entry
-                    var entry = new InputLogEntry
-                    {
-                        Timestamp = replayState.ValueRO.RecordingTime,
-                        Steer = input.ValueRO.Steer,
-                        Throttle = input.ValueRO.Throttle,
-                        Brake = input.ValueRO.Brake,
-                        Handbrake = input.ValueRO.Handbrake
-                    };
-
-                    // Add to buffer
-                    buffer.Add(entry);
-
-                    // Update recording state
-                    replayState.ValueRW.InputsRecorded = buffer.Length;
-                    replayState.ValueRW.TimeSinceLastRecord = 0f;
-
-                    break; // Only one player vehicle
-                }
+                replayState.ValueRW.IsRecording = recording;
+                replayState.ValueRW.InputsRecorded = path.Length;
+                replayState.ValueRW.RecordingTime = path.Length > 0 ? path[path.Length - 1].Time : 0f;
+                break;
             }
         }
     }
+}
+
+namespace Nightflow.Buffers
+{
+    /// <summary>
+    /// One point of a run's path, relative to the road and to the run's start.
+    /// </summary>
+    [InternalBufferCapacity(0)] // Grows with the run: always on the heap
+    public struct RunPathSample : IBufferElementData
+    {
+        /// <summary>Run time (s). Stands still while the autopilot drives.</summary>
+        public float Time;
+
+        /// <summary>Distance driven since the run started (m).</summary>
+        public float Distance;
+
+        /// <summary>Offset from the road centre (m). Positive = right.</summary>
+        public float LateralOffset;
+
+        /// <summary>Heading relative to the road (rad).</summary>
+        public float YawOffset;
+    }
 
     /// <summary>
-    /// Manages recording lifecycle - start/stop/save.
+    /// One point of the previous run's path, which the ghost follows.
     /// </summary>
-    [BurstCompile]
-    [UpdateInGroup(typeof(SimulationSystemGroup))]
-    [UpdateBefore(typeof(ReplayRecordingSystem))]
-    public partial struct ReplayRecordingControlSystem : ISystem
+    [InternalBufferCapacity(0)]
+    public struct GhostPathSample : IBufferElementData
     {
-        public void OnCreate(ref SystemState state)
-        {
-            state.RequireForUpdate<ReplaySystemState>();
-            state.RequireForUpdate<GameState>();
-        }
-
-        [BurstCompile]
-        public void OnUpdate(ref SystemState state)
-        {
-            // Get game state for crash detection
-            bool crashStarted = false;
-            bool crashEnded = false;
-
-            foreach (var gameState in SystemAPI.Query<RefRO<GameState>>())
-            {
-                crashStarted = gameState.ValueRO.CrashPhase == CrashFlowPhase.Impact;
-                crashEnded = gameState.ValueRO.CrashPhase == CrashFlowPhase.FadeIn;
-                break;
-            }
-
-            foreach (var replayState in SystemAPI.Query<RefRW<ReplaySystemState>>())
-            {
-                // Start recording when player takes control after crash reset
-                if (crashEnded && !replayState.ValueRO.IsRecording)
-                {
-                    // Check if player has taken control
-                    bool playerControlActive = false;
-                    foreach (var gameState in SystemAPI.Query<RefRO<GameState>>())
-                    {
-                        playerControlActive = gameState.ValueRO.PlayerControlActive;
-                        break;
-                    }
-
-                    // Don't auto-start during autopilot - wait for player input
-                }
-
-                // Stop recording on crash
-                if (crashStarted && replayState.ValueRO.IsRecording)
-                {
-                    replayState.ValueRW.IsRecording = false;
-
-                    // The recorded inputs are now available for ghost playback
-                    // Copy to ghost vehicle when spawned
-                }
-            }
-
-            // Auto-start recording when player takes control
-            foreach (var (replayState, gameState) in
-                SystemAPI.Query<RefRW<ReplaySystemState>, RefRO<GameState>>())
-            {
-                // Start recording when player first takes control
-                if (gameState.ValueRO.PlayerControlActive &&
-                    !replayState.ValueRO.IsRecording &&
-                    replayState.ValueRO.InputsRecorded == 0)
-                {
-                    StartRecording(ref replayState.ValueRW, ref state);
-                }
-            }
-        }
-
-        private void StartRecording(ref ReplaySystemState replayState, ref SystemState state)
-        {
-            replayState.IsRecording = true;
-            replayState.RecordingTime = 0f;
-            replayState.TimeSinceLastRecord = 0f;
-            replayState.InputsRecorded = 0;
-            replayState.RecordingInterval = 1f / 60f;
-            replayState.MaxInputs = MaxInputsPerRun;
-
-            // Clear existing input buffer on player vehicle
-            foreach (var buffer in SystemAPI.Query<DynamicBuffer<InputLogEntry>>()
-                .WithAll<PlayerVehicleTag>())
-            {
-                buffer.Clear();
-                break;
-            }
-        }
-
-        private const int MaxInputsPerRun = 1024;
+        public RunPathSample Sample;
     }
 }

@@ -106,7 +106,7 @@ namespace Nightflow.Buffers
     /// Input recording entry for replay system.
     /// Fixed timestep input samples.
     /// </summary>
-    [InternalBufferCapacity(1024)]
+    [InternalBufferCapacity(0)] // Grows to thousands of entries: always on the heap, a chunk holds only 16 KB
     public struct InputLogEntry : IBufferElementData
     {
         /// <summary>Timestamp of this input (seconds from start).</summary>

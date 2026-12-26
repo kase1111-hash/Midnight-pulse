@@ -32,6 +32,8 @@ namespace Nightflow.Systems
         private const float MaxPitchChange = 0.02f;       // max pitch change
         private const float HeadingRecenterGain = 0.25f;  // fraction of heading undone per segment
         private const float LateralRecenterGain = 0.5f;   // radians per km of lateral drift
+        private const float SlopeRecenterGain = 0.25f;    // fraction of slope undone per segment
+        private const float HeightRecenterGain = 0.5f;    // radians per km of height
 
         // Spline parameters
         private const float TangentAlpha = 0.5f;          // Hermite tangent scale
@@ -194,6 +196,37 @@ namespace Nightflow.Systems
                     }
                 }
 
+                // Tunnel and overpass meshes are entities of their own: nothing
+                // else removes them, so they leave together with their segment
+                var segments = SystemAPI.GetComponentLookup<TrackSegment>(true);
+
+                foreach (var (geometry, entity) in
+                    SystemAPI.Query<RefRO<TunnelGeometry>>().WithEntityAccess())
+                {
+                    if (IsSegmentCulled(segments, geometry.ValueRO.ParentSegment, cullZ))
+                    {
+                        ecb.DestroyEntity(entity);
+                    }
+                }
+
+                foreach (var (geometry, entity) in
+                    SystemAPI.Query<RefRO<OverpassGeometry>>().WithEntityAccess())
+                {
+                    if (IsSegmentCulled(segments, geometry.ValueRO.ParentSegment, cullZ))
+                    {
+                        ecb.DestroyEntity(entity);
+                    }
+                }
+
+                foreach (var (geometry, entity) in
+                    SystemAPI.Query<RefRO<PillarGeometry>>().WithEntityAccess())
+                {
+                    if (IsSegmentCulled(segments, geometry.ValueRO.ParentSegment, cullZ))
+                    {
+                        ecb.DestroyEntity(entity);
+                    }
+                }
+
                 ecb.Playback(state.EntityManager);
             }
             finally
@@ -201,6 +234,14 @@ namespace Nightflow.Systems
                 // Ensure ECB is always disposed, even if an exception occurs
                 ecb.Dispose();
             }
+        }
+
+        /// <summary>
+        /// Whether a track segment is destroyed this frame or already gone.
+        /// </summary>
+        private static bool IsSegmentCulled(ComponentLookup<TrackSegment> segments, Entity segment, float cullZ)
+        {
+            return !segments.TryGetComponent(segment, out TrackSegment data) || data.EndZ < cullZ;
         }
 
         /// <summary>
@@ -213,6 +254,18 @@ namespace Nightflow.Systems
             float heading = math.atan2(startTangent.x, startTangent.z);
             float restore = -HeadingRecenterGain * heading - LateralRecenterGain * (startPos.x / 1000f);
             return math.clamp(randomYaw + restore, -MaxYawChange, MaxYawChange);
+        }
+
+        /// <summary>
+        /// Adds a gentle restoring pitch toward level road and height y = 0.
+        /// Hills stay (slopes up to a few percent), the road just never climbs
+        /// or sinks for good. A positive pitch change tips the road downhill.
+        /// </summary>
+        public static float CenteredPitchChange(float randomPitch, float3 startPos, float3 startTangent)
+        {
+            float slope = math.atan2(startTangent.y, math.length(startTangent.xz));
+            float restore = SlopeRecenterGain * slope + HeightRecenterGain * (startPos.y / 1000f);
+            return math.clamp(randomPitch + restore, -MaxPitchChange, MaxPitchChange);
         }
 
         private HermiteSpline GenerateSegment(
@@ -258,6 +311,10 @@ namespace Nightflow.Systems
                     MaxPitchChange
                 );
             }
+
+            // Ease back toward level: unchecked, the slopes add up until the road
+            // is hundreds of meters away from the skyline, fog and buildings
+            pitchChange = CenteredPitchChange(pitchChange, startPos, startTangent);
 
             // Segment length variation
             float lengthVariation = SplineUtilities.HashToFloatRange(

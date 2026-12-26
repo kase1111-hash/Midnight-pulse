@@ -246,6 +246,23 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Slow vehicle chance | 15% |
 | Lane change chance/sec | 5% |
 
+### Vehicle Contact
+
+> **Source:** `src/Systems/Core/VehicleContact.cs`, `src/Systems/Core/WayThrough.cs`
+
+| Parameter | Value |
+|-----------|-------|
+| Smallest closing speed that counts as a hit | 2 m/s |
+| Closing speed that wrecks the player (traffic) | 25 m/s |
+| Traffic hit severity | 0.9 |
+| Emergency vehicle hit severity | 0.3 |
+| Emergency ram wrecks below | 20 m/s |
+| Emergency ram wrecks above | 60% damage |
+| Same car can hit again after | 0.5 s |
+| Look-ahead for a way through | 6 s |
+| Give-way speed | up to 1.6 x cruise |
+| Traffic on the road | 12 to 30 cars, up to 500 m ahead |
+
 ---
 
 ## Scoring

@@ -32,7 +32,6 @@ namespace Nightflow.Systems
         private float steerSensitivity;
         private float steerExponent;
         private bool invertSteering;
-        private bool settingsLoaded;
 
         public void OnCreate(ref SystemState state)
         {
@@ -42,17 +41,13 @@ namespace Nightflow.Systems
             steerSensitivity = 1.0f;
             steerExponent = 1.5f;
             invertSteering = false;
-            settingsLoaded = false;
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            // Load settings from SaveManager if not yet loaded
-            if (!settingsLoaded && SaveManager.Instance != null)
-            {
-                LoadSettings();
-                settingsLoaded = true;
-            }
+            // Read every frame: the settings screen changes these mid-session,
+            // and the player expects to feel a new sensitivity straight away
+            LoadSettings();
 
             // Skip if InputBindingManager is rebinding (no driving input while
             // a key is being captured; make sure no stale intent lingers)
@@ -111,7 +106,10 @@ namespace Nightflow.Systems
 
         private void LoadSettings()
         {
-            var settings = SaveManager.Instance.GetSettings();
+            var saveManager = SaveManager.Instance;
+            if (saveManager == null) return;
+
+            var settings = saveManager.GetSettings();
             if (settings?.Controls != null)
             {
                 steerDeadzone = settings.Controls.SteeringDeadzone;

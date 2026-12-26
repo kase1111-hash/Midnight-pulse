@@ -16,9 +16,11 @@ Shader "Nightflow/NeonParticle"
 
     SubShader
     {
+        // After the cars and the ground fog: these write no depth, so whatever
+        // blends over them later would wipe them out
         Tags
         {
-            "Queue" = "Transparent"
+            "Queue" = "Transparent+60"
             "RenderType" = "Transparent"
             "RenderPipeline" = "UniversalPipeline"
             "IgnoreProjector" = "True"

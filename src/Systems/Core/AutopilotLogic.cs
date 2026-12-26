@@ -64,6 +64,9 @@ namespace Nightflow.Systems
         /// <summary>Hazards are watched at least this many seconds of road ahead.</summary>
         public const float DetectionSeconds = 2.5f;
 
+        /// <summary>A slower car ahead counts from this many seconds before reaching it (s).</summary>
+        public const float TrafficThreatSeconds = 6f;
+
         /// <summary>Speed error inside which the autopilot leaves the pedals alone (m/s).</summary>
         public const float SpeedDeadband = 0.5f;
 
@@ -175,6 +178,22 @@ namespace Nightflow.Systems
                 return 0f;
 
             return severity * (1f - forwardDistance / range);
+        }
+
+        /// <summary>
+        /// Threat of a slower car ahead: rises from 0 at TrafficThreatSeconds
+        /// before reaching it to 1 at its bumper. A car that is not being caught
+        /// is no threat.
+        /// </summary>
+        /// <param name="forwardDistance">Centre-to-centre distance ahead (m).</param>
+        /// <param name="closingSpeed">Own speed minus the other car's (m/s).</param>
+        public static float TrafficThreat(float forwardDistance, float closingSpeed)
+        {
+            if (!(forwardDistance > 0f) || !(closingSpeed > SpeedDeadband))
+                return 0f;
+
+            float gap = math.max(forwardDistance - VehicleContact.FollowReach, 0f);
+            return 1f - math.saturate(gap / (closingSpeed * TrafficThreatSeconds));
         }
 
         /// <summary>

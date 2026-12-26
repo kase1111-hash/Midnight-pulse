@@ -75,20 +75,7 @@ namespace Nightflow.Systems
                 if (autopilot.ValueRO.Enabled)
                     continue;
 
-                // =============================================================
-                // Get Hazard Severity from Entity
-                // =============================================================
-
-                float severity = GameConstants.DefaultDamageSeverity;
-
-                Entity hazardEntity = collision.ValueRO.OtherEntity;
-                if (hazardEntity != Entity.Null &&
-                    state.EntityManager.Exists(hazardEntity) &&
-                    SystemAPI.HasComponent<Hazard>(hazardEntity))
-                {
-                    var hazard = SystemAPI.GetComponent<Hazard>(hazardEntity);
-                    severity = math.clamp(hazard.Severity, 0f, 2f);
-                }
+                float severity = math.clamp(collision.ValueRO.Severity, 0f, 2f);
 
                 // =============================================================
                 // Calculate Damage Energy
@@ -104,7 +91,7 @@ namespace Nightflow.Systems
                 // Calculate Directional Weights
                 // =============================================================
 
-                float3 normal = impulse.ValueRO.Direction;
+                float3 normal = collision.ValueRO.LocalNormal;
 
                 // Calculate directional weights based on impact normal
                 // Front: positive Z, Rear: negative Z, Left: negative X, Right: positive X
@@ -206,22 +193,13 @@ namespace Nightflow.Systems
                 if (autopilot.ValueRO.Enabled)
                     continue;
 
-                float severity = GameConstants.DefaultDamageSeverity;
-
-                Entity hazardEntity = collision.ValueRO.OtherEntity;
-                if (hazardEntity != Entity.Null &&
-                    state.EntityManager.Exists(hazardEntity) &&
-                    SystemAPI.HasComponent<Hazard>(hazardEntity))
-                {
-                    var hazard = SystemAPI.GetComponent<Hazard>(hazardEntity);
-                    severity = math.clamp(hazard.Severity, 0f, 2f);
-                }
+                float severity = math.clamp(collision.ValueRO.Severity, 0f, 2f);
 
                 float vImpact = math.max(0f, collision.ValueRO.ImpactSpeed);
                 float Ed = DamageScale * vImpact * vImpact * severity;
                 Ed = math.min(Ed, GameConstants.MaxDamage);
 
-                float3 normal = impulse.ValueRO.Direction;
+                float3 normal = collision.ValueRO.LocalNormal;
                 float wFront = math.max(0f, -normal.z);
                 float wRear = math.max(0f, normal.z);
                 float wLeft = math.max(0f, normal.x);
