@@ -138,8 +138,9 @@ The ECS architecture supports clean upgrades:
 - Ambient Cycle, City Skyline, Ghost Render, Offscreen Signal
 - UI System
 
-### Audio Systems (6)
-- Engine, Collision, Siren, Ambient, Music, UI Audio
+### Audio Systems (7)
+- Listener, Engine, Collision, Siren, Ambient, Music, UI Audio
+- All sounds and music synthesized at start-up (`src/Audio/Synth/`)
 
 ### UI Systems (5)
 - Screen Flow, HUD Update, Menu Navigation, Performance Stats, Warning Indicator

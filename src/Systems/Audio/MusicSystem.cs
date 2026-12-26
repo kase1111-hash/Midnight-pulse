@@ -12,33 +12,30 @@ using Nightflow.Tags;
 namespace Nightflow.Systems.Audio
 {
     /// <summary>
-    /// Manages dynamic music with intensity-based layer crossfading.
-    /// Responds to gameplay events to increase/decrease musical intensity.
+    /// Picks the music for what is on screen and, on the road, how much of it
+    /// plays.
     ///
     /// Music layers:
     /// - Base: Always playing, foundational beat
     /// - Low intensity: Ambient pads and subtle melodies (cruising)
-    /// - High intensity: Driving synths and arpeggios (boosted speed)
-    /// - Stingers: One-shot accents for events
+    /// - High intensity: Driving synths and arpeggios (speed, multiplier, danger)
+    ///
+    /// The volumes are targets; AudioManager fades toward them.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
+    [UpdateAfter(typeof(MusicEventTriggerSystem))]
     public partial struct MusicSystem : ISystem
     {
         // Intensity thresholds
         private const float LowIntensityThreshold = 0.3f;
         private const float HighIntensityThreshold = 0.7f;
 
-        // Timing
-        private const float DefaultBPM = 120f;
-        private const float BeatsPerMeasure = 4f;
+        // The low layer never leaves completely
+        private const float MinLowIntensityVolume = 0.35f;
 
-        // Layer fade speeds
-        private const float LayerFadeSpeed = 1.5f;
-        private const float IntensitySmoothSpeed = 2.0f;
-
-        // Intensity decay
-        private const float IntensityDecayRate = 0.1f;
+        // Used if the audio config leaves it at zero
+        private const float DefaultSmoothing = 1f;        // 1/s
 
         public void OnCreate(ref SystemState state)
         {
@@ -50,261 +47,145 @@ namespace Nightflow.Systems.Audio
         {
             float deltaTime = SystemAPI.Time.DeltaTime;
 
-            // Get player state for intensity calculation
-            float playerSpeed = 0f;
-            float damageLevel = 0f;
-            float multiplier = 1f;
-
-            foreach (var velocity in
-                SystemAPI.Query<RefRO<VehicleVelocity>>().WithAll<PlayerVehicleTag>())
+            float speed = 0f;
+            foreach (var velocity in SystemAPI.Query<RefRO<Velocity>>().WithAll<PlayerVehicleTag>())
             {
-                playerSpeed = math.length(velocity.ValueRO.Linear) * 3.6f; // km/h
+                speed = velocity.ValueRO.Forward;
                 break;
             }
 
-            // Get UI state for damage and multiplier
-            if (SystemAPI.TryGetSingleton<UIState>(out var uiState))
-            {
-                damageLevel = uiState.DamageTotal;
-                multiplier = uiState.Multiplier;
-            }
+            float intensity = 0f;
+            if (SystemAPI.TryGetSingleton(out UIState uiState))
+                intensity = BaseIntensity(speed, uiState.Multiplier, uiState.DamageTotal);
 
-            // Process music intensity events
-            foreach (var (musicState, intensityEvents) in
+            MusicTrack track = MusicTrack.MainGameplay;
+            if (SystemAPI.TryGetSingleton(out GameState gameState))
+                track = TrackFor(gameState.CurrentMenu, gameState.CrashPhase);
+
+            float smoothing = SystemAPI.TryGetSingleton(out AudioConfig config) && config.MusicIntensitySmoothing > 0f
+                ? config.MusicIntensitySmoothing
+                : DefaultSmoothing;
+
+            foreach (var (music, eventBuffer) in
                 SystemAPI.Query<RefRW<MusicState>, DynamicBuffer<MusicIntensityEvent>>())
             {
-                // Process pending events
-                float intensityBoost = 0f;
-                for (int i = intensityEvents.Length - 1; i >= 0; i--)
+                // The strongest thing that happened lately counts
+                var events = eventBuffer;
+                float boost = 0f;
+                for (int i = events.Length - 1; i >= 0; i--)
                 {
-                    var evt = intensityEvents[i];
-                    intensityBoost = math.max(intensityBoost, evt.IntensityDelta);
-
+                    MusicIntensityEvent evt = events[i];
+                    boost = math.max(boost, evt.IntensityDelta);
                     evt.Duration -= deltaTime;
-                    if (evt.Duration <= 0f)
-                    {
-                        intensityEvents.RemoveAt(i);
-                    }
-                    else
-                    {
-                        intensityEvents.ElementAt(i) = evt;
-                    }
+                    if (evt.Duration > 0f) events[i] = evt;
+                    else events.RemoveAt(i);
                 }
 
-                // Calculate base intensity from gameplay state
-                float baseIntensity = CalculateBaseIntensity(playerSpeed, damageLevel, multiplier);
-
-                // Combine with event boosts
-                musicState.ValueRW.TargetIntensity = math.saturate(baseIntensity + intensityBoost);
-
-                // Update music state
-                UpdateMusicState(ref musicState.ValueRW, deltaTime);
-            }
-        }
-
-        [BurstCompile]
-        private float CalculateBaseIntensity(float speed, float damage, float multiplier)
-        {
-            // Speed contribution (0-1 based on 80-200 km/h range)
-            float speedIntensity = math.saturate((speed - 80f) / 120f) * 0.5f;
-
-            // Multiplier contribution
-            float multiplierIntensity = math.saturate((multiplier - 1f) / 3f) * 0.3f;
-
-            // Damage adds urgency
-            float damageIntensity = damage * 0.2f;
-
-            return speedIntensity + multiplierIntensity + damageIntensity;
-        }
-
-        [BurstCompile]
-        private void UpdateMusicState(ref MusicState music, float deltaTime)
-        {
-            if (!music.IsPlaying)
-                return;
-
-            // Smooth intensity changes
-            float smoothing = music.IntensitySmoothing > 0 ? music.IntensitySmoothing : IntensitySmoothSpeed;
-            music.Intensity = math.lerp(music.Intensity, music.TargetIntensity, deltaTime * smoothing);
-
-            // Natural intensity decay
-            music.TargetIntensity = math.max(0f, music.TargetIntensity - IntensityDecayRate * deltaTime);
-
-            // Update beat timing
-            float bpm = music.BPM > 0 ? music.BPM : DefaultBPM;
-            float beatsPerSecond = bpm / 60f;
-            music.CurrentBeat += beatsPerSecond * deltaTime;
-            music.MeasurePosition = math.fmod(music.CurrentBeat, BeatsPerMeasure) / BeatsPerMeasure;
-
-            // Calculate layer volumes
-            music.BaseLayerVolume = 1.0f; // Always full
-
-            // Low intensity layer: full at low intensity, fades at high
-            music.LowIntensityVolume = math.saturate(1f - (music.Intensity - LowIntensityThreshold) / 0.4f);
-            music.LowIntensityVolume = math.max(0.2f, music.LowIntensityVolume); // Never fully silent
-
-            // High intensity layer: fades in at high intensity
-            music.HighIntensityVolume = math.saturate((music.Intensity - HighIntensityThreshold) / 0.3f);
-
-            // Process transitions
-            if (music.PendingTransition != MusicTransition.None)
-            {
-                ProcessTransition(ref music, deltaTime);
-            }
-        }
-
-        [BurstCompile]
-        private void ProcessTransition(ref MusicState music, float deltaTime)
-        {
-            switch (music.PendingTransition)
-            {
-                case MusicTransition.Crossfade:
-                    music.TransitionProgress += deltaTime / 2f; // 2 second crossfade
-                    if (music.TransitionProgress >= 1f)
-                    {
-                        music.PendingTransition = MusicTransition.None;
-                        music.TransitionProgress = 0f;
-                    }
-                    break;
-
-                case MusicTransition.BeatSync:
-                    // Wait for next beat
-                    if (music.MeasurePosition < 0.1f && music.TransitionProgress > 0.5f)
-                    {
-                        music.PendingTransition = MusicTransition.None;
-                        music.TransitionProgress = 0f;
-                    }
-                    music.TransitionProgress += deltaTime;
-                    break;
-
-                case MusicTransition.FadeOut:
-                    music.TransitionProgress += deltaTime / 3f; // 3 second fade
-                    music.BaseLayerVolume = 1f - music.TransitionProgress;
-                    music.LowIntensityVolume *= (1f - music.TransitionProgress);
-                    music.HighIntensityVolume *= (1f - music.TransitionProgress);
-
-                    if (music.TransitionProgress >= 1f)
-                    {
-                        music.IsPlaying = false;
-                        music.PendingTransition = MusicTransition.None;
-                    }
-                    break;
-
-                case MusicTransition.Immediate:
-                    music.PendingTransition = MusicTransition.None;
-                    music.TransitionProgress = 0f;
-                    break;
+                music.ValueRW.TargetIntensity = math.saturate(intensity + boost);
+                music.ValueRW.Intensity = math.lerp(music.ValueRO.Intensity, music.ValueRO.TargetIntensity,
+                    VehicleDynamics.Damp(smoothing, deltaTime));
+                Mix(ref music.ValueRW, track);
             }
         }
 
         /// <summary>
-        /// Triggers a music intensity boost from gameplay events.
+        /// The music that belongs to a menu and a phase of the crash sequence.
+        /// The impact itself has none: it silences the music.
         /// </summary>
-        public static void TriggerIntensityEvent(
-            DynamicBuffer<MusicIntensityEvent> events,
-            MusicIntensityReason reason)
+        public static MusicTrack TrackFor(MenuState menu, CrashFlowPhase crashPhase)
         {
-            float intensity = reason switch
+            switch (crashPhase)
             {
-                MusicIntensityReason.SpeedBoost => 0.3f,
-                MusicIntensityReason.NearMiss => 0.2f,
-                MusicIntensityReason.Collision => 0.4f,
-                MusicIntensityReason.EmergencyClose => 0.35f,
-                MusicIntensityReason.HighMultiplier => 0.25f,
-                MusicIntensityReason.LowDamage => -0.1f,
-                _ => 0f
-            };
+                case CrashFlowPhase.Impact:
+                case CrashFlowPhase.ScreenShake:
+                    return MusicTrack.None;
+                case CrashFlowPhase.FadeOut:
+                case CrashFlowPhase.Summary:
+                    return MusicTrack.Terminal;
+            }
 
-            float duration = reason switch
+            switch (menu)
             {
-                MusicIntensityReason.SpeedBoost => 5f,
-                MusicIntensityReason.NearMiss => 2f,
-                MusicIntensityReason.Collision => 3f,
-                MusicIntensityReason.EmergencyClose => 8f,
-                MusicIntensityReason.HighMultiplier => 4f,
-                _ => 2f
-            };
-
-            events.Add(new MusicIntensityEvent
-            {
-                IntensityDelta = intensity,
-                Duration = duration,
-                Reason = reason
-            });
+                case MenuState.None: return MusicTrack.MainGameplay;
+                case MenuState.ScoreSummary: return MusicTrack.Terminal;
+                default: return MusicTrack.Menu;
+            }
         }
 
         /// <summary>
-        /// Starts a track transition.
+        /// How exciting the drive is (0-1).
         /// </summary>
-        public static void StartTransition(
-            ref MusicState music,
-            MusicTrack newTrack,
-            MusicTransition transitionType)
+        /// <param name="speed">Road speed (m/s).</param>
+        /// <param name="multiplier">Score multiplier (1 and up).</param>
+        /// <param name="damage">Damage of the car (0-1).</param>
+        public static float BaseIntensity(float speed, float multiplier, float damage)
         {
-            music.CurrentTrack = newTrack;
-            music.PendingTransition = transitionType;
-            music.TransitionProgress = 0f;
+            // Presentation curve: ~0.5 at 180 km/h, ~0.8 at 320, never quite 1
+            float speedShare = VehicleDynamics.SpeedFeel(speed) * 0.85f;
+            float multiplierShare = math.saturate((multiplier - 1f) / 4f) * 0.35f;
+            float damageShare = math.saturate(damage) * 0.2f;
+            return math.saturate(speedShare + multiplierShare + damageShare);
+        }
 
-            if (transitionType == MusicTransition.Immediate)
-            {
-                music.IsPlaying = newTrack != MusicTrack.None;
-            }
+        /// <summary>Sets the volume of every layer for a track and an intensity.</summary>
+        public static void Mix(ref MusicState music, MusicTrack track)
+        {
+            float road = track == MusicTrack.MainGameplay ? 1f : 0f;
+            float excitement = math.saturate((music.Intensity - LowIntensityThreshold) /
+                                             (HighIntensityThreshold - LowIntensityThreshold));
+
+            music.CurrentTrack = track;
+            music.BaseLayerVolume = road;
+            music.LowIntensityVolume = road * math.lerp(1f, MinLowIntensityVolume, excitement);
+            music.HighIntensityVolume = road * math.smoothstep(0f, 1f, (excitement - 0.4f) / 0.6f);
+            music.TerminalVolume = track == MusicTrack.Terminal ? 1f : 0f;
+            music.MenuVolume = track == MusicTrack.Menu ? 1f : 0f;
         }
     }
 
     /// <summary>
-    /// Triggers music events based on gameplay.
+    /// Lifts the music when something happens on the road.
     /// </summary>
+    [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
-    [UpdateBefore(typeof(MusicSystem))]
+    [UpdateAfter(typeof(CollisionSystem))]
     public partial struct MusicEventTriggerSystem : ISystem
     {
-        private float lastSpeed;
-        private float speedBoostCooldown;
-        private float nearMissCooldown;
+        // The same thing does not lift it again before this (s)
+        private const float RepeatDelay = 2f;
 
-        private const float SpeedBoostThreshold = 180f; // km/h
-        private const float SpeedBoostCooldownTime = 10f;
-        private const float NearMissCooldownTime = 1f;
+        private int _closePasses;
+        private float _cooldown;
+        private bool _wasWarned;
 
         public void OnCreate(ref SystemState state)
         {
-            lastSpeed = 0f;
-            speedBoostCooldown = 0f;
-            nearMissCooldown = 0f;
+            state.RequireForUpdate<MusicIntensityEvent>();
         }
 
+        [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            float deltaTime = SystemAPI.Time.DeltaTime;
+            var events = SystemAPI.GetSingletonBuffer<MusicIntensityEvent>();
+            _cooldown = math.max(0f, _cooldown - SystemAPI.Time.DeltaTime);
 
-            // Update cooldowns
-            speedBoostCooldown = math.max(0f, speedBoostCooldown - deltaTime);
-            nearMissCooldown = math.max(0f, nearMissCooldown - deltaTime);
-
-            // Get player speed
-            float currentSpeed = 0f;
-            foreach (var velocity in
-                SystemAPI.Query<RefRO<VehicleVelocity>>().WithAll<PlayerVehicleTag>())
+            foreach (var (summary, detection) in
+                SystemAPI.Query<RefRO<ScoreSummary>, RefRO<EmergencyDetection>>().WithAll<PlayerVehicleTag>())
             {
-                currentSpeed = math.length(velocity.ValueRO.Linear) * 3.6f;
+                int closePasses = summary.ValueRO.ClosePasses;
+                if (closePasses > _closePasses && _cooldown <= 0f)
+                {
+                    events.Add(new MusicIntensityEvent { IntensityDelta = 0.15f, Duration = 3f });
+                    _cooldown = RepeatDelay;
+                }
+                _closePasses = closePasses;
+
+                bool warned = detection.ValueRO.WarningActive;
+                if (warned && !_wasWarned)
+                    events.Add(new MusicIntensityEvent { IntensityDelta = 0.3f, Duration = 8f });
+                _wasWarned = warned;
                 break;
             }
-
-            // Check for speed boost trigger
-            if (currentSpeed > SpeedBoostThreshold && lastSpeed <= SpeedBoostThreshold && speedBoostCooldown <= 0f)
-            {
-                foreach (var intensityEvents in SystemAPI.Query<DynamicBuffer<MusicIntensityEvent>>())
-                {
-                    MusicSystem.TriggerIntensityEvent(intensityEvents, MusicIntensityReason.SpeedBoost);
-                }
-                speedBoostCooldown = SpeedBoostCooldownTime;
-            }
-
-            lastSpeed = currentSpeed;
-
-            // Near miss events would be triggered from the scoring system
-            // Emergency proximity would be triggered from the siren system
         }
     }
 }

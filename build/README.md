@@ -130,7 +130,7 @@ Any static host works; no special response headers are needed. Saves and setting
 
 - Escape leaves full screen, so **P** pauses. Backspace goes back in menus
 - There is no Quit entry, no resolution or full-screen setting (the page has a full-screen button), and no steering-wheel force feedback
-- Sound starts after the first click or key press
+- Sound starts after the first click or key press, and stops while the tab is hidden
 
 ## Project Architecture
 
@@ -144,10 +144,10 @@ The build compiles a Unity DOTS project with the following structure:
 | `src/Buffers/` | Dynamic buffer elements |
 | `src/Input/` | Input management and wheel support |
 | `src/Rendering/` | Screen-space reflections and wireframe systems |
-| `src/Audio/` | Audio management |
+| `src/Audio/` | Mix, sound bank and the synthesizer for every sound (`Synth/`) |
 | `src/Config/` | Game configuration |
 
-Total: **131 C# source files**
+Total: **163 C# source files**, plus tests and editor scripts
 
 ## Customizing the Installer
 

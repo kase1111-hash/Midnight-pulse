@@ -3,13 +3,19 @@
 // ScriptableObject containing all game audio clips for easy management
 // ============================================================================
 
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Nightflow.Audio
 {
     /// <summary>
-    /// Central collection of all audio clips used in Nightflow.
-    /// Assign this to AudioManager to automatically populate all clip fields.
+    /// Recordings to use in place of the synthesized sounds. Every slot is
+    /// optional: the game generates the sound of each one that is left empty
+    /// (see SoundBank).
+    ///
+    /// Stereo clips are heard as they are (music, interface). Mono clips are in
+    /// the world: in a tunnel they echo.
+    ///
     /// Create via: Assets > Create > Nightflow > Audio Clip Collection
     /// </summary>
     [CreateAssetMenu(fileName = "AudioClipCollection", menuName = "Nightflow/Audio Clip Collection")]
@@ -28,6 +34,9 @@ namespace Nightflow.Audio
         [Tooltip("Engine at high RPM (full throttle)")]
         public AudioClip engineHighRPM;
 
+        [Tooltip("Crank speed (rpm) of the four engine recordings above: idle, low, mid, high. They are pitched up and down from there.")]
+        public Vector4 engineRecordedRPM = new Vector4(950f, 2200f, 4200f, 6800f);
+
         [Tooltip("Tire rolling on road surface")]
         public AudioClip tireRoll;
 
@@ -36,6 +45,12 @@ namespace Nightflow.Audio
 
         [Tooltip("Wind rushing past at high speed")]
         public AudioClip windLoop;
+
+        [Tooltip("A car going past, loudest 0.3 seconds in")]
+        public AudioClip passBy;
+
+        [Tooltip("Lane change whoosh")]
+        public AudioClip laneChange;
 
         [Header("=== COLLISION SOUNDS ===")]
         [Tooltip("Light impact sounds (small bumps)")]
@@ -60,7 +75,7 @@ namespace Nightflow.Audio
         [Tooltip("Ambulance siren")]
         public AudioClip ambulanceSiren;
 
-        [Tooltip("Fire truck horn")]
+        [Tooltip("Fire engine siren and horn")]
         public AudioClip fireHorn;
 
         [Header("=== AMBIENT SOUNDS ===")]
@@ -80,7 +95,7 @@ namespace Nightflow.Audio
         [Tooltip("Low intensity music layer")]
         public AudioClip musicLowIntensity;
 
-        [Tooltip("High intensity music layer (danger/speed)")]
+        [Tooltip("High intensity music layer (danger/speed). The three layers must be equally long")]
         public AudioClip musicHighIntensity;
 
         [Tooltip("Terminal/game over music")]
@@ -105,9 +120,6 @@ namespace Nightflow.Audio
         [Tooltip("Near miss swoosh")]
         public AudioClip nearMiss;
 
-        [Tooltip("Lane change whoosh")]
-        public AudioClip laneChange;
-
         [Tooltip("Menu item selected")]
         public AudioClip menuSelect;
 
@@ -117,6 +129,9 @@ namespace Nightflow.Audio
         [Tooltip("Game paused")]
         public AudioClip pauseSound;
 
+        [Tooltip("Game resumed")]
+        public AudioClip unpauseSound;
+
         [Tooltip("New high score achieved")]
         public AudioClip highScore;
 
@@ -124,59 +139,15 @@ namespace Nightflow.Audio
         public AudioClip gameOver;
 
         /// <summary>
-        /// Validates that essential clips are assigned.
-        /// Returns the number of missing clips.
+        /// Lists the slots without a recording. Returns how many there are.
         /// </summary>
         public int ValidateClips(out string[] missingClips)
         {
-            var missing = new System.Collections.Generic.List<string>();
-
-            // Engine (optional but recommended)
-            if (engineIdle == null) missing.Add("engineIdle");
-            if (engineLowRPM == null) missing.Add("engineLowRPM");
-            if (engineMidRPM == null) missing.Add("engineMidRPM");
-            if (engineHighRPM == null) missing.Add("engineHighRPM");
-            if (tireRoll == null) missing.Add("tireRoll");
-            if (tireSkid == null) missing.Add("tireSkid");
-            if (windLoop == null) missing.Add("windLoop");
-
-            // Collision (optional)
-            if (lightImpacts == null || lightImpacts.Length == 0) missing.Add("lightImpacts[]");
-            if (mediumImpacts == null || mediumImpacts.Length == 0) missing.Add("mediumImpacts[]");
-            if (heavyImpacts == null || heavyImpacts.Length == 0) missing.Add("heavyImpacts[]");
-            if (metalScrape == null) missing.Add("metalScrape");
-            if (glassShatter == null) missing.Add("glassShatter");
-
-            // Siren (optional)
-            if (policeSiren == null) missing.Add("policeSiren");
-            if (ambulanceSiren == null) missing.Add("ambulanceSiren");
-            if (fireHorn == null) missing.Add("fireHorn");
-
-            // Ambient (optional)
-            if (openRoadAmbience == null) missing.Add("openRoadAmbience");
-            if (distantTraffic == null) missing.Add("distantTraffic");
-            if (tunnelDrone == null) missing.Add("tunnelDrone");
-
-            // Music (optional)
-            if (musicBase == null) missing.Add("musicBase");
-            if (musicLowIntensity == null) missing.Add("musicLowIntensity");
-            if (musicHighIntensity == null) missing.Add("musicHighIntensity");
-            if (musicTerminal == null) missing.Add("musicTerminal");
-            if (musicMenu == null) missing.Add("musicMenu");
-
-            // UI (recommended)
-            if (scoreTick == null) missing.Add("scoreTick");
-            if (multiplierUp == null) missing.Add("multiplierUp");
-            if (multiplierLost == null) missing.Add("multiplierLost");
-            if (damageWarning == null) missing.Add("damageWarning");
-            if (nearMiss == null) missing.Add("nearMiss");
-            if (laneChange == null) missing.Add("laneChange");
-            if (menuSelect == null) missing.Add("menuSelect");
-            if (menuBack == null) missing.Add("menuBack");
-            if (pauseSound == null) missing.Add("pauseSound");
-            if (highScore == null) missing.Add("highScore");
-            if (gameOver == null) missing.Add("gameOver");
-
+            var missing = new List<string>();
+            foreach (var (slot, assigned) in Slots())
+            {
+                if (!assigned) missing.Add(slot);
+            }
             missingClips = missing.ToArray();
             return missing.Count;
         }
@@ -184,65 +155,70 @@ namespace Nightflow.Audio
         /// <summary>
         /// Gets the total number of clip slots (for progress tracking).
         /// </summary>
-        public int TotalClipSlots => 33; // 7 + 5 + 3 arrays + 3 + 3 + 5 + 11
-
-        /// <summary>
-        /// Gets the number of assigned clips.
-        /// </summary>
-        public int AssignedClipCount
+        public int TotalClipSlots
         {
             get
             {
                 int count = 0;
-
-                // Engine
-                if (engineIdle != null) count++;
-                if (engineLowRPM != null) count++;
-                if (engineMidRPM != null) count++;
-                if (engineHighRPM != null) count++;
-                if (tireRoll != null) count++;
-                if (tireSkid != null) count++;
-                if (windLoop != null) count++;
-
-                // Collision
-                if (lightImpacts != null && lightImpacts.Length > 0) count++;
-                if (mediumImpacts != null && mediumImpacts.Length > 0) count++;
-                if (heavyImpacts != null && heavyImpacts.Length > 0) count++;
-                if (metalScrape != null) count++;
-                if (glassShatter != null) count++;
-
-                // Siren
-                if (policeSiren != null) count++;
-                if (ambulanceSiren != null) count++;
-                if (fireHorn != null) count++;
-
-                // Ambient
-                if (openRoadAmbience != null) count++;
-                if (distantTraffic != null) count++;
-                if (tunnelDrone != null) count++;
-
-                // Music
-                if (musicBase != null) count++;
-                if (musicLowIntensity != null) count++;
-                if (musicHighIntensity != null) count++;
-                if (musicTerminal != null) count++;
-                if (musicMenu != null) count++;
-
-                // UI
-                if (scoreTick != null) count++;
-                if (multiplierUp != null) count++;
-                if (multiplierLost != null) count++;
-                if (damageWarning != null) count++;
-                if (nearMiss != null) count++;
-                if (laneChange != null) count++;
-                if (menuSelect != null) count++;
-                if (menuBack != null) count++;
-                if (pauseSound != null) count++;
-                if (highScore != null) count++;
-                if (gameOver != null) count++;
-
+                foreach (var _ in Slots()) count++;
                 return count;
             }
+        }
+
+        /// <summary>
+        /// Gets the number of assigned clips.
+        /// </summary>
+        public int AssignedClipCount => TotalClipSlots - ValidateClips(out _);
+
+        private IEnumerable<(string slot, bool assigned)> Slots()
+        {
+            // Vehicle
+            yield return ("engineIdle", engineIdle != null);
+            yield return ("engineLowRPM", engineLowRPM != null);
+            yield return ("engineMidRPM", engineMidRPM != null);
+            yield return ("engineHighRPM", engineHighRPM != null);
+            yield return ("tireRoll", tireRoll != null);
+            yield return ("tireSkid", tireSkid != null);
+            yield return ("windLoop", windLoop != null);
+            yield return ("passBy", passBy != null);
+            yield return ("laneChange", laneChange != null);
+
+            // Collision
+            yield return ("lightImpacts[]", lightImpacts != null && lightImpacts.Length > 0);
+            yield return ("mediumImpacts[]", mediumImpacts != null && mediumImpacts.Length > 0);
+            yield return ("heavyImpacts[]", heavyImpacts != null && heavyImpacts.Length > 0);
+            yield return ("metalScrape", metalScrape != null);
+            yield return ("glassShatter", glassShatter != null);
+
+            // Siren
+            yield return ("policeSiren", policeSiren != null);
+            yield return ("ambulanceSiren", ambulanceSiren != null);
+            yield return ("fireHorn", fireHorn != null);
+
+            // Ambient
+            yield return ("openRoadAmbience", openRoadAmbience != null);
+            yield return ("distantTraffic", distantTraffic != null);
+            yield return ("tunnelDrone", tunnelDrone != null);
+
+            // Music
+            yield return ("musicBase", musicBase != null);
+            yield return ("musicLowIntensity", musicLowIntensity != null);
+            yield return ("musicHighIntensity", musicHighIntensity != null);
+            yield return ("musicTerminal", musicTerminal != null);
+            yield return ("musicMenu", musicMenu != null);
+
+            // UI
+            yield return ("scoreTick", scoreTick != null);
+            yield return ("multiplierUp", multiplierUp != null);
+            yield return ("multiplierLost", multiplierLost != null);
+            yield return ("damageWarning", damageWarning != null);
+            yield return ("nearMiss", nearMiss != null);
+            yield return ("menuSelect", menuSelect != null);
+            yield return ("menuBack", menuBack != null);
+            yield return ("pauseSound", pauseSound != null);
+            yield return ("unpauseSound", unpauseSound != null);
+            yield return ("highScore", highScore != null);
+            yield return ("gameOver", gameOver != null);
         }
     }
 }

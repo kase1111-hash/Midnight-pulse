@@ -86,7 +86,7 @@ The specs are organized into focused documents:
 | 04 | [Traffic & AI](specs/04-traffic-ai.md) | Lane decisions, emergency vehicles, yielding |
 | 05 | [Hazards & Damage](specs/05-hazards-damage.md) | Impulse physics, component failures, cascade damage |
 | 06 | [Camera & Rendering](specs/06-camera-rendering.md) | Visual style, reflections/SSR, city generation |
-| 07 | [Audio](specs/07-audio.md) | Layers, spatial audio, reverb zones |
+| 07 | [Audio](specs/07-audio.md) | Synthesized sound, engine, sirens, music layers, mix |
 | 08 | [Scoring & Progression](specs/08-scoring-progression.md) | Score formula, difficulty scaling, challenges |
 | 09 | [UI Systems](specs/09-ui-systems.md) | HUD, autopilot, replay, spectator modes |
 | 10 | [Parameters](specs/10-parameters.md) | Complete tuning values reference |
@@ -118,7 +118,7 @@ src/
 ├── Systems/            ECS system logic
 │   ├── Simulation/     Movement, collision, damage, scoring
 │   ├── Presentation/   Camera, rendering, particles, mesh generation
-│   ├── Audio/          Engine, collision, siren, ambient, music
+│   ├── Audio/          Engine, collision, siren, ambient, music, interface
 │   ├── UI/             HUD, screen flow, warnings, performance stats
 │   ├── Network/        Ghost racing, spectator, leaderboards (framework only)
 │   ├── World/          City generation, LOD, lighting
@@ -129,7 +129,7 @@ src/
 ├── Archetypes/         Entity archetype definitions
 ├── Input/              Input management, wheel support, force feedback
 ├── Rendering/          Reflections/SSR, wireframe, post-processing, skyline
-├── Audio/              Audio manager, clip collections
+├── Audio/              Mix, sound bank, synthesizer (Synth/)
 ├── Config/             Game constants, gameplay config, visual/audio config
 ├── Save/               Save/load system
 ├── UI/                 UI controllers

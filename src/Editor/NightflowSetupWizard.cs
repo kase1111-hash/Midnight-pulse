@@ -63,9 +63,10 @@ namespace Nightflow.Editor
                 EditorUtility.DisplayDialog("Setup Complete",
                     "Nightflow project has been set up!\n\n" +
                     "Next steps:\n" +
-                    "1. Assign audio clips to AudioManager\n" +
-                    "2. Configure game settings in Config assets\n" +
-                    "3. Press Play to test!", "OK");
+                    "1. Configure game settings in Config assets\n" +
+                    "2. Press Play to test!\n\n" +
+                    "The game synthesizes its sounds. To use recordings instead,\n" +
+                    "assign them in the AudioClipCollection asset.", "OK");
             }
         }
 

@@ -17,6 +17,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `WireframeMeshBuilder` - Bakes triangle edges into the mesh, because WebGL 2 has no geometry shaders. The wireframe shaders look the same on every platform. Covered by `WireframeMeshBuilderTests`
 - `GamepadButtons` - Button numbering for browsers and for XInput. Covered by `GamepadButtonsTests`
 
+#### Sound and Music
+- The game has sound. Everything is synthesized in code when it starts (`src/Audio/Synth/`), so there are no recordings to add or license; an `AudioClipCollection` can still replace any of it. See [specs/07-audio.md](specs/07-audio.md)
+- **EngineSound** - An engine with six gears that shifts by load, runs flat when damaged and dies in a crash
+- Impacts by closing speed (three takes each) with breaking glass, scraping while cars stay in touch, and cars passing by
+- Police, ambulance and fire sirens with doppler. Emergency vehicles are now all three kinds
+- Tires that squeal before the grip limit, wind, road and tunnel ambience
+- Music for the menu, the road (three layers that follow speed, multiplier and damage) and the crash summary, all in time with each other
+- Menu, score, multiplier, near miss, damage warning, game over and high score sounds
+- Browser: tunnel echo, a limiter, and silence in a hidden tab (`NightflowAudio.jslib`)
+- Settings: an INTERFACE volume, and volume changes can be heard while the slider moves
+- `AudioTests`
+
 #### Traffic Collisions
 - **VehicleCollisionSystem** - Traffic and emergency vehicles are solid. Hitting traffic dents the car by closing speed and wrecks it above 25 m/s (`CrashReason.VehicleCollision`, "TRAFFIC COLLISION" on the summary screen). Emergency vehicles shove the player into the next lane and wipe the risk multiplier; they only wreck a player who is braking, slower than 20 m/s or more than 60% damaged (spec 04)
 - **VehicleContact** - The rules as pure logic: which side two cars met on, how hard, when it wrecks, and the speed for following a car (`VehicleContactTests`)

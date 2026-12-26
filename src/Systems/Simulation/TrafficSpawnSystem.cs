@@ -294,6 +294,7 @@ namespace Nightflow.Systems
                 Size = new float3(0.9f, 0.6f, 2f)
             });
             ecb.AddComponent(entity, new VehicleContactState());
+            ecb.AddComponent(entity, new PassingSound());
 
             // Light emitter for rendering
             ecb.AddComponent(entity, new LightEmitter

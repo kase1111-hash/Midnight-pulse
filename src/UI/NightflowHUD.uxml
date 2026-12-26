@@ -518,6 +518,12 @@
                         <ui:Label name="value-ambient" text="50%" class="settings-value" />
                     </ui:VisualElement>
 
+                    <ui:VisualElement name="setting-interface" class="settings-row">
+                        <ui:Label text="INTERFACE" class="settings-label" />
+                        <ui:Slider name="slider-interface" low-value="0" high-value="1" value="0.8" class="settings-slider" />
+                        <ui:Label name="value-interface" text="80%" class="settings-value" />
+                    </ui:VisualElement>
+
                     <ui:Label text="OPTIONS" class="settings-section-title" />
 
                     <ui:VisualElement name="setting-mute-bg" class="settings-row toggle-row">

@@ -195,6 +195,7 @@ SpectatorCameraTag, NetworkSyncTag
 34. UI
 
 ### Audio Group
+- Audio Listener
 - Engine Audio
 - Collision Audio
 - Siren Audio

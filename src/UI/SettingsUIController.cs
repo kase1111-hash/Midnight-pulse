@@ -53,6 +53,7 @@ namespace Nightflow.UI
         private Slider sliderSfx;
         private Slider sliderEngine;
         private Slider sliderAmbient;
+        private Slider sliderInterface;
         private Toggle toggleMuteBg;
         private Toggle toggleFullscreen;
         private Toggle toggleVsync;
@@ -75,6 +76,7 @@ namespace Nightflow.UI
         private Label valueSfx;
         private Label valueEngine;
         private Label valueAmbient;
+        private Label valueInterface;
         private Label valueShakeIntensity;
 
         // Buttons
@@ -84,6 +86,7 @@ namespace Nightflow.UI
 
         // State
         private bool isVisible;
+        private bool isLoading;
         private SettingsData pendingSettings;
         private int activeTab;
 
@@ -156,12 +159,14 @@ namespace Nightflow.UI
             sliderSfx = root.Q<Slider>("slider-sfx");
             sliderEngine = root.Q<Slider>("slider-engine");
             sliderAmbient = root.Q<Slider>("slider-ambient");
+            sliderInterface = root.Q<Slider>("slider-interface");
             toggleMuteBg = root.Q<Toggle>("toggle-mute-bg");
             valueMaster = root.Q<Label>("value-master");
             valueMusic = root.Q<Label>("value-music");
             valueSfx = root.Q<Label>("value-sfx");
             valueEngine = root.Q<Label>("value-engine");
             valueAmbient = root.Q<Label>("value-ambient");
+            valueInterface = root.Q<Label>("value-interface");
 
             // Display toggles/dropdowns
             toggleFullscreen = root.Q<Toggle>("toggle-fullscreen");
@@ -245,7 +250,10 @@ namespace Nightflow.UI
             SetupSlider(sliderSfx, valueSfx, v => $"{Mathf.RoundToInt(v * 100)}%");
             SetupSlider(sliderEngine, valueEngine, v => $"{Mathf.RoundToInt(v * 100)}%");
             SetupSlider(sliderAmbient, valueAmbient, v => $"{Mathf.RoundToInt(v * 100)}%");
+            SetupSlider(sliderInterface, valueInterface, v => $"{Mathf.RoundToInt(v * 100)}%");
             SetupSlider(sliderShakeIntensity, valueShakeIntensity, v => $"{Mathf.RoundToInt(v * 100)}%");
+            foreach (var slider in new[] { sliderMaster, sliderMusic, sliderSfx, sliderEngine, sliderAmbient, sliderInterface })
+                PreviewVolume(slider);
 
             // Buttons
             if (resetControlsButton != null) resetControlsButton.clicked += OnResetControls;
@@ -337,6 +345,9 @@ namespace Nightflow.UI
             }
 
             HideRebindPrompt();
+
+            // Volumes that were tried out but not applied go back
+            SaveManager.Instance?.PreviewAudioSettings(null);
         }
 
         public bool IsVisible => isVisible;
@@ -401,6 +412,7 @@ namespace Nightflow.UI
 
             var settings = saveManager.GetSettings();
             pendingSettings = settings;
+            isLoading = true;
 
             // Controls
             SetSliderValue(sliderSensitivity, settings.Controls.SteeringSensitivity);
@@ -414,6 +426,7 @@ namespace Nightflow.UI
             SetSliderValue(sliderSfx, settings.Audio.SFXVolume);
             SetSliderValue(sliderEngine, settings.Audio.EngineVolume);
             SetSliderValue(sliderAmbient, settings.Audio.AmbientVolume);
+            SetSliderValue(sliderInterface, settings.Audio.UIVolume);
             SetToggleValue(toggleMuteBg, settings.Audio.MuteInBackground);
 
             // Display
@@ -431,6 +444,7 @@ namespace Nightflow.UI
             SetSliderValue(sliderShakeIntensity, settings.Gameplay.CameraShakeIntensity);
             SetToggleValue(toggleMotionBlur, settings.Gameplay.MotionBlur);
             SetToggleValue(toggleTutorials, settings.Gameplay.Tutorials);
+            isLoading = false;
         }
 
         private void ApplySettings()
@@ -447,12 +461,7 @@ namespace Nightflow.UI
             settings.Controls.VibrationEnabled = GetToggleValue(toggleVibration);
 
             // Audio
-            settings.Audio.MasterVolume = GetSliderValue(sliderMaster, 1f);
-            settings.Audio.MusicVolume = GetSliderValue(sliderMusic, 0.7f);
-            settings.Audio.SFXVolume = GetSliderValue(sliderSfx, 1f);
-            settings.Audio.EngineVolume = GetSliderValue(sliderEngine, 0.8f);
-            settings.Audio.AmbientVolume = GetSliderValue(sliderAmbient, 0.5f);
-            settings.Audio.MuteInBackground = GetToggleValue(toggleMuteBg);
+            settings.Audio = ReadAudioSettings();
 
             // Display
             settings.Display.Fullscreen = GetToggleValue(toggleFullscreen);
@@ -472,6 +481,29 @@ namespace Nightflow.UI
 
             // Apply and save
             saveManager.UpdateSettings(settings);
+        }
+
+        private Save.AudioSettings ReadAudioSettings()
+        {
+            return new Save.AudioSettings
+            {
+                MasterVolume = GetSliderValue(sliderMaster, 1f),
+                MusicVolume = GetSliderValue(sliderMusic, 0.7f),
+                SFXVolume = GetSliderValue(sliderSfx, 1f),
+                EngineVolume = GetSliderValue(sliderEngine, 0.8f),
+                AmbientVolume = GetSliderValue(sliderAmbient, 0.5f),
+                UIVolume = GetSliderValue(sliderInterface, 0.8f),
+                MuteInBackground = GetToggleValue(toggleMuteBg)
+            };
+        }
+
+        /// <summary>Volume sliders are heard while they move, before they are saved.</summary>
+        private void PreviewVolume(Slider slider)
+        {
+            slider?.RegisterValueChangedCallback(_ =>
+            {
+                if (isVisible && !isLoading) SaveManager.Instance?.PreviewAudioSettings(ReadAudioSettings());
+            });
         }
 
         #endregion

@@ -243,48 +243,27 @@ namespace Nightflow.Systems
             ecb.AddComponent(playerEntity, new EngineAudio
             {
                 IsActive = true,
-                RPM = 800f,
-                TargetRPM = 800f,
-                ThrottleInput = 0f,
-                Load = 0f,
-                IdleVolume = 0.5f,
-                LowRPMVolume = 0f,
-                MidRPMVolume = 0f,
-                HighRPMVolume = 0f,
-                BasePitch = 1f,
-                CurrentPitch = 1f,
-                State = EngineState.Idle,
-                StateTimer = 0f
+                RPM = 950f,
+                TargetRPM = 950f,
+                Tune = 1f
             });
 
             ecb.AddComponent(playerEntity, new TireAudio
             {
                 IsActive = true,
-                Speed = 0f,
-                SlipRatio = 0f,
-                SurfaceType = 0f,
-                RollVolume = 0f,
-                SkidVolume = 0f,
-                WheelSlip = float4.zero
+                RollPitch = 1f,
+                SkidPitch = 1f
             });
 
             ecb.AddComponent(playerEntity, new WindAudio
             {
                 IsActive = true,
-                Speed = 0f,
-                Volume = 0f,
-                Pitch = 1f,
-                TurbulenceAmount = 0f
+                Pitch = 1f
             });
 
             ecb.AddComponent(playerEntity, new ScrapeAudio
             {
-                IsActive = false,
-                ContactPoint = float3.zero,
-                Intensity = 0f,
-                Volume = 0f,
-                Pitch = 1f,
-                Duration = 0f
+                Pitch = 1f
             });
 
             // =============================================================
@@ -315,9 +294,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(cameraEntity, new AudioListener
             {
                 Position = playerPos - new float3(0, -3f, 8f),
-                Velocity = float3.zero,
-                Forward = new float3(0, 0, 1),
-                Up = new float3(0, 1, 0)
+                Velocity = float3.zero
             });
 
             // =============================================================
@@ -326,59 +303,37 @@ namespace Nightflow.Systems
 
             Entity audioEntity = ecb.CreateEntity();
 
-            // Audio configuration singleton
+            // Audio configuration singleton (SaveManager writes the player's
+            // volume settings into it)
             ecb.AddComponent(audioEntity, new AudioConfig
             {
                 MasterVolume = 1f,
                 MusicVolume = 0.7f,
-                SFXVolume = 0.8f,
+                SFXVolume = 1f,
                 EngineVolume = 0.8f,
                 AmbientVolume = 0.5f,
-                DopplerScale = 1f,
+                UIVolume = 0.8f,
+                MuteInBackground = true,
+                DopplerScale = 2f,
                 SpeedOfSound = 343f,
-                MinDistance = 2f,
-                MaxDistance = 100f,
-                RolloffFactor = 1f,
-                EngineRPMSmoothing = 5f,
-                EnginePitchRange = 1.2f,
-                MusicIntensitySmoothing = 2f,
-                MusicCrossfadeDuration = 2f
+                MaxDistance = 300f,
+                EngineRPMSmoothing = 8f,
+                MusicIntensitySmoothing = 1f
             });
 
-            // Music state
             ecb.AddComponent(audioEntity, new MusicState
             {
-                IsPlaying = true,
-                CurrentTrack = MusicTrack.MainGameplay,
-                Intensity = 0.3f,
-                TargetIntensity = 0.3f,
-                IntensitySmoothing = 2f,
-                BaseLayerVolume = 0.8f,
-                LowIntensityVolume = 0f,
-                HighIntensityVolume = 0f,
-                StingerVolume = 0f,
-                BPM = 120f,
-                CurrentBeat = 0f,
-                MeasurePosition = 0f,
-                PendingTransition = MusicTransition.None,
-                TransitionProgress = 0f
+                CurrentTrack = MusicTrack.Menu
             });
 
-            // Ambient audio - start with open road
             ecb.AddComponent(audioEntity, new AmbientAudio
             {
-                IsActive = true,
-                Type = AmbientType.OpenRoad,
-                Volume = 0.3f,
-                TargetVolume = 0.3f,
-                FadeSpeed = 1f,
-                Pitch = 1f
+                OpenRoadVolume = 1f,
+                DistantTrafficVolume = 1f
             });
 
             // Audio event buffers
-            ecb.AddBuffer<UIAudioEvent>(audioEntity);
             ecb.AddBuffer<OneShotAudioRequest>(audioEntity);
-            ecb.AddBuffer<CollisionAudioEvent>(audioEntity);
             ecb.AddBuffer<MusicIntensityEvent>(audioEntity);
 
             // =============================================================
@@ -450,10 +405,6 @@ namespace Nightflow.Systems
 
             ecb.AddComponent<UIControllerTag>(uiEntity);
             ecb.AddBuffer<HUDNotification>(uiEntity);
-
-            // Copy audio buffers to UI entity for event system access
-            ecb.AddBuffer<UIAudioEvent>(uiEntity);
-            ecb.AddBuffer<OneShotAudioRequest>(uiEntity);
 
             // =============================================================
             // Create Force Feedback Event Entity (for wheel support)

@@ -7,284 +7,235 @@ using Unity.Burst;
 using Unity.Entities;
 using Unity.Mathematics;
 using Nightflow.Components;
+using Nightflow.Tags;
 
 namespace Nightflow.Systems.Audio
 {
     /// <summary>
-    /// Processes UI audio events and manages feedback sounds.
-    /// Handles score ticks, multiplier chimes, warnings, and menu sounds.
+    /// Watches the screens, the score and the car, and plays a sound when one of
+    /// them changes. Watching the state itself means that a menu sounds the same
+    /// however it was opened: key, button, gamepad or by the game.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
+    [UpdateAfter(typeof(UISystem))]
     public partial struct UIAudioSystem : ISystem
     {
-        // Sound timing
-        private const float ScoreTickMinInterval = 0.05f;
-        private const float MultiplierChimeCooldown = 0.5f;
-        private const float WarningBeepInterval = 0.8f;
+        private const float ScoreStep = 1000f;            // points between two ticks
+        private const float ScoreTickMinInterval = 1f;    // s
 
-        // Pitch variations for variety
-        private const float PitchVariationMin = 0.95f;
-        private const float PitchVariationMax = 1.05f;
+        // The multiplier is on the move all the time. A gain is heard when it
+        // reaches a whole number for the first time in a while, a loss only when
+        // it is sudden and big
+        private const float MultiplierLoss = 0.8f;
+        private const float MultiplierMemory = 12f;       // s
+        private const float MultiplierLostMinInterval = 4f;
 
-        private float lastScoreTickTime;
-        private float lastMultiplierTime;
-        private float lastWarningTime;
-        private float lastScore;
-        private int lastMultiplier;
-        private bool wasWarning;
+        // Taking the wheel throws the numbers about for a moment (s)
+        private const float SettleTime = 2f;
+
+        private const float NearMissMinInterval = 0.35f;  // s
+
+        // A critical car is announced at once, then only reminded of now and then (s)
+        private const float WarningInterval = 6f;
+
+        private MenuState _menu;
+        private CrashFlowPhase _crashPhase;
+        private int _menuItem;
+        private bool _titleDismissed;
+        private int _scoreStep;
+        private int _multiplier;
+        private int _failures;
+        private int _closePasses;
+        private int _skills;
+        private float _multiplierValue;
+        private bool _newHighScore;
+        private bool _critical;
+        private bool _changingLanes;
+        private bool _started;
+        private float _playTime;
+        private float _sinceScoreTick;
+        private float _sinceNearMiss;
+        private float _sinceWarning;
+        private float _sinceMultiplier;
+        private float _sinceMultiplierLost;
 
         public void OnCreate(ref SystemState state)
         {
-            lastScoreTickTime = 0f;
-            lastMultiplierTime = 0f;
-            lastWarningTime = 0f;
-            lastScore = 0f;
-            lastMultiplier = 1;
-            wasWarning = false;
+            state.RequireForUpdate<OneShotAudioRequest>();
+            state.RequireForUpdate<GameState>();
+            state.RequireForUpdate<UIState>();
         }
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            float currentTime = (float)SystemAPI.Time.ElapsedTime;
             float deltaTime = SystemAPI.Time.DeltaTime;
+            _sinceScoreTick += deltaTime;
+            _sinceNearMiss += deltaTime;
+            _sinceWarning += deltaTime;
+            _sinceMultiplierLost += deltaTime;
 
-            // Get UI state for automatic sound triggers
-            if (SystemAPI.TryGetSingleton<UIState>(out var uiState))
+            var requests = SystemAPI.GetSingletonBuffer<OneShotAudioRequest>();
+            GameState gameState = SystemAPI.GetSingleton<GameState>();
+            UIState uiState = SystemAPI.GetSingleton<UIState>();
+
+            // =============================================================
+            // Screens
+            // =============================================================
+
+            int menuItem = 0;
+            bool titleDismissed = false;
+            if (SystemAPI.TryGetSingleton(out MainMenuState mainMenu))
             {
-                foreach (var uiAudioEvents in SystemAPI.Query<DynamicBuffer<UIAudioEvent>>())
+                menuItem = mainMenu.SelectedIndex;
+                titleDismissed = mainMenu.InputReceived;
+            }
+            bool newHighScore = gameState.CrashPhase == CrashFlowPhase.Summary &&
+                                SystemAPI.TryGetSingleton(out ScoreSummaryDisplay summaryDisplay) &&
+                                summaryDisplay.IsNewHighScore;
+
+            if (_started)
+            {
+                if (gameState.CurrentMenu != _menu)
+                    Play(ref requests, MenuSound(_menu, gameState.CurrentMenu), 1f, 1f);
+                else if (titleDismissed && !_titleDismissed)
+                    Play(ref requests, SoundEffect.MenuSelect, 1f, 1f);
+                else if (menuItem != _menuItem && gameState.CurrentMenu == MenuState.MainMenu)
+                    Play(ref requests, SoundEffect.MenuSelect, 0.4f, 0.8f);
+
+                if (gameState.CrashPhase == CrashFlowPhase.FadeOut && _crashPhase != CrashFlowPhase.FadeOut)
+                    Play(ref requests, SoundEffect.GameOver, 1f, 1f);
+                if (newHighScore && !_newHighScore)
+                    Play(ref requests, SoundEffect.HighScore, 1f, 1f);
+            }
+            _menu = gameState.CurrentMenu;
+            _menuItem = menuItem;
+            _titleDismissed = titleDismissed;
+            _crashPhase = gameState.CrashPhase;
+            _newHighScore = newHighScore;
+
+            // =============================================================
+            // The Drive
+            // =============================================================
+
+            foreach (var (session, summary, steering, failures, collision) in
+                SystemAPI.Query<RefRO<ScoreSession>, RefRO<ScoreSummary>, RefRO<SteeringState>,
+                                RefRO<ComponentFailureState>, RefRO<CollisionEvent>>()
+                    .WithAll<PlayerVehicleTag>())
+            {
+                // Only the player's own driving is commented on; a run that is
+                // paused or over keeps its numbers
+                bool playing = _started && session.ValueRO.Active && !uiState.AutopilotActive &&
+                               gameState.CrashPhase == CrashFlowPhase.None;
+                _playTime = playing ? _playTime + deltaTime : 0f;
+
+                int scoreStep = (int)(session.ValueRO.Score / ScoreStep);
+                if (playing && scoreStep > _scoreStep && _sinceScoreTick >= ScoreTickMinInterval)
                 {
-                    // Score tick sounds
-                    if (uiState.Score > lastScore + 100f &&
-                        currentTime - lastScoreTickTime > ScoreTickMinInterval)
-                    {
-                        // Pitch increases slightly with score rate
-                        float scoreRate = (uiState.Score - lastScore) / math.max(deltaTime, 0.001f);
-                        float pitch = 0.9f + math.saturate(scoreRate / 5000f) * 0.3f;
-
-                        uiAudioEvents.Add(new UIAudioEvent
-                        {
-                            Type = UISoundType.ScoreTick,
-                            Volume = 0.3f,
-                            Pitch = pitch,
-                            Delay = 0f
-                        });
-
-                        lastScoreTickTime = currentTime;
-                        lastScore = uiState.Score;
-                    }
-
-                    // Multiplier change sounds
-                    int currentMultiplier = (int)uiState.Multiplier;
-                    if (currentMultiplier > lastMultiplier &&
-                        currentTime - lastMultiplierTime > MultiplierChimeCooldown)
-                    {
-                        // Higher multiplier = higher pitch
-                        float pitch = 0.8f + currentMultiplier * 0.1f;
-
-                        uiAudioEvents.Add(new UIAudioEvent
-                        {
-                            Type = UISoundType.MultiplierUp,
-                            Volume = 0.6f,
-                            Pitch = math.min(pitch, 1.5f),
-                            Delay = 0f
-                        });
-
-                        lastMultiplierTime = currentTime;
-                    }
-                    else if (currentMultiplier < lastMultiplier && lastMultiplier > 1)
-                    {
-                        uiAudioEvents.Add(new UIAudioEvent
-                        {
-                            Type = UISoundType.MultiplierLost,
-                            Volume = 0.5f,
-                            Pitch = 1.0f,
-                            Delay = 0f
-                        });
-                    }
-                    lastMultiplier = currentMultiplier;
-
-                    // Damage warning beeps
-                    bool isWarning = uiState.CriticalDamage || uiState.WarningPriority >= 2;
-                    if (isWarning && currentTime - lastWarningTime > WarningBeepInterval)
-                    {
-                        float urgency = uiState.CriticalDamage ? 1.2f : 1.0f;
-
-                        uiAudioEvents.Add(new UIAudioEvent
-                        {
-                            Type = UISoundType.DamageWarning,
-                            Volume = 0.7f * urgency,
-                            Pitch = urgency,
-                            Delay = 0f
-                        });
-
-                        lastWarningTime = currentTime;
-                    }
-                    wasWarning = isWarning;
+                    Play(ref requests, SoundEffect.ScoreTick, 0.5f, 1f);
+                    _sinceScoreTick = 0f;
                 }
+                _scoreStep = scoreStep;
+
+                // A hit speaks for itself: it is no near miss, and nobody has to
+                // be told what it did to the multiplier
+                if (collision.ValueRO.Occurred)
+                {
+                    _sinceNearMiss = 0f;
+                    _sinceMultiplierLost = 0f;
+                }
+
+                int step = (int)math.floor(uiState.Multiplier);
+                _sinceMultiplier = step >= _multiplier ? 0f : _sinceMultiplier + deltaTime;
+                bool settled = _playTime > SettleTime;
+                if (settled && step > _multiplier)
+                {
+                    Play(ref requests, SoundEffect.MultiplierUp, 0.7f, StepPitch(step));
+                }
+                else if (settled && uiState.Multiplier < _multiplierValue - MultiplierLoss &&
+                         _sinceMultiplierLost >= MultiplierLostMinInterval)
+                {
+                    Play(ref requests, SoundEffect.MultiplierLost, 0.6f, 1f);
+                    _sinceMultiplierLost = 0f;
+                }
+                if (step > _multiplier || _sinceMultiplier > MultiplierMemory || !settled) _multiplier = step;
+                _multiplierValue = uiState.Multiplier;
+
+                int skills = summary.ValueRO.Threadings + summary.ValueRO.DriftRecoveries;
+                bool skilled = skills > _skills;
+                if (playing && (skilled || summary.ValueRO.ClosePasses > _closePasses) &&
+                    _sinceNearMiss >= NearMissMinInterval)
+                {
+                    Play(ref requests, SoundEffect.NearMiss, skilled ? 0.9f : 0.7f, skilled ? 1.2f : 1f);
+                    _sinceNearMiss = 0f;
+                }
+                _closePasses = summary.ValueRO.ClosePasses;
+                _skills = skills;
+
+                // Damage: new trouble is announced at once
+                bool critical = uiState.CriticalDamage;
+                int failureCount = failures.ValueRO.FailureCount;
+                bool worse = (critical && !_critical) || failureCount > _failures;
+                if (playing && (worse || (critical && _sinceWarning >= WarningInterval)))
+                {
+                    Play(ref requests, SoundEffect.DamageWarning, worse ? 0.9f : 0.45f, 1f);
+                    _sinceWarning = 0f;
+                }
+                _critical = critical;
+                _failures = failureCount;
+
+                bool changingLanes = steering.ValueRO.ChangingLanes;
+                if (_started && changingLanes && !_changingLanes)
+                    Play(ref requests, SoundEffect.LaneChange, uiState.AutopilotActive ? 0.35f : 0.6f, 1f);
+                _changingLanes = changingLanes;
+                break;
             }
 
-            // Process pending UI audio events
-            foreach (var (uiAudioEvents, oneShotBuffer) in
-                SystemAPI.Query<DynamicBuffer<UIAudioEvent>, DynamicBuffer<OneShotAudioRequest>>())
-            {
-                for (int i = uiAudioEvents.Length - 1; i >= 0; i--)
-                {
-                    var evt = uiAudioEvents[i];
-
-                    // Handle delay
-                    if (evt.Delay > 0f)
-                    {
-                        evt.Delay -= deltaTime;
-                        uiAudioEvents.ElementAt(i) = evt;
-                        continue;
-                    }
-
-                    // Convert to one-shot request
-                    var audioRequest = CreateUIAudioRequest(evt);
-                    oneShotBuffer.Add(audioRequest);
-
-                    uiAudioEvents.RemoveAt(i);
-                }
-            }
+            _started = true;
         }
 
-        [BurstCompile]
-        private OneShotAudioRequest CreateUIAudioRequest(UIAudioEvent evt)
+        /// <summary>The sound of going from one screen to another.</summary>
+        public static SoundEffect MenuSound(MenuState from, MenuState to)
         {
-            // Clip ID maps to UI sound type
-            int clipId = 100 + (int)evt.Type; // Offset to avoid collision with other sounds
+            if (from == to) return SoundEffect.None;
 
-            return new OneShotAudioRequest
+            switch (to)
             {
-                ClipID = clipId,
-                Position = float3.zero, // UI sounds are 2D
-                Volume = evt.Volume,
-                Pitch = evt.Pitch,
-                MinDistance = 0f,
-                MaxDistance = 0f,
-                Delay = 0f,
-                Is3D = false
-            };
-        }
-    }
-
-    /// <summary>
-    /// Triggers UI sounds from gameplay events.
-    /// </summary>
-    [UpdateInGroup(typeof(SimulationSystemGroup))]
-    public partial struct UIAudioEventSystem : ISystem
-    {
-        private float nearMissCooldown;
-
-        private const float NearMissCooldownTime = 0.3f;
-
-        public void OnCreate(ref SystemState state)
-        {
-            nearMissCooldown = 0f;
-        }
-
-        public void OnUpdate(ref SystemState state)
-        {
-            float deltaTime = SystemAPI.Time.DeltaTime;
-            nearMissCooldown = math.max(0f, nearMissCooldown - deltaTime);
-
-            // Near miss detection would come from scoring system
-            // For now, check HUD notifications
-            foreach (var (notifications, uiAudioEvents) in
-                SystemAPI.Query<DynamicBuffer<HUDNotification>, DynamicBuffer<UIAudioEvent>>())
-            {
-                for (int i = 0; i < notifications.Length; i++)
-                {
-                    var notification = notifications[i];
-
-                    if (notification.Type == HUDNotificationType.NearMiss && nearMissCooldown <= 0f)
-                    {
-                        uiAudioEvents.Add(new UIAudioEvent
-                        {
-                            Type = UISoundType.NearMiss,
-                            Volume = 0.5f,
-                            Pitch = 1.0f + notification.Value * 0.001f, // Slight pitch based on points
-                            Delay = 0f
-                        });
-                        nearMissCooldown = NearMissCooldownTime;
-                    }
-                    else if (notification.Type == HUDNotificationType.PerfectDodge)
-                    {
-                        uiAudioEvents.Add(new UIAudioEvent
-                        {
-                            Type = UISoundType.NearMiss,
-                            Volume = 0.7f,
-                            Pitch = 1.3f,
-                            Delay = 0f
-                        });
-                    }
-                    else if (notification.Type == HUDNotificationType.NewHighScore)
-                    {
-                        uiAudioEvents.Add(new UIAudioEvent
-                        {
-                            Type = UISoundType.HighScore,
-                            Volume = 0.8f,
-                            Pitch = 1.0f,
-                            Delay = 0f
-                        });
-                    }
-                }
+                case MenuState.Pause:
+                    // Back from the settings, or the pause itself
+                    return from == MenuState.None ? SoundEffect.Pause : SoundEffect.MenuBack;
+                case MenuState.None:
+                    return from == MenuState.Pause ? SoundEffect.Unpause : SoundEffect.MenuSelect;
+                case MenuState.MainMenu:
+                    return SoundEffect.MenuBack;
+                case MenuState.ScoreSummary:
+                    return SoundEffect.None;       // has its own sound
+                default:
+                    return SoundEffect.MenuSelect;
             }
         }
 
         /// <summary>
-        /// Triggers a UI sound event.
+        /// Every step of the multiplier chimes higher than the last. The chime is
+        /// a chord in A minor; only these moves keep all its notes in that key.
         /// </summary>
-        public static void TriggerSound(
-            ref DynamicBuffer<UIAudioEvent> events,
-            UISoundType type,
-            float volume = 1f,
-            float pitch = 1f)
+        public static float StepPitch(int multiplier)
         {
-            events.Add(new UIAudioEvent
+            switch (multiplier)
             {
-                Type = type,
-                Volume = volume,
-                Pitch = pitch,
-                Delay = 0f
-            });
+                case 0: case 1: case 2: return 1f;
+                case 3: return 1.3348f;            // five semitones up: D minor
+                case 4: return 1.4983f;            // seven: E minor
+                default: return 2f;                // an octave
+            }
         }
 
-        /// <summary>
-        /// Triggers menu sounds.
-        /// </summary>
-        public static void TriggerMenuSound(
-            ref DynamicBuffer<UIAudioEvent> events,
-            bool isSelect)
+        private static void Play(ref DynamicBuffer<OneShotAudioRequest> requests, SoundEffect sound,
+            float volume, float pitch)
         {
-            events.Add(new UIAudioEvent
-            {
-                Type = isSelect ? UISoundType.MenuSelect : UISoundType.MenuBack,
-                Volume = 0.5f,
-                Pitch = 1.0f,
-                Delay = 0f
-            });
+            if (sound == SoundEffect.None) return;
+            requests.Add(new OneShotAudioRequest { Sound = sound, Volume = volume, Pitch = pitch });
         }
-    }
-
-    /// <summary>
-    /// UI audio clip definitions.
-    /// </summary>
-    public struct UIAudioClipMapping : IComponentData
-    {
-        public int ScoreTickClipID;
-        public int MultiplierUpClipID;
-        public int MultiplierLostClipID;
-        public int DamageWarningClipID;
-        public int NearMissClipID;
-        public int LaneChangeClipID;
-        public int MenuSelectClipID;
-        public int MenuBackClipID;
-        public int PauseClipID;
-        public int UnpauseClipID;
-        public int HighScoreClipID;
-        public int GameOverClipID;
     }
 }

@@ -38,6 +38,7 @@ namespace Nightflow.Systems
         // State
         private float _spawnTimer;
         private Random _random;
+        private int _spawnCount;
 
         [BurstCompile]
         public void OnCreate(ref SystemState state)
@@ -207,13 +208,17 @@ namespace Nightflow.Systems
             });
             ecb.AddComponent(emergency, new VehicleContactState());
 
-            // Siren audio source (SirenAudioSystem) and off-screen threat signal
+            // Siren (SirenAudioSystem) and off-screen threat signal. Every other one
+            // is a police car, with ambulances and fire engines taking turns between
+            SirenType siren = (_spawnCount & 1) == 0 ? SirenType.Police
+                : (_spawnCount & 2) == 0 ? SirenType.Ambulance
+                : SirenType.Fire;
+            _spawnCount++;
             ecb.AddComponent(emergency, new SirenAudio
             {
                 IsActive = true,
-                Type = SirenType.Police,
-                Position = new float3(laneOffset, 0.5f, spawnZ),
-                Velocity = new float3(0f, 0f, 45f)
+                Type = siren,
+                Position = new float3(laneOffset, 0.5f, spawnZ)
             });
             ecb.AddComponent(emergency, new OffscreenSignal());
 

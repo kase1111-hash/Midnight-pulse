@@ -213,40 +213,9 @@ namespace Nightflow.Utilities
                     "Add an AudioManager to your scene for audio playback. " +
                     "Use Nightflow > Auto-Setup > Force Setup Now to create one automatically"
                 );
-                return;
             }
 
-            // Check clip collection
-            var clipCollectionField = typeof(Audio.AudioManager).GetField("clipCollection",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-
-            if (clipCollectionField != null)
-            {
-                var clipCollection = clipCollectionField.GetValue(audioManager) as Audio.AudioClipCollection;
-
-                if (clipCollection == null)
-                {
-                    result.AddWarning(
-                        "AudioManager",
-                        "No AudioClipCollection assigned - audio will not play",
-                        "Assign an AudioClipCollection to AudioManager. " +
-                        "Find it at Assets/Config/AudioClipCollection.asset, or create via Assets > Create > Nightflow > Audio Clip Collection"
-                    );
-                }
-                else
-                {
-                    // Validate clips in collection
-                    int missingCount = clipCollection.ValidateClips(out string[] missingClips);
-                    if (missingCount > 0)
-                    {
-                        result.AddWarning(
-                            "AudioManager",
-                            $"{missingCount} audio clips not assigned in AudioClipCollection ({clipCollection.AssignedClipCount}/{clipCollection.TotalClipSlots} assigned)",
-                            $"Open AudioClipCollection asset and assign the missing clips: {string.Join(", ", missingClips.Length > 5 ? new[] { missingClips[0], missingClips[1], "..." } : missingClips)}"
-                        );
-                    }
-                }
-            }
+            // Clips need no check: the game synthesizes every sound without one
         }
 
         /// <summary>

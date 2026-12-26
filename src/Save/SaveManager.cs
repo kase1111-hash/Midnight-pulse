@@ -65,6 +65,7 @@ namespace Nightflow.Save
         private EntityManager entityManager;
         private EntityQuery audioConfigQuery;
         private bool ecsInitialized;
+        private bool audioSettingsPending;
 
         #region Unity Lifecycle
 
@@ -95,6 +96,12 @@ namespace Nightflow.Save
             if (!ecsInitialized)
             {
                 TryInitializeECS();
+            }
+
+            // The audio entity appears a frame or more after this component
+            if (audioSettingsPending)
+            {
+                ApplyAudioSettingsToECS();
             }
 
             if (autoSave && isDirty)
@@ -327,6 +334,15 @@ namespace Nightflow.Save
         }
 
         /// <summary>
+        /// Let the player hear audio settings that are not saved yet. Pass null
+        /// to go back to the saved ones.
+        /// </summary>
+        public void PreviewAudioSettings(AudioSettings audio)
+        {
+            ApplyAudioSettingsToECS(audio);
+        }
+
+        /// <summary>
         /// Apply settings to the running game.
         /// </summary>
         private void ApplySettingsToGame()
@@ -335,7 +351,6 @@ namespace Nightflow.Save
 
             // Audio
             ApplyAudioSettingsToECS();
-            UnityEngine.AudioListener.volume = settings.Audio.MasterVolume;
 
             #if !UNITY_WEBGL || UNITY_EDITOR
             // Display (in a browser the page sizes the canvas, and a full screen
@@ -359,13 +374,14 @@ namespace Nightflow.Save
         }
 
         /// <summary>
-        /// Apply audio settings to ECS AudioConfig.
+        /// Apply audio settings to ECS AudioConfig, where AudioManager reads them.
         /// </summary>
-        private void ApplyAudioSettingsToECS()
+        private void ApplyAudioSettingsToECS(AudioSettings preview = null)
         {
-            if (!ecsInitialized || audioConfigQuery.IsEmpty) return;
+            audioSettingsPending = !ecsInitialized || audioConfigQuery.IsEmpty;
+            if (audioSettingsPending) return;
 
-            var settings = GetSettings().Audio;
+            var settings = preview ?? GetSettings().Audio;
             var entity = audioConfigQuery.GetSingletonEntity();
             var config = entityManager.GetComponentData<AudioConfig>(entity);
 
@@ -374,6 +390,8 @@ namespace Nightflow.Save
             config.SFXVolume = settings.SFXVolume;
             config.EngineVolume = settings.EngineVolume;
             config.AmbientVolume = settings.AmbientVolume;
+            config.UIVolume = settings.UIVolume;
+            config.MuteInBackground = settings.MuteInBackground;
 
             entityManager.SetComponentData(entity, config);
         }

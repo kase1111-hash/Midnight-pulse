@@ -866,6 +866,8 @@ namespace Nightflow.UI
 
         private void SelectMode(int modeIndex)
         {
+            if (modeIndex != selectedModeIndex)
+                Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
             selectedModeIndex = modeIndex;
 
             var modeCards = new[] { "mode-nightflow", "mode-redline", "mode-ghost", "mode-freeflow" };
