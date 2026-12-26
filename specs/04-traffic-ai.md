@@ -99,7 +99,7 @@ Player override:
   x_avoid *= m_player
 ```
 
-The cap x_max (1.2 m) keeps the car clear of whatever drives or stands in the next lane: the yield happens without the player steering, so it must never cause a collision.
+The cap x_max (0.7 m) keeps the car clear of whatever drives or stands in the next lane, a hazard on its near edge included: the yield happens without the player steering, so it must never cause a collision.
 
 ### Escalation Logic
 ```
@@ -126,7 +126,7 @@ Otherwise:
 
 Emergency vehicles should feel invincible, not lethal.
 
-As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Only a hit from behind can wreck the player. The forced lane change takes as long as the player's own at that speed (0.45 to 1 s) and only goes into a lane with room for it plus 1.25 s to react to a slower car or a hazard ahead. Without such a lane the player keeps the lane: the emergency vehicle stays behind the bumper and changes lanes itself, into any lane but the one the player is making for. A paused or idle run keeps its risk multiplier.
+As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Only a hit from behind can wreck the player. The forced lane change takes as long as the player's own at that speed (0.45 to 1 s) and only goes into a lane with room for it plus 1.25 s to react to a slower car or a hazard ahead. Without such a lane the player keeps the lane: the emergency vehicle stays behind the bumper and changes lanes itself. Going around the player, it never picks the lane the player is making for, and the one the player is still leaving only when there is no other way round. One that touches the player's doors drives on past. A paused or idle run keeps its risk multiplier.
 
 ---
 
@@ -157,7 +157,7 @@ Traffic also keeps its distance to the car ahead, the player included, and only 
 | Detection distance | 120 m |
 | Detection width | 6-8 m |
 | Avoid strength | 0.8 |
-| Avoid offset, at most | 1.2 m |
+| Avoid offset, at most | 0.7 m |
 | Warning time | 1.5 s |
 | Player min override | 0.3 |
 | Light intensity boost | ×3 |

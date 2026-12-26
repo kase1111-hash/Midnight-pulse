@@ -206,11 +206,17 @@ namespace Nightflow.Tests
         [Test]
         public void ResumedRun_BrakingGoesNoLowerThanTheBrakeAllows()
         {
-            // Below the brake's floor: still pulled up to it, and no further
+            // Below the brake's floor: held while braking, then pulled up to
+            // the floor and no further
             float v = 28f;
             float resume = 60f;
-            for (int i = 0; i < 300; i++)
+            for (int i = 0; i < 60; i++)
                 v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, true, float.MaxValue, Dt);
+
+            Assert.AreEqual(28f, v);
+
+            for (int i = 0; i < 300; i++)
+                v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, false, float.MaxValue, Dt);
 
             Assert.AreEqual(41f, v, 1e-3f);
             Assert.AreEqual(0f, resume);

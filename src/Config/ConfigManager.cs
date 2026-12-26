@@ -40,7 +40,8 @@ namespace Nightflow.Config
             }
 
             instance = this;
-            DontDestroyOnLoad(gameObject);
+            if (transform.parent == null)
+                DontDestroyOnLoad(gameObject);
 
             if (masterConfig == null)
             {

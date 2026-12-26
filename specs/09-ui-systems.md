@@ -55,6 +55,7 @@
 - Menu overlay during pause
 - The simulation never stops: while the pause menu (or any other menu) is open the autopilot drives; the first control input after resuming hands the wheel back
 - A paused run keeps its speed: the autopilot holds the run's speed underneath the menu instead of easing down (up to ~306 km/h, scaled down on worn tyres so that even a hazard-dodging lane change in the tightest bend stays below the tyre squeal; a run paused faster is brought down to that at 8 m/s²), so resuming picks the momentum up where it was left
+- If the autopilot had to queue behind traffic, resuming brings the car back to the paused speed at 12 m/s², no faster than it can settle in behind the car ahead or reach a hazard in its lane in 3 s. The brake holds this off
 - Pause cannot catch a slide: asked for while the car is past its grip limit or well off line, the pause is held (the HUD shows `PAUSE QUEUED`; pressing again keeps it held) and opens once the car is back in hand; a crash drops it. A press in the half second after a held pause opens is ignored, so the second press of an impatient double-tap never resumes it straight away
 - The pause menu offers RESUME, RESTART, SETTINGS, MAIN MENU and QUIT. MAIN MENU abandons the run: the car is repaired under a quick fade, and the first input after Start begins a fresh run
 

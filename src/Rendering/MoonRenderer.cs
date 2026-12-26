@@ -44,8 +44,8 @@ namespace Nightflow.Rendering
         [SerializeField] private float angularSize = 3f;
 
         [Tooltip("Resolution of moon disc (vertex count on edge)")]
-        [Range(8, 32)]
-        [SerializeField] private int moonResolution = 12;
+        [Range(16, 128)]
+        [SerializeField] private int moonResolution = 96;
 
         [SerializeField] private Color moonColor = new Color(0.9f, 0.9f, 0.85f, 1f);
 

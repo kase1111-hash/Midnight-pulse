@@ -275,10 +275,14 @@ namespace Nightflow.Systems
 
         /// <summary>
         /// The yield never aims further off the lane than this (m): the car
-        /// keeps clear of one in the middle of the next lane, whatever drives
-        /// or stands there.
+        /// keeps clear of whatever drives or stands in the next lane.
         /// </summary>
-        public const float MaxYieldOffset = 1.2f;
+        public const float MaxYieldOffset = 0.7f;
+
+        // Share of a lane the yield aims for at full urgency (k_a), and what
+        // is left of it while the driver steers against it
+        private const float YieldStrength = 0.8f;
+        private const float YieldMinShare = 0.3f;
 
         /// <summary>The yield never aims closer than this to the soft edge (m).</summary>
         public const float AvoidanceEdgeMargin = 0.5f;
@@ -453,16 +457,30 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
+        /// Where the yield to a siren aims, as an offset from the lane (m):
+        /// further off the more urgent it is, less while the driver steers.
+        /// </summary>
+        /// <param name="urgency">0 to 1.</param>
+        /// <param name="direction">-1 left, 1 right.</param>
+        /// <param name="steer">Steering input, -1 to 1.</param>
+        public static float YieldOffset(float urgency, float direction, float steer)
+        {
+            float offset = math.min(YieldStrength * urgency * GameConstants.LaneWidth, MaxYieldOffset);
+            return direction * offset * math.clamp(1f - math.abs(steer), YieldMinShare, 1f);
+        }
+
+        /// <summary>
         /// One frame of getting a resumed run back up to the speed it was paused
         /// at: under the pause menu the autopilot may have had to slow down
-        /// behind traffic, and a pause must not shed speed. The brake gives up
-        /// what it could have taken off anyway, so nothing below the floor.
+        /// behind traffic, and a pause must not shed speed. The brake holds the
+        /// pull off and gives up what it could have taken off anyway, so
+        /// nothing below the floor.
         /// </summary>
         /// <param name="speed">Current forward speed (m/s).</param>
         /// <param name="resumeSpeed">Speed to get back to (m/s); 0 once that is done.</param>
         /// <param name="floor">Lowest speed the brake may reach (m/s).</param>
         /// <param name="braking">Whether the player is on the brake.</param>
-        /// <param name="safeSpeed">Fastest speed the car ahead leaves room for (m/s).</param>
+        /// <param name="safeSpeed">Fastest speed that what is ahead leaves room for (m/s).</param>
         /// <param name="deltaTime">Frame time (s).</param>
         public static float StepResumeSpeed(float speed, ref float resumeSpeed, float floor,
             bool braking, float safeSpeed, float deltaTime)
@@ -475,6 +493,9 @@ namespace Nightflow.Systems
                 resumeSpeed = 0f;
                 return speed;
             }
+
+            if (braking)
+                return speed;
 
             float next = math.min(speed + ResumeAccel * math.max(deltaTime, 0f), resumeSpeed);
             return math.max(speed, math.min(next, safeSpeed));

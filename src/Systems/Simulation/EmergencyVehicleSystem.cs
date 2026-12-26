@@ -39,8 +39,6 @@ namespace Nightflow.Systems
         // GameConstants.LaneWidth uses GameConstants.GameConstants.LaneWidth
 
         // Avoidance parameters
-        private const float AvoidStrength = 0.8f;         // k_a
-        private const float PlayerMinOverride = 0.3f;     // Minimum player control
         private const float WarningTime = 1.5f;           // seconds before escalation
 
         // Urgency thresholds
@@ -56,9 +54,6 @@ namespace Nightflow.Systems
         private const float RideHeight = 0.5f;            // m above the road surface, like all traffic
         private const float LateralResponse = 8f;         // 1/s
         private const float MaxLateralSpeed = 6f;         // m/s
-
-        // Still up against the player's rear bumper with this much air (m)
-        private const float BumperMargin = 0.1f;
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -93,8 +88,7 @@ namespace Nightflow.Systems
                 bumperReach = VehicleContact.YawedHalfSize(
                         new float2(VehicleContact.PlayerHalfWidth, VehicleContact.PlayerHalfLength),
                         drift.ValueRO.YawOffset) +
-                    new float2(VehicleContact.EmergencyHalfWidth, VehicleContact.EmergencyHalfLength) +
-                    BumperMargin;
+                    new float2(VehicleContact.EmergencyHalfWidth, VehicleContact.EmergencyHalfLength);
                 playerEntity = entity;
                 break;
             }
@@ -142,9 +136,10 @@ namespace Nightflow.Systems
                 // Maintain emergency speed. After ramming the player it stays
                 // behind the bumper until one of them is out of the way
                 // (VehicleCollisionSystem deals out the hit)
-                bool onBumper = contactState.ValueRO.Hit && dF > 0f &&
-                                dF < bumperReach.y + emergencySpeed * deltaTime &&
-                                math.abs(dL) < bumperReach.x;
+                // (the player has already moved this frame, this one has not)
+                float gap = (onTrack ? math.dot(playerPos - position, forward) : dF) - playerSpeed * deltaTime;
+                bool onBumper = contactState.ValueRO.Hit &&
+                                VehicleContact.OnBumper(new float2(dL, gap), bumperReach);
                 velocity.ValueRW.Forward = onBumper ? math.min(playerSpeed, emergencySpeed) : emergencySpeed;
 
                 // =============================================================
@@ -226,15 +221,11 @@ namespace Nightflow.Systems
 
                     if (playerInTheWay && dF > 0f && timeToPass)
                     {
-                        targetLane = (currentLane <= 1) ? currentLane + 1 : currentLane - 1;
-
-                        // Not into the lane the player is making for. The one it
-                        // is leaving will be free by then
-                        if (targetLane == playerTargetLane)
-                            targetLane = currentLane * 2 - targetLane;
+                        targetLane += VehicleContact.PassingSide(
+                            currentLane, GameConstants.DefaultNumLanes, playerLane, playerTargetLane);
                     }
 
-                    if (targetLane != currentLane && targetLane >= 0 && targetLane <= 3)
+                    if (targetLane != currentLane)
                     {
                         steeringState.ValueRW.ChangingLanes = true;
                         steeringState.ValueRW.LaneChangeTimer = 0f;
@@ -347,29 +338,14 @@ namespace Nightflow.Systems
                             float urgency = math.saturate(1f - dF / DetectionDistance);
                             detection.ValueRW.Urgency = urgency;
 
-                            // =============================================================
-                            // Calculate Avoidance Offset
-                            // dir = -sign(d_l)
-                            // x_avoid = dir × min(k_a × u × w, x_max)
-                            // Player override: m_player = clamp(1 - |s|, 0.3, 1)
-                            // =============================================================
-
+                            // Ease away from it; from one directly behind, to the
+                            // side with more road
                             float dir = -math.sign(dL);
                             if (math.abs(dL) < 0.1f)
-                            {
-                                // Emergency directly behind - pick a side
                                 dir = (emergencyLane.ValueRO.CurrentLane <= 1) ? 1f : -1f;
-                            }
 
-                            float avoidOffset = dir * math.min(AvoidStrength * urgency * GameConstants.LaneWidth,
-                                VehicleDynamics.MaxYieldOffset);
-
-                            // Apply player steering override
-                            float playerOverride = math.clamp(1f - math.abs(input.ValueRO.Steer),
-                                                             PlayerMinOverride, 1f);
-                            avoidOffset *= playerOverride;
-
-                            detection.ValueRW.AvoidanceOffset = avoidOffset;
+                            detection.ValueRW.AvoidanceOffset =
+                                VehicleDynamics.YieldOffset(urgency, dir, input.ValueRO.Steer);
                         }
                     }
                 }

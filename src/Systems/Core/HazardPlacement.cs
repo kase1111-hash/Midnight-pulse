@@ -14,6 +14,7 @@
 // ============================================================================
 
 using Unity.Mathematics;
+using Nightflow.Config;
 
 namespace Nightflow.Systems
 {
@@ -27,6 +28,44 @@ namespace Nightflow.Systems
         public const float LaneChangeMinDuration = 0.45f;
         public const float LaneChangeMaxDuration = 1.0f;
         public const float LaneChangeReferenceSpeed = 40f;
+
+        /// <summary>A hazard keeps this far inside its lane (m).</summary>
+        public const float LaneEdgeGap = 0.1f;
+
+        // Furthest a hazard moves off the middle of its lane, share of a lane
+        private const float MaxLateralShare = 0.3f;
+
+        // Largest slant of a wreck that would reach into the next lane if it
+        // lay across the road (radians)
+        private const float MaxLongSlant = 0.35f;
+
+        /// <summary>
+        /// Way a hazard faces (radians against the road): any, or for one
+        /// longer than its lane is wide, roughly along it.
+        /// </summary>
+        /// <param name="halfSize">Half width and half length (m).</param>
+        /// <param name="roll">Random number, 0 to 1.</param>
+        public static float Yaw(float2 halfSize, float roll)
+        {
+            if (math.length(halfSize) <= GameConstants.LaneWidth * 0.5f - LaneEdgeGap)
+                return roll * 2f * math.PI;
+
+            // Either way round
+            float half = roll * 2f;
+            float turn = half < 1f ? 0f : 1f;
+            return turn * math.PI + ((half - turn) * 2f - 1f) * MaxLongSlant;
+        }
+
+        /// <summary>
+        /// How far (m) a hazard facing this way may sit off the middle of its
+        /// lane without reaching into the next one.
+        /// </summary>
+        public static float LateralRoom(float2 halfSize, float yaw)
+        {
+            float halfWidth = VehicleContact.YawedHalfSize(halfSize, yaw).x;
+            return math.clamp(GameConstants.LaneWidth * 0.5f - halfWidth - LaneEdgeGap,
+                0f, GameConstants.LaneWidth * MaxLateralShare);
+        }
 
         /// <summary>Seconds a player lane change takes at this speed.</summary>
         public static float LaneChangeDuration(float speed)

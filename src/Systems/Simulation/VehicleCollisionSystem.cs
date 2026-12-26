@@ -313,7 +313,7 @@ namespace Nightflow.Systems
 
             var laneFollower = SystemAPI.GetComponentRW<LaneFollower>(player);
             int lane = laneFollower.ValueRO.CurrentLane;
-            int direction = VehicleContact.ShoveDirection(lane, GameConstants.DefaultNumLanes, hitSide, busyLanes);
+            int direction = VehicleContact.SideWithRoom(lane, GameConstants.DefaultNumLanes, hitSide, busyLanes);
             if (direction == 0)
                 return;
 

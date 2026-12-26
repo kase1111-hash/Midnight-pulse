@@ -28,7 +28,10 @@ namespace Nightflow.Editor
     {
         private const string ConfigPath = "Assets/Config";
         private const string ScenesPath = "Assets/Scenes";
-        private static readonly Vector2Int PanelReferenceResolution = new Vector2Int(1920, 1080);
+        // Screen the HUD style sheet's pixels are meant for. A browser window
+        // on a laptop is about 700 pixels high and still has to show the
+        // smallest text (12 px here) readably.
+        private static readonly Vector2Int PanelReferenceResolution = new Vector2Int(1529, 860);
 
         private bool _createConfigs = true;
         private bool _createScene = true;
@@ -523,7 +526,7 @@ namespace Nightflow.Editor
 
         /// <summary>
         /// Loads or creates the panel settings and theme every UIDocument in
-        /// the game needs. The HUD style sheet is laid out in 1080p pixels.
+        /// the game needs. It scales with the height of the window.
         /// </summary>
         public static PanelSettings EnsurePanelSettings()
         {

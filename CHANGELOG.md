@@ -23,10 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **WayThrough** - Keeps moving cars from closing all four lanes in front of the player: the one in the way hurries on or changes lanes (`WayThroughTests`)
 - Traffic keeps its distance to the car ahead and only changes into a lane with room; the autopilot does the same (`AutopilotLogic.TrafficThreat`)
 - Traffic moves over for hazards in its lane and for a siren behind it, where a lane is free
-- Yielding to a siren moves the car 1.2 m at most: it happens without steering and used to push the player into cars and hazards in the next lane
+- Yielding to a siren moves the car 0.7 m at most: it happens without steering and used to push the player into cars and hazards in the next lane
 - An emergency vehicle only shoves the player into a lane with room and time to react, at the pace of a normal lane change, and gets out of the way of a player who has just changed into its lane
+- An emergency vehicle goes around the player on the side the player is not using, rams once and then waits behind the bumper, and drives on when the two only touch doors
 - Cars that stay in touch count as one hit, taps wear no components, and cars pushed sideways stop at the barrier
-- A run paused in traffic gets its speed back on resuming (`Autopilot.ResumeSpeed`), now that the autopilot has to queue behind slower cars
+- A run paused in traffic gets its speed back on resuming (`Autopilot.ResumeSpeed`), now that the autopilot has to queue behind slower cars; it leaves time for a car or hazard ahead, and the brake holds it off
 
 #### Momentum Without Terminal Velocity
 - **VehicleDynamics** - One pure, unit-tested home for how the car builds speed and how it loses control (`VehicleDynamicsTests`, including the tightest bend the track generator can actually build). There is no top speed in any mode: while the player drives, the run carries the car at a pace that keeps climbing (`25 + 0.25·t²/(t + 30) + 0.0012·d` m/s: ~195 km/h at 2 min, ~340 km/h at 4 min, ~505 km/h at 6 min). Throttle boosts above it (shrinking with speed, never zero), the brake trims it but never below 70% of the pace (held, it trails that floor as it rises), and nothing slows the car on its own
@@ -52,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Lane markings, tunnel walls, overpass pillars and barriers faced away from the camera and were invisible; edge lines cut the inside of bends by up to 1.4 m; dashes varied from 0.3 to 4.5 m and are now 3 m everywhere
 - Tunnel and overpass meshes were never removed and piled up for the whole run; the tunnel ceiling hung 5 m above its lights and let the city shine through
 - The road climbed or sank without limit (hundreds of metres within 10 km); slopes now lean back toward level (`TrackGenerationSystem.CenteredPitchChange`)
+- Hazards were solid along the map's axes instead of the way they are drawn: on a bend a hazard passed with up to a metre to spare could count as a hit, and a wreck lying across the road could be driven through at both ends. Boxes now turn with the road and the hazard, and wrecks no longer reach into the next lane
+- Small HUD text was hard to read in a browser window, the credits page was empty, and the moon had a jagged edge
 - Cars, hazards and lights rode up to 0.45 m above or below the road on slopes, and the ghost up to 11 m from its real place: all of them now use `SplineUtilities.ParameterAtZ`
 - Emergency vehicles drove beside the road instead of in a lane
 - Traffic slowed for a hazard or an emergency vehicle and never sped up again; cars drove through each other; cars that outran a slow player counted toward the traffic limit forever and left the road empty

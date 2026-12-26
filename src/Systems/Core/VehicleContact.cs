@@ -85,6 +85,13 @@ namespace Nightflow.Systems
         public const float EmergencyHalfWidth = 1f;
         public const float EmergencyHalfLength = 2.5f;
 
+        // How far a vehicle still counts as right behind the player's bumper:
+        // overlapping, with air between them after the hit pushed the player
+        // on, and with air beside them before it drives past (m)
+        private const float BumperOverlap = 0.3f;
+        private const float BumperGap = 2f;
+        private const float BumperSideGap = 0.1f;
+
         /// <summary>
         /// Free road a shove leaves the player with: on top of the lane change
         /// itself, this long (s) to react to what is ahead in the new lane.
@@ -109,6 +116,40 @@ namespace Nightflow.Systems
             float s = math.abs(math.sin(yaw));
             float c = math.abs(math.cos(yaw));
             return new float2(halfSize.x * c + halfSize.y * s, halfSize.y * c + halfSize.x * s);
+        }
+
+        /// <summary>
+        /// True if two boxes standing on the road touch, each turned the way
+        /// its rotation points.
+        /// </summary>
+        /// <param name="offset">Centre of b minus centre of a (world, m).</param>
+        /// <param name="halfA">Half width, height and length of a (m).</param>
+        /// <param name="halfB">Half width, height and length of b (m).</param>
+        public static bool BoxesTouch(float3 offset, quaternion rotationA, float3 halfA,
+            quaternion rotationB, float3 halfB)
+        {
+            if (math.abs(offset.y) > halfA.y + halfB.y)
+                return false;
+
+            float2 forwardA = math.normalizesafe(math.forward(rotationA).xz, new float2(0f, 1f));
+            float2 forwardB = math.normalizesafe(math.forward(rotationB).xz, new float2(0f, 1f));
+
+            // They are apart if there is a gap across any of their sides
+            return !GapAlong(forwardA) && !GapAlong(Across(forwardA)) &&
+                   !GapAlong(forwardB) && !GapAlong(Across(forwardB));
+
+            bool GapAlong(float2 axis)
+            {
+                return math.abs(math.dot(offset.xz, axis)) >
+                       Reach(forwardA, halfA.xz, axis) + Reach(forwardB, halfB.xz, axis);
+            }
+        }
+
+        private static float2 Across(float2 forward) => new float2(forward.y, -forward.x);
+
+        private static float Reach(float2 forward, float2 half, float2 axis)
+        {
+            return half.x * math.abs(math.dot(Across(forward), axis)) + half.y * math.abs(math.dot(forward, axis));
         }
 
         /// <summary>
@@ -160,16 +201,15 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Lane an emergency vehicle shoves the player towards: -1 left, 1
-        /// right, 0 to keep the lane. Away from the vehicle if it came from the
-        /// side, else toward the middle of the road; the other way if that lane
-        /// has no room.
+        /// Neighbouring lane to go to: -1 left, 1 right, 0 when neither has
+        /// room. Away from a vehicle that hit from the side, else toward the
+        /// middle of the road; the other way if that lane has no room.
         /// </summary>
-        /// <param name="lane">Lane the player is in.</param>
+        /// <param name="lane">Lane to leave.</param>
         /// <param name="laneCount">Number of lanes.</param>
         /// <param name="hitSide">Contact.Side.x of the hit.</param>
-        /// <param name="busyLanes">Lanes without room for the player (bit per lane).</param>
-        public static int ShoveDirection(int lane, int laneCount, float hitSide, int busyLanes)
+        /// <param name="busyLanes">Lanes without room (bit per lane).</param>
+        public static int SideWithRoom(int lane, int laneCount, float hitSide, int busyLanes)
         {
             int direction = hitSide != 0f
                 ? (hitSide > 0f ? -1 : 1)
@@ -179,6 +219,33 @@ namespace Nightflow.Systems
                 return direction;
 
             return HasLane(lane - direction, laneCount, busyLanes) ? -direction : 0;
+        }
+
+        /// <summary>
+        /// Side on which an emergency vehicle goes around the player: -1 left,
+        /// 1 right, 0 to stay behind. Never into the lane the player is making
+        /// for, and into the one it is still leaving only when there is no
+        /// other way round.
+        /// </summary>
+        public static int PassingSide(int lane, int laneCount, int playerLane, int playerTargetLane)
+        {
+            int target = 1 << playerTargetLane;
+            int side = SideWithRoom(lane, laneCount, 0f, target | (1 << playerLane));
+
+            return side != 0 ? side : SideWithRoom(lane, laneCount, 0f, target);
+        }
+
+        /// <summary>
+        /// True while a vehicle that rammed the player is still right behind it.
+        /// Not when their doors touch: it would stay pinned alongside.
+        /// </summary>
+        /// <param name="offset">From the vehicle to the player: across, along (m).</param>
+        /// <param name="reach">Centre-to-centre distance at which they touch (m).</param>
+        public static bool OnBumper(float2 offset, float2 reach)
+        {
+            return math.abs(offset.x) < reach.x + BumperSideGap &&
+                   offset.y > reach.y - BumperOverlap &&
+                   offset.y < reach.y + BumperGap;
         }
 
         private static bool HasLane(int lane, int laneCount, int busyLanes)

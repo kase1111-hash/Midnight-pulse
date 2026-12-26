@@ -159,7 +159,7 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Detection distance (d_max) | 120 m |
 | Detection width (w_detect) | 6-8 m |
 | Avoid strength (k_a) | 0.8 |
-| Avoid offset, at most (x_max) | 1.2 m |
+| Avoid offset, at most (x_max) | 0.7 m |
 | Warning time (t_warn) | 1.5 s |
 | Player min override | 0.3 |
 | Light intensity boost | x3 |

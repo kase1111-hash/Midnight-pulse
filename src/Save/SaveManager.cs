@@ -77,7 +77,8 @@ namespace Nightflow.Save
             }
 
             Instance = this;
-            DontDestroyOnLoad(gameObject);
+            if (transform.parent == null)
+                DontDestroyOnLoad(gameObject);
 
             EnsureDirectoriesExist();
             LoadAll();

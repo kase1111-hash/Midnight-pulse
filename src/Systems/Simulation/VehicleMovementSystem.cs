@@ -51,6 +51,10 @@ namespace Nightflow.Systems
 
         // How quickly the body follows the track frame + yaw (1/s)
         private const float RotationResponse = 20f;
+
+        // A resumed run leaves the player this long to deal with a hazard in
+        // its lane before it is brought back to speed (s)
+        private const float ResumeHazardSeconds = 3f;
         private const float CrashRotationResponse = 5f;
 
         [BurstCompile]
@@ -160,7 +164,7 @@ namespace Nightflow.Systems
                         vel.Forward = VehicleDynamics.StepResumeSpeed(
                             vel.Forward, ref autopilot.ResumeSpeed, floor,
                             input.ValueRO.Brake > VehicleDynamics.PedalDeadzone,
-                            SafeSpeedBehindTraffic(ref state, entity, transform.ValueRO.Position.z), deltaTime);
+                            SafeResumeSpeed(ref state, entity, transform.ValueRO.Position.z), deltaTime);
                         SystemAPI.SetComponent(entity, autopilot);
                     }
                 }
@@ -296,9 +300,10 @@ namespace Nightflow.Systems
 
         /// <summary>
         /// Fastest speed at which the car can still settle in behind the nearest
-        /// car ahead in its lane, or in the one it is changing to.
+        /// car ahead in its lane, or in the one it is changing to, and the
+        /// player has time to steer around a hazard there.
         /// </summary>
-        private float SafeSpeedBehindTraffic(ref SystemState state, Entity player, float playerZ)
+        private float SafeResumeSpeed(ref SystemState state, Entity player, float playerZ)
         {
             var lanes = SystemAPI.GetComponent<LaneFollower>(player);
             float speed = float.MaxValue;
@@ -318,6 +323,17 @@ namespace Nightflow.Systems
                     speed = math.min(speed, VehicleContact.FollowSpeed(
                         distance, velocity.ValueRO.Forward, VehicleDynamics.ResumeAccel));
                 }
+            }
+
+            foreach (var (transform, hazard) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<Hazard>>()
+                    .WithAll<HazardTag>())
+            {
+                float distance = transform.ValueRO.Position.z - playerZ;
+                bool inTheWay = hazard.ValueRO.Lane == lanes.CurrentLane || hazard.ValueRO.Lane == lanes.TargetLane;
+
+                if (inTheWay && !hazard.ValueRO.Hit && distance > 0f)
+                    speed = math.min(speed, distance / ResumeHazardSeconds);
             }
 
             return speed;

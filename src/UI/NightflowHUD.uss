@@ -82,7 +82,7 @@
 }
 
 .label-small {
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     -unity-font-style: bold;
     letter-spacing: 2px;
@@ -270,7 +270,7 @@
 }
 
 .warning-text {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-red);
     -unity-font-style: bold;
 }
@@ -302,7 +302,6 @@
 .speed-unit {
     font-size: 14px;
     color: var(--color-text-secondary);
-    margin-top: -8px;
 }
 
 .speed-tier-indicator {
@@ -340,7 +339,6 @@
 
 .lane-dot.active {
     background-color: var(--color-cyan);
-    box-shadow: var(--glow-cyan);
 }
 
 /* ============================================================================
@@ -351,11 +349,12 @@
     justify-content: center;
     align-items: center;
     padding: var(--spacing-md);
-    height: 60px;
+    min-height: 60px;
 }
 
 .status-indicator {
     flex-direction: row;
+    flex-shrink: 0;
     align-items: center;
     background-color: var(--color-bg-dark);
     border-width: 1px;
@@ -372,7 +371,7 @@
 }
 
 .status-text {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-cyan);
     -unity-font-style: bold;
     letter-spacing: 1px;
@@ -502,7 +501,7 @@
 }
 
 .arrow-label {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-red);
     -unity-font-style: bold;
 }
@@ -768,7 +767,7 @@
 .mode-name.freeflow { color: #66FF99; }
 
 .mode-description {
-    font-size: 11px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     -unity-text-align: middle-center;
     white-space: normal;
@@ -792,7 +791,7 @@
 }
 
 .seed-label {
-    font-size: 12px;
+    font-size: 15px;
     color: #66CCFF;
     margin-right: var(--spacing-sm);
     -unity-font-style: bold;
@@ -843,7 +842,7 @@
 }
 
 .redline-milestone {
-    font-size: 12px;
+    font-size: 15px;
     color: rgba(255, 150, 150, 0.6);
     margin-top: var(--spacing-xs);
 }
@@ -885,7 +884,7 @@
 }
 
 .mode-indicator-text {
-    font-size: 10px;
+    font-size: 14px;
     -unity-font-style: bold;
     letter-spacing: 2px;
 }
@@ -928,7 +927,7 @@
 }
 
 .leaderboard-subtitle {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-text-secondary);
     letter-spacing: 3px;
 }
@@ -951,7 +950,7 @@
     border-color: rgba(0, 255, 255, 0.2);
     border-radius: 3px;
     color: var(--color-text-secondary);
-    font-size: 10px;
+    font-size: 14px;
     -unity-font-style: bold;
     letter-spacing: 1px;
     transition-duration: 0.15s;
@@ -1005,21 +1004,21 @@
 
 .header-rank {
     width: 50px;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
 }
 
 .header-name {
     width: 80px;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
 }
 
 .header-score {
     flex-grow: 1;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
     -unity-text-align: middle-right;
@@ -1028,7 +1027,7 @@
 
 .header-stats {
     width: 100px;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
     -unity-text-align: middle-right;
@@ -1150,12 +1149,12 @@
 }
 
 .entry-speed {
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
 }
 
 .entry-distance {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(0, 255, 255, 0.5);
 }
 
@@ -1172,7 +1171,7 @@
 .entry-mode-badge {
     padding: 2px 6px;
     border-radius: 3px;
-    font-size: 8px;
+    font-size: 12px;
     -unity-font-style: bold;
     letter-spacing: 1px;
     margin-left: var(--spacing-sm);
@@ -1276,7 +1275,7 @@
 }
 
 .initials-hint {
-    font-size: 11px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
 }
@@ -1358,7 +1357,7 @@
 }
 
 .your-rank-label {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-magenta);
     letter-spacing: 2px;
     margin-right: var(--spacing-sm);
@@ -1572,13 +1571,13 @@
 }
 
 .version-text {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(0, 255, 255, 0.4);
     letter-spacing: 2px;
 }
 
 .copyright-text {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(255, 255, 255, 0.3);
     margin-top: var(--spacing-xs);
 }
@@ -1586,6 +1585,19 @@
 /* ============================================================================
    Credits Screen
    ============================================================================ */
+.credits-scroll {
+    width: 420px;
+    height: 230px;
+    margin-bottom: var(--spacing-lg);
+}
+
+.credits-content {
+    font-size: 18px;
+    color: var(--color-text-primary);
+    -unity-text-align: upper-center;
+    white-space: normal;
+}
+
 .credits-overlay {
     position: absolute;
     left: 0;
@@ -1645,7 +1657,7 @@
 }
 
 .credits-thanks {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-text-secondary);
     -unity-text-align: middle-center;
     white-space: normal;
@@ -1710,7 +1722,7 @@
 }
 
 .settings-section-title {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-magenta);
     -unity-font-style: bold;
     letter-spacing: 2px;
@@ -1753,7 +1765,7 @@
 
 .settings-slider-value {
     width: 40px;
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-cyan);
     -unity-font-style: bold;
     -unity-text-align: middle-right;
@@ -1799,7 +1811,7 @@
     border-radius: 4px;
     padding: 0 var(--spacing-sm);
     color: var(--color-cyan);
-    font-size: 12px;
+    font-size: 15px;
 }
 
 .settings-buttons {
@@ -1857,14 +1869,14 @@
     border-width: 1px;
     border-color: rgba(0, 255, 255, 0.4);
     border-radius: 3px;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-cyan);
     -unity-font-style: bold;
     margin-right: var(--spacing-xs);
 }
 
 .hint-action {
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
 }
 
@@ -1898,7 +1910,7 @@
     border-color: transparent;
     border-radius: 4px;
     color: var(--color-text-secondary);
-    font-size: 11px;
+    font-size: 14px;
     -unity-font-style: bold;
     letter-spacing: 1px;
     transition-duration: 0.15s;
@@ -1914,6 +1926,35 @@
     border-color: var(--color-cyan);
     color: var(--color-cyan);
     text-shadow: var(--glow-cyan);
+}
+
+/* Scroll bars: a thin neon bar in place of Unity's grey one with arrows */
+.unity-scroll-view__vertical-scroller {
+    width: 8px;
+    border-left-width: 0;
+}
+
+.unity-scroll-view__vertical-scroller > .unity-scroller__low-button,
+.unity-scroll-view__vertical-scroller > .unity-scroller__high-button {
+    display: none;
+}
+
+.unity-scroll-view__vertical-scroller > .unity-scroller__slider {
+    margin: 0;
+}
+
+.unity-scroll-view__vertical-scroller .unity-base-slider__tracker {
+    background-color: rgba(0, 255, 255, 0.1);
+    border-width: 0;
+    border-radius: 4px;
+}
+
+.unity-scroll-view__vertical-scroller .unity-base-slider__dragger {
+    width: 8px;
+    left: 0;
+    background-color: rgba(0, 255, 255, 0.5);
+    border-width: 0;
+    border-radius: 4px;
 }
 
 /* Settings Content Scroll */
@@ -1947,7 +1988,7 @@
 
 .binding-label {
     flex-grow: 1;
-    font-size: 13px;
+    font-size: 15px;
     color: var(--color-text-primary);
     letter-spacing: 1px;
 }
@@ -1962,7 +2003,7 @@
     border-color: rgba(0, 255, 255, 0.4);
     border-radius: 4px;
     color: var(--color-cyan);
-    font-size: 12px;
+    font-size: 15px;
     -unity-font-style: bold;
     letter-spacing: 1px;
     -unity-text-align: middle-center;
@@ -2000,7 +2041,7 @@
 /* Settings Value Display */
 .settings-value {
     min-width: 50px;
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-cyan);
     -unity-font-style: bold;
     -unity-text-align: middle-right;
@@ -2118,7 +2159,7 @@
     border-radius: 4px;
     padding: 4px 8px;
     color: var(--color-cyan);
-    font-size: 12px;
+    font-size: 15px;
 }
 
 .settings-dropdown .unity-base-popup-field__arrow {
@@ -2152,7 +2193,7 @@
 }
 
 .perf-title {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(0, 255, 0, 0.9);
     letter-spacing: 3px;
     -unity-font-style: bold;
@@ -2174,14 +2215,14 @@
 }
 
 .perf-label {
-    font-size: 9px;
+    font-size: 12px;
     color: rgba(0, 255, 0, 0.6);
     letter-spacing: 1px;
     min-width: 60px;
 }
 
 .perf-value {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(0, 255, 0, 1.0);
     -unity-font-style: bold;
     -unity-text-align: upper-right;
@@ -2233,7 +2274,7 @@
 }
 
 .challenge-title {
-    font-size: 12px;
+    font-size: 15px;
     color: rgba(255, 200, 0, 0.9);
     -unity-font-style: bold;
     letter-spacing: 2px;
@@ -2245,7 +2286,7 @@
 }
 
 .streak-icon {
-    font-size: 9px;
+    font-size: 12px;
     color: rgba(255, 150, 50, 0.8);
     -unity-font-style: bold;
     letter-spacing: 1px;
@@ -2326,7 +2367,7 @@
 }
 
 .challenge-desc {
-    font-size: 11px;
+    font-size: 14px;
     color: var(--color-text-primary);
     margin-bottom: 2px;
 }
@@ -2353,13 +2394,13 @@
 }
 
 .challenge-progress-text {
-    font-size: 9px;
+    font-size: 12px;
     color: var(--color-text-secondary);
 }
 
 /* Challenge Reward */
 .challenge-reward {
-    font-size: 11px;
+    font-size: 14px;
     color: rgba(255, 200, 0, 0.9);
     -unity-font-style: bold;
     min-width: 50px;
@@ -2408,7 +2449,7 @@
 }
 
 .weekly-label {
-    font-size: 9px;
+    font-size: 12px;
     color: rgba(138, 43, 226, 0.8);
     letter-spacing: 2px;
     -unity-font-style: bold;
@@ -2441,13 +2482,13 @@
 }
 
 .timer-label {
-    font-size: 9px;
+    font-size: 12px;
     color: var(--color-text-secondary);
     margin-right: var(--spacing-xs);
 }
 
 .timer-value {
-    font-size: 11px;
+    font-size: 14px;
     color: rgba(255, 200, 0, 0.9);
     -unity-font-style: bold;
     letter-spacing: 1px;

@@ -33,7 +33,6 @@ namespace Nightflow.Systems
         private const float PlayerHalfLength = 2.2f;     // ~4.4m long
 
         // Collision detection radius (broad phase)
-        // TODO: Replace AABB with OBB for rotated vehicles — current boxes don't account for yaw
         private const float BroadPhaseRadius = 6f;
 
         [BurstCompile]
@@ -120,22 +119,11 @@ namespace Nightflow.Systems
                 if (distSq > BroadPhaseRadius * BroadPhaseRadius)
                     continue;
 
-                // Narrow phase: AABB collision
-                float3 hazardSize = collisionShape.ValueRO.Size;
+                // Narrow phase: boxes turned the way they are drawn
                 float3 playerSize = new float3(PlayerHalfWidth, PlayerHalfHeight, PlayerHalfLength);
 
-                // World-aligned boxes for simplicity
-                float3 minA = playerPos - playerSize;
-                float3 maxA = playerPos + playerSize;
-                float3 minB = hazardPos - hazardSize;
-                float3 maxB = hazardPos + hazardSize;
-
-                // AABB overlap test
-                bool overlap = (minA.x <= maxB.x && maxA.x >= minB.x) &&
-                              (minA.y <= maxB.y && maxA.y >= minB.y) &&
-                              (minA.z <= maxB.z && maxA.z >= minB.z);
-
-                if (!overlap)
+                if (!VehicleContact.BoxesTouch(hazardPos - playerPos, playerRot, playerSize,
+                        hazardTransform.ValueRO.Rotation, collisionShape.ValueRO.Size))
                     continue;
 
                 // =============================================================

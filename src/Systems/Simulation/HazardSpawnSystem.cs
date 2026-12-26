@@ -291,8 +291,8 @@ namespace Nightflow.Systems
 
             // Lateral variance, but never poking into a neighbouring lane
             // (wide hazards like crashed cars get less wiggle room)
-            float maxVariance = math.clamp(GameConstants.LaneWidth * 0.5f - hazardSize.x - 0.1f,
-                0f, GameConstants.LaneWidth * 0.3f);
+            float yaw = HazardPlacement.Yaw(hazardSize.xz, _random.NextFloat(0f, 1f));
+            float maxVariance = HazardPlacement.LateralRoom(hazardSize.xz, yaw);
             float lateralVariance = _random.NextFloat(-maxVariance, maxVariance);
             float3 position = roadPos + right * (laneOffset + lateralVariance);
 
@@ -307,7 +307,7 @@ namespace Nightflow.Systems
             {
                 Position = position,
                 Rotation = math.mul(quaternion.LookRotationSafe(forward, up),
-                                    quaternion.RotateY(_random.NextFloat(0f, math.PI * 2f)))
+                                    quaternion.RotateY(yaw))
             });
 
             ecb.AddComponent(hazard, new Hazard

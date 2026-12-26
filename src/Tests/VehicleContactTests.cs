@@ -104,6 +104,28 @@ namespace Nightflow.Tests
             }
         }
 
+        // Both overlaps begin in the same frame: a corner hit at 40 m/s is a
+        // bumper hit, though it is the deeper of the two
+        [TestCase(1f / 60f, 3.6f)]
+        [TestCase(1f / 30f, 3f)]
+        public void Detect_FastCornerHit_IsARearEnd(float deltaTime, float along)
+        {
+            Contact hit = Detect(new float2(1.75f, along), new float2(0f, 60f), new float2(0f, 20f), deltaTime);
+
+            Assert.IsTrue(hit.EndOn);
+            Assert.AreEqual(40f, hit.ClosingSpeed, 1e-3f);
+        }
+
+        [Test]
+        public void Detect_DoorTouchWhileAlongside_IsNotARearEnd()
+        {
+            // Their lengths have overlapped for a few frames when the doors meet
+            Contact hit = Detect(new float2(1.85f, 3.3f), new float2(1f, 60f), new float2(0f, 20f), 1f / 144f);
+
+            Assert.IsTrue(hit.Touching);
+            Assert.IsFalse(hit.EndOn);
+        }
+
         [Test]
         public void Detect_RestingContact_HasNoClosingSpeedAndUsesTheShallowSide()
         {
@@ -195,52 +217,112 @@ namespace Nightflow.Tests
 
         #endregion
 
-        #region ShoveDirection
+        #region SideWithRoom
 
         [Test]
         public void Shove_FromBehind_GoesTowardTheMiddle()
         {
-            Assert.AreEqual(1, VehicleContact.ShoveDirection(0, 4, 0f, 0));
-            Assert.AreEqual(1, VehicleContact.ShoveDirection(1, 4, 0f, 0));
-            Assert.AreEqual(-1, VehicleContact.ShoveDirection(2, 4, 0f, 0));
-            Assert.AreEqual(-1, VehicleContact.ShoveDirection(3, 4, 0f, 0));
+            Assert.AreEqual(1, VehicleContact.SideWithRoom(0, 4, 0f, 0));
+            Assert.AreEqual(1, VehicleContact.SideWithRoom(1, 4, 0f, 0));
+            Assert.AreEqual(-1, VehicleContact.SideWithRoom(2, 4, 0f, 0));
+            Assert.AreEqual(-1, VehicleContact.SideWithRoom(3, 4, 0f, 0));
         }
 
         [Test]
         public void Shove_FromTheSide_GoesAwayFromIt()
         {
-            Assert.AreEqual(-1, VehicleContact.ShoveDirection(1, 4, 1f, 0));
-            Assert.AreEqual(1, VehicleContact.ShoveDirection(2, 4, -1f, 0));
+            Assert.AreEqual(-1, VehicleContact.SideWithRoom(1, 4, 1f, 0));
+            Assert.AreEqual(1, VehicleContact.SideWithRoom(2, 4, -1f, 0));
         }
 
         [Test]
         public void Shove_NeverIntoABusyLane()
         {
-            Assert.AreEqual(-1, VehicleContact.ShoveDirection(1, 4, 0f, 1 << 2));
-            Assert.AreEqual(0, VehicleContact.ShoveDirection(1, 4, 0f, (1 << 0) | (1 << 2)));
+            Assert.AreEqual(-1, VehicleContact.SideWithRoom(1, 4, 0f, 1 << 2));
+            Assert.AreEqual(0, VehicleContact.SideWithRoom(1, 4, 0f, (1 << 0) | (1 << 2)));
         }
 
         [Test]
         public void Shove_NeverOffTheRoad()
         {
-            Assert.AreEqual(0, VehicleContact.ShoveDirection(0, 4, 0f, 1 << 1));
-            Assert.AreEqual(0, VehicleContact.ShoveDirection(3, 4, 0f, 1 << 2));
-            Assert.AreEqual(1, VehicleContact.ShoveDirection(0, 4, 1f, 0));
-            Assert.AreEqual(-1, VehicleContact.ShoveDirection(3, 4, -1f, 0));
+            Assert.AreEqual(0, VehicleContact.SideWithRoom(0, 4, 0f, 1 << 1));
+            Assert.AreEqual(0, VehicleContact.SideWithRoom(3, 4, 0f, 1 << 2));
+            Assert.AreEqual(1, VehicleContact.SideWithRoom(0, 4, 1f, 0));
+            Assert.AreEqual(-1, VehicleContact.SideWithRoom(3, 4, -1f, 0));
         }
 
         #endregion
 
         #region Yielding to a siren
 
-        [Test]
-        public void Yield_KeepsClearOfTheNextLane()
+        [TestCase(-1f)]
+        [TestCase(1f)]
+        public void Yield_KeepsClearOfTheNextLane(float direction)
         {
             // Nobody steers here, so it must never put the car into another
             float reach = VehicleContact.PlayerHalfWidth +
                 math.max(VehicleContact.EmergencyHalfWidth, CarHalf.x);
+            float offset = VehicleDynamics.YieldOffset(1f, direction, 0f);
 
-            Assert.Greater(GameConstants.LaneWidth - VehicleDynamics.MaxYieldOffset, reach + 0.3f);
+            Assert.AreEqual(direction, math.sign(offset));
+            Assert.Greater(GameConstants.LaneWidth - math.abs(offset), reach + 0.3f);
+
+            // Nor into a hazard on the near edge of it
+            float laneEdge = GameConstants.LaneWidth * 0.5f;
+            Assert.Greater(laneEdge + HazardPlacement.LaneEdgeGap,
+                math.abs(offset) + VehicleContact.PlayerHalfWidth + 0.25f);
+        }
+
+        [Test]
+        public void Yield_GrowsWithUrgencyAndGivesWayToTheDriver()
+        {
+            Assert.AreEqual(0f, VehicleDynamics.YieldOffset(0f, 1f, 0f), 1e-5f);
+            Assert.Less(VehicleDynamics.YieldOffset(0.2f, 1f, 0f), VehicleDynamics.YieldOffset(0.4f, 1f, 0f));
+
+            float steering = VehicleDynamics.YieldOffset(1f, 1f, 1f);
+            Assert.Greater(steering, 0f);
+            Assert.Less(steering, VehicleDynamics.YieldOffset(1f, 1f, 0f) * 0.5f);
+        }
+
+        #endregion
+
+        #region Behind the player's bumper
+
+        [Test]
+        public void OnBumper_OnlyRightBehind()
+        {
+            float2 reach = new float2(1.9f, 4.7f);
+
+            Assert.IsTrue(VehicleContact.OnBumper(new float2(0f, reach.y), reach));
+            Assert.IsTrue(VehicleContact.OnBumper(new float2(1.5f, reach.y + 1.5f), reach));
+            Assert.IsTrue(VehicleContact.OnBumper(new float2(reach.x + 0.05f, reach.y), reach));
+            Assert.IsFalse(VehicleContact.OnBumper(new float2(reach.x + 0.2f, reach.y), reach));
+            Assert.IsFalse(VehicleContact.OnBumper(new float2(0f, reach.y + 3f), reach));
+            Assert.IsFalse(VehicleContact.OnBumper(new float2(0f, -reach.y), reach));
+
+            // Doors touching: it has to drive on, not sit there
+            Assert.IsFalse(VehicleContact.OnBumper(new float2(reach.x, 2f), reach));
+            Assert.IsFalse(VehicleContact.OnBumper(new float2(reach.x - 0.05f, 2f), reach));
+        }
+
+        #endregion
+
+        #region Passing a player who changes lanes
+
+        [TestCase(1, 1, 1, 1)]      // Ahead in the same lane: over the middle
+        [TestCase(0, 0, 0, 1)]
+        [TestCase(3, 3, 3, -1)]
+        [TestCase(1, 1, 2, -1)]     // Leaving this lane: the other way
+        [TestCase(2, 2, 1, 1)]
+        [TestCase(1, 2, 1, -1)]     // Coming into this lane: not across its path
+        [TestCase(2, 1, 2, 1)]
+        [TestCase(0, 1, 0, 1)]      // Coming into the outer lane: the only way
+        [TestCase(3, 2, 3, -1)]
+        [TestCase(0, 0, 1, 0)]      // Leaving the outer lane: wait
+        [TestCase(3, 3, 2, 0)]
+        public void PassingSide_KeepsOutOfThePlayersWay(int lane, int playerLane, int playerTarget, int expected)
+        {
+            Assert.AreEqual(expected, VehicleContact.PassingSide(lane, 4, playerLane, playerTarget));
         }
 
         #endregion
