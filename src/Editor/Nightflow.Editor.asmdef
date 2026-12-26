@@ -5,6 +5,7 @@
         "Nightflow",
         "Unity.Entities",
         "Unity.Entities.Editor",
+        "Unity.Collections",
         "Unity.Mathematics",
         "Unity.RenderPipelines.Core.Runtime",
         "Unity.RenderPipelines.Universal.Runtime"

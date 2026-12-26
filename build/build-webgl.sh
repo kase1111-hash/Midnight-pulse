@@ -55,8 +55,8 @@ echo "Log:    $log"
 # Unity's log is thousands of lines long, so show what went wrong
 explain_failure() {
   echo "Unity failed. First errors in $log:" >&2
-  grep -E 'error CS|error:|Exception:|^Error|\[NightflowWebGLBuild\]|No valid Unity Editor license' "$log" 2>/dev/null \
-    | sort -u | head -30 >&2 || true
+  grep -E 'error [A-Z]+[0-9]+:|error:|Exception:|\[NightflowWebGLBuild\]|No valid Unity Editor license' "$log" 2>/dev/null \
+    | grep -v 'ALSA lib' | sort -u | head -30 >&2 || true
 }
 trap explain_failure ERR
 

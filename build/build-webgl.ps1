@@ -54,7 +54,9 @@ if ($Development) { $buildArgs += "-nightflowDevelopment" }
 
 $process = Start-Process -FilePath $UnityPath -ArgumentList $buildArgs -Wait -PassThru -NoNewWindow
 if ($process.ExitCode -ne 0) {
-    Write-Host "Build failed (exit code $($process.ExitCode)). See $Log" -ForegroundColor Red
+    Write-Host "Build failed (exit code $($process.ExitCode)). First errors in ${Log}:" -ForegroundColor Red
+    Select-String -Path $Log -Pattern 'error [A-Z]+[0-9]+:|error:|Exception:|\[NightflowWebGLBuild\]|No valid Unity Editor license' -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.Line } | Sort-Object -Unique | Select-Object -First 30 | ForEach-Object { Write-Host $_ }
     exit $process.ExitCode
 }
 
