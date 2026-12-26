@@ -66,6 +66,8 @@ namespace Nightflow.Systems
         private const float LaneChangeSeconds = 1.5f;     // plus this long at the closing speed
         private const float PlayerWarningSeconds = 2.5f;  // the player coming up from behind gets more
 
+        private const float EvadeSeconds = 5f;            // starts looking for a gap this long before a hazard or a siren arrives
+
         // Opening a way through for the player
         private const float WayCheckInterval = 0.2f;      // seconds between looks ahead
         private const float GiveWayTime = 1f;             // seconds a car keeps hurrying after it was told to
@@ -115,16 +117,18 @@ namespace Nightflow.Systems
 
             float3 emergencyPos = float3.zero;
             int emergencyLane = -1;
+            float emergencySpeed = 0f;
             bool emergencyApproaching = false;
 
-            foreach (var (transform, laneFollower, emergencyAI) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<EmergencyAI>>()
+            foreach (var (transform, laneFollower, velocity, emergencyAI) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>, RefRO<EmergencyAI>>()
                     .WithAll<EmergencyVehicleTag>())
             {
                 if (emergencyAI.ValueRO.SirenActive)
                 {
                     emergencyPos = transform.ValueRO.Position;
-                    emergencyLane = laneFollower.ValueRO.CurrentLane;
+                    emergencyLane = laneFollower.ValueRO.TargetLane;
+                    emergencySpeed = velocity.ValueRO.Forward;
                     emergencyApproaching = true;
                     break;
                 }
@@ -241,10 +245,18 @@ namespace Nightflow.Systems
                 UpdateSpeed(ref velocity.ValueRW, cautiousSpeed, followSpeed, deltaTime);
 
                 // =============================================================
-                // Hit By The Player, Or In The Only Way Through: Move Over
+                // Move Over: Hit By The Player, In The Only Way Through, About
+                // To Meet A Hazard, Or With A Siren Right Behind
                 // =============================================================
 
-                bool movingOver = contactState.ValueRO.Cooldown > 0f || trafficAI.ValueRO.GiveWayTimer > 0f;
+                float closingFromBehind = emergencySpeed - velocity.ValueRO.Forward;
+                float emergencyGap = myPos.z - emergencyPos.z;
+                bool blocksEmergency = emergencyApproaching && emergencyLane == currentLane &&
+                                       emergencyGap > 0f && emergencyGap < LaneChangeGap + closingFromBehind * EvadeSeconds;
+
+                bool movingOver = contactState.ValueRO.Cooldown > 0f || trafficAI.ValueRO.GiveWayTimer > 0f ||
+                                  blocksEmergency ||
+                                  HazardAhead(currentLane, myPos, velocity.ValueRO.Forward, ref hazardData);
                 if (movingOver && !steeringState.ValueRO.ChangingLanes)
                 {
                     int away = playerLane > currentLane ? -1
@@ -419,6 +431,18 @@ namespace Nightflow.Systems
             }
 
             return true;
+        }
+
+        /// <summary>True if a car reaches a hazard in its lane within EvadeSeconds.</summary>
+        private bool HazardAhead(int lane, float3 myPos, float mySpeed, ref NativeList<HazardPositionData> hazardData)
+        {
+            for (int i = 0; i < hazardData.Length; i++)
+            {
+                float dz = hazardData[i].Position.z - myPos.z;
+                if (hazardData[i].Lane == lane && dz > 0f && dz < mySpeed * EvadeSeconds)
+                    return true;
+            }
+            return false;
         }
 
         /// <summary>Speed that keeps a distance to the nearest car ahead, the player included.</summary>
