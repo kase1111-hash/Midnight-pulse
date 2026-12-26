@@ -157,16 +157,31 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Parameter | Value |
 |-----------|-------|
 | Detection distance (d_max) | 120 m |
-| Detection width (w_detect) | 6-8 m |
+| Detection width (w_detect) | 6-8 m, 2 m more while the warning is on |
 | Avoid strength (k_a) | 0.8 |
 | Avoid offset, at most (x_max) | 0.7 m |
-| Warning time (t_warn) | 1.5 s |
+| Yielding starts | 4 s before it is right behind the player |
+| Warning time (t_warn) | 2 s before it is right behind the player; stays on within 40 m, and at least 1.5 s |
 | Player min override | 0.3 |
 | Light intensity boost | x3 |
 | Escalation threshold | u > 0.6 |
 | Yield threshold | u > 0.7 |
-| Emergency speed | 180 km/h |
-| Spawn distance behind player | 200 m |
+| Emergency speed | 162 km/h (45 m/s), at least 12 m/s and 25% more than the player |
+| Making up for lost time | 0.25 m/s more per metre beyond 60 m behind the player, at most 30 m/s |
+| Acceleration / easing off | 20 / 5 m/s² |
+| Braking, planned | 12 m/s², 20 m/s² for a wreck or while there is a way around |
+| Braking, at most | 25 m/s² (the player's brakes); harder only if it would otherwise drive into another vehicle or a wreck |
+| Gap to the car ahead | 1.5 m, plus 0.2 s behind the player |
+| Look-ahead for a lane | 6 s, at its wanted speed or at 10 m/s more than it is doing, whichever is slower; never at less than it is doing |
+| Cars that do not count in it | those it would only reach in more than 2 s; in the lane they are leaving, after 1 s |
+| Lane change | the player's duration at that speed, 0.7 to 1 s |
+| Settles in its new lane | until 2.5 s after the change began, unless that is blocked within 1.5 s or it would have to brake there |
+| Pulls out in front of the player | not if they are less than 10 m + closing speed x 2.5 s behind |
+| Pulls out in front of faster cars | only if they can brake behind it at 12 m/s² |
+| Road cleared while one is behind | from 25 m behind the player |
+| Spawn distance behind player | 200 m, at least 20 m from another one |
+| Taken off the road | 100 m ahead of the player, 250 m behind, or 25 m behind once it has been past |
+| On the road at once | at most 2 |
 
 ---
 
@@ -246,6 +261,13 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Speed variation | +/- 20 km/h |
 | Slow vehicle chance | 15% |
 | Lane change chance/sec | 5% |
+| Moves over for a hazard or a siren | from 5 s before they meet |
+| Stops for a wreck or barrier | 9.5 m before its centre, braking planned at 6 m/s² |
+| Pulls out around one | at up to 5 m/s, or at the speed it still has |
+| Acceleration / braking | 8 / 12 m/s² |
+| Hurries on in front of a siren | 1.3 x cruise |
+| Room behind to change lanes | 10 m + closing speed x 1.5 s (the player 2.5 s, a siren 3 s) |
+| New car in a siren's lane | at least 15 m + closing speed x 4 s ahead of it |
 
 ### Vehicle Contact
 
@@ -254,9 +276,9 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Parameter | Value |
 |-----------|-------|
 | Smallest closing speed that counts as a hit | 2 m/s |
-| Closing speed that wrecks the player (traffic) | 25 m/s |
-| Traffic hit severity | 0.9 |
-| Emergency vehicle hit severity | 0.3 |
+| Closing speed that wrecks the player (traffic, or the back of an emergency vehicle) | 25 m/s |
+| Traffic hit severity, also for the back of an emergency vehicle | 0.9 |
+| Severity of a ram or shove by an emergency vehicle | 0.3 |
 | Emergency ram wrecks below | 20 m/s |
 | Emergency ram wrecks above | 60% damage |
 | Same car can hit again after | 0.5 s apart |
@@ -373,7 +395,7 @@ Run progress = `0.5 × distance / 10 km + 0.5 × time / 5 min`. Intensity eases 
 | Hazard multiplier | 1x | 2.5x | 3.25x |
 | Lethal hazard share | 0.6x | 1x | 1.2x |
 | Emergency multiplier | 1x (every 45 s) | 3x (15 s) | 4x (~11 s) |
-Speed is not on this table: the run's pace (see Momentum above) climbs with no ceiling and is what ends runs. Traffic never spawns faster than 65% of the 80 m/s reference speed (52 m/s), so the player only pulls further ahead as the run builds; traffic and hazards spawn at least 1.6 s / 2 s of travel ahead so they come out of the fog at any speed, and emergency vehicles always drive at least 12 m/s faster than the player.
+Speed is not on this table: the run's pace (see Momentum above) climbs with no ceiling and is what ends runs. Traffic never spawns faster than 65% of the 80 m/s reference speed (52 m/s), so the player only pulls further ahead as the run builds; traffic and hazards spawn at least 1.6 s / 2 s of travel ahead so they come out of the fog at any speed, and emergency vehicles want to drive at least 12 m/s faster than the player (spec 04, "Driving Through Traffic").
 
 ### Adaptive Difficulty (across runs)
 

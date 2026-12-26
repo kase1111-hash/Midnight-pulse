@@ -24,12 +24,14 @@ namespace Nightflow.Systems
     /// Features:
     /// - Decision hysteresis: ΔS > θ (0.15) required to change
     /// - Commitment lock: 1.2s during lane change
-    /// - Traffic yields to emergency vehicles
+    /// - Traffic yields to emergency vehicles: a car in the way of one leaves
+    ///   the lane, or hurries on until it can; the others slow down
     /// - Traffic keeps its distance to the car ahead, the player included, and
     ///   only changes into a lane with room for it (VehicleContact)
     /// - A car the player has hit gets out of the way
-    /// - Traffic does not wall the player in: when cars line up across the road,
-    ///   the one whose absence would open it hurries on or changes lanes (WayThrough)
+    /// - Traffic does not wall the player or an emergency vehicle in: when cars
+    ///   line up across the road, the one whose absence would open it hurries on
+    ///   or changes lanes (WayThrough)
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
@@ -58,22 +60,26 @@ namespace Nightflow.Systems
         // Speed control
         private const float AccelRate = 8f;               // m/s²
         private const float DecelRate = 12f;              // m/s²
-        private const float MinSpeed = 15f;               // m/s minimum traffic speed
+        private const float MinSpeed = 15f;               // m/s, slower only behind somebody or something slower
 
         // Keeping clear of other cars
         private const float FollowDecel = 6f;             // m/s² braking planned for behind a slower car
+        private const float WreckGap = 3f;                // m more to a wreck than to a car, to get around it from a standstill
+        private const float PullOutSpeed = 5f;            // m/s around a wreck, faster only if it still is
         private const float LaneChangeGap = 10f;          // m of free road ahead and behind to change lanes
         private const float LaneChangeSeconds = 1.5f;     // plus this long at the closing speed
         private const float PlayerWarningSeconds = 2.5f;  // the player coming up from behind gets more
+        private const float SirenWarningSeconds = 3f;     // and so does an emergency vehicle
+        private const float SirenDistance = 120f;         // m, from where on a siren counts (d_max)
 
         private const float EvadeSeconds = 5f;            // starts looking for a gap this long before a hazard or a siren arrives
 
-        // Opening a way through for the player
+        // Opening a way through for the player and for emergency vehicles
         private const float WayCheckInterval = 0.2f;      // seconds between looks ahead
+        private const float SirenHurryRatio = 1.3f;       // a car in the way of a siren goes this much faster
+        private const float SirenChangeSeconds = 0.8f;    // s a lane change takes an emergency vehicle, about
         private const float GiveWayTime = 1f;             // seconds a car keeps hurrying after it was told to
         private const float GiveWaySpeedRatio = 1.6f;     // how far past its cruise speed it goes
-
-        private const float CarHalfLength = 2f;           // m, longest of traffic and road hazards
 
         private float _wayCheckTimer;
 
@@ -112,30 +118,7 @@ namespace Nightflow.Systems
             }
 
             // =============================================================
-            // Gather Emergency Vehicle State
-            // =============================================================
-
-            float3 emergencyPos = float3.zero;
-            int emergencyLane = -1;
-            float emergencySpeed = 0f;
-            bool emergencyApproaching = false;
-
-            foreach (var (transform, laneFollower, velocity, emergencyAI) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>, RefRO<EmergencyAI>>()
-                    .WithAll<EmergencyVehicleTag>())
-            {
-                if (emergencyAI.ValueRO.SirenActive)
-                {
-                    emergencyPos = transform.ValueRO.Position;
-                    emergencyLane = laneFollower.ValueRO.TargetLane;
-                    emergencySpeed = velocity.ValueRO.Forward;
-                    emergencyApproaching = true;
-                    break;
-                }
-            }
-
-            // =============================================================
-            // Build Traffic Position List for Density Calculation
+            // Build Traffic Position List
             // =============================================================
 
             foreach (var (transform, laneFollower, velocity, entity) in
@@ -150,6 +133,27 @@ namespace Nightflow.Systems
                     Lane = laneFollower.ValueRO.CurrentLane,
                     TargetLane = laneFollower.ValueRO.TargetLane,
                     Speed = velocity.ValueRO.Forward
+                });
+            }
+
+            // =============================================================
+            // Emergency Vehicles Come Last
+            // =============================================================
+
+            int firstEmergency = trafficData.Length;
+
+            foreach (var (transform, laneFollower, velocity, emergencyAI) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>, RefRO<EmergencyAI>>()
+                    .WithAll<EmergencyVehicleTag>())
+            {
+                trafficData.Add(new TrafficPositionData
+                {
+                    Position = transform.ValueRO.Position,
+                    Lane = laneFollower.ValueRO.CurrentLane,
+                    TargetLane = laneFollower.ValueRO.TargetLane,
+                    Speed = velocity.ValueRO.Forward,
+                    WantedSpeed = emergencyAI.ValueRO.WantedSpeed,
+                    IsEmergency = true
                 });
             }
 
@@ -184,7 +188,7 @@ namespace Nightflow.Systems
             }
 
             // =============================================================
-            // Keep A Way Through For The Player
+            // Keep A Way Through For The Player And For Emergency Vehicles
             // =============================================================
 
             _wayCheckTimer -= deltaTime;
@@ -192,11 +196,26 @@ namespace Nightflow.Systems
             {
                 _wayCheckTimer = WayCheckInterval;
 
-                Entity blocker = FindBlocker(ref trafficData, ref hazardData);
-                if (blocker != Entity.Null)
+                // The player is the first entry, if there is one
+                if (trafficData.Length > 0 && trafficData[0].IsPlayer)
                 {
-                    var blockerAI = SystemAPI.GetComponentRW<TrafficAI>(blocker);
-                    blockerAI.ValueRW.GiveWayTimer = GiveWayTime;
+                    TrafficPositionData player = trafficData[0];
+                    MakeWay(ref state, ref trafficData, ref hazardData, player.Speed,
+                        WayThrough.Player(player.Position.z, player.Speed, player.TargetLane));
+                }
+
+                for (int i = firstEmergency; i < trafficData.Length; i++)
+                {
+                    TrafficPositionData emergency = trafficData[i];
+                    MakeWay(ref state, ref trafficData, ref hazardData, emergency.WantedSpeed, new Traveller
+                    {
+                        Z = emergency.Position.z,
+                        Speed = emergency.WantedSpeed,
+                        Lane = emergency.TargetLane,
+                        Reach = VehicleContact.EmergencyHalfLength,
+                        ChangeSeconds = SirenChangeSeconds,
+                        Self = i
+                    });
                 }
             }
 
@@ -232,32 +251,72 @@ namespace Nightflow.Systems
                 // Speed Control
                 // =============================================================
 
+                // The closest emergency vehicle, and one this car holds up
+                int nearestEmergency = -1;
+                float emergencyDistance = float.MaxValue;
+                bool blocksEmergency = false;
+
+                for (int i = firstEmergency; i < trafficData.Length; i++)
+                {
+                    TrafficPositionData emergency = trafficData[i];
+                    float distance = math.distance(myPos, emergency.Position);
+                    if (distance < emergencyDistance)
+                    {
+                        emergencyDistance = distance;
+                        nearestEmergency = i;
+                    }
+
+                    float gap = myPos.z - emergency.Position.z;
+                    float closing = math.max(emergency.Speed - velocity.ValueRO.Forward, 0f);
+                    blocksEmergency |= emergency.TargetLane == currentLane &&
+                                       gap > 0f && gap < LaneChangeGap + closing * EvadeSeconds;
+                }
+
+                // Whoever is to make room hurries on. The others slow down
+                // around a siren, and that opens the gaps
                 float cruiseSpeed = trafficAI.ValueRO.TargetSpeed;
+                float sirenDistance = emergencyDistance;
+                if (blocksEmergency)
+                {
+                    cruiseSpeed *= SirenHurryRatio;
+                    sirenDistance = float.MaxValue;
+                }
                 if (trafficAI.ValueRO.GiveWayTimer > 0f)
                 {
                     trafficAI.ValueRW.GiveWayTimer -= deltaTime;
-                    cruiseSpeed = math.clamp(playerSpeed, cruiseSpeed, cruiseSpeed * GiveWaySpeedRatio);
+                    cruiseSpeed = math.max(cruiseSpeed, math.min(trafficAI.ValueRO.GiveWaySpeed,
+                        trafficAI.ValueRO.TargetSpeed * GiveWaySpeedRatio));
+                    sirenDistance = float.MaxValue;
                 }
 
                 float cautiousSpeed = CautiousSpeed(cruiseSpeed, currentLane, myPos,
-                    velocity.ValueRO.Forward, emergencyPos, emergencyApproaching, ref hazardData);
-                float followSpeed = FollowSpeed(currentLane, laneFollower.ValueRO.TargetLane, myPos, ref trafficData);
-                UpdateSpeed(ref velocity.ValueRW, cautiousSpeed, followSpeed, deltaTime);
+                    velocity.ValueRO.Forward, sirenDistance, ref hazardData);
+                float followSpeed = math.min(
+                    FollowSpeed(currentLane, laneFollower.ValueRO.TargetLane, myPos, ref trafficData),
+                    StopSpeed(laneFollower.ValueRO.TargetLane, myPos, ref hazardData));
+
+                // Pulling out around a wreck, it does not speed up before it
+                // is out of that lane, or it would clip the corner
+                if (laneFollower.ValueRO.TargetLane != currentLane)
+                {
+                    float pullOutSpeed = math.max(velocity.ValueRO.Forward, PullOutSpeed);
+                    followSpeed = math.min(followSpeed,
+                        math.max(pullOutSpeed, StopSpeed(currentLane, myPos, ref hazardData)));
+                }
+
+                velocity.ValueRW.Forward = NextSpeed(velocity.ValueRO.Forward, cautiousSpeed, followSpeed, deltaTime);
 
                 // =============================================================
                 // Move Over: Hit By The Player, In The Only Way Through, About
                 // To Meet A Hazard, Or With A Siren Right Behind
                 // =============================================================
 
-                float closingFromBehind = emergencySpeed - velocity.ValueRO.Forward;
-                float emergencyGap = myPos.z - emergencyPos.z;
-                bool blocksEmergency = emergencyApproaching && emergencyLane == currentLane &&
-                                       emergencyGap > 0f && emergencyGap < LaneChangeGap + closingFromBehind * EvadeSeconds;
-
-                bool mustMove = contactState.ValueRO.Cooldown > 0f || trafficAI.ValueRO.GiveWayTimer > 0f ||
+                bool makesRoom = trafficAI.ValueRO.GiveWayTimer > 0f;
+                bool mustMove = contactState.ValueRO.Cooldown > 0f ||
+                                (makesRoom && trafficAI.ValueRO.GiveWayForPlayer) ||
                                 HazardAhead(currentLane, myPos, velocity.ValueRO.Forward, ref hazardData);
 
-                if ((mustMove || blocksEmergency) && !steeringState.ValueRO.ChangingLanes)
+                if ((mustMove || makesRoom || blocksEmergency) && !steeringState.ValueRO.ChangingLanes)
                 {
                     int away = playerLane > currentLane ? -1
                         : playerLane < currentLane ? 1
@@ -300,7 +359,7 @@ namespace Nightflow.Systems
                     float score = CalculateLaneScore(
                         lane, currentLane, myPos,
                         playerPos, playerLane, playerSpeed,
-                        emergencyPos, emergencyLane, emergencyApproaching,
+                        nearestEmergency, emergencyDistance,
                         ref trafficData, ref hazardData, trafficAI.ValueRO.TargetSpeed
                     );
 
@@ -340,31 +399,33 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// The car that has to make room for the player to get past what is
-        /// ahead, or Entity.Null if there is a way through already.
+        /// Tells the car that has to make room for the player or an emergency
+        /// vehicle to get past what is ahead, if there is no way through already.
         /// </summary>
-        private Entity FindBlocker(ref NativeList<TrafficPositionData> trafficData,
-            ref NativeList<HazardPositionData> hazardData)
+        /// <param name="traveller">Whoever wants through; Self is its entry in trafficData, -1 for the player.</param>
+        private void MakeWay(ref SystemState state, ref NativeList<TrafficPositionData> trafficData,
+            ref NativeList<HazardPositionData> hazardData, float speed, Traveller traveller)
         {
-            // The player is the first entry, if there is one
-            if (trafficData.Length == 0 || !trafficData[0].IsPlayer)
-                return Entity.Null;
+            // The player's own entry comes first
+            if (traveller.Self < 0)
+                traveller.Self = 0;
 
-            TrafficPositionData player = trafficData[0];
-            int cars = trafficData.Length - 1;
+            int cars = trafficData.Length;
             var users = new NativeArray<RoadUser>(cars + hazardData.Length, Allocator.Temp);
 
             for (int i = 0; i < cars; i++)
             {
-                TrafficPositionData car = trafficData[i + 1];
+                TrafficPositionData car = trafficData[i];
                 users[i] = new RoadUser
                 {
                     Z = car.Position.z,
                     Speed = car.Speed,
-                    HalfLength = CarHalfLength,
+                    HalfLength = car.IsEmergency ? VehicleContact.EmergencyHalfLength
+                        : car.IsPlayer ? VehicleContact.PlayerHalfLength
+                        : VehicleContact.TrafficHalfLength,
                     Lane = car.Lane,
                     TargetLane = car.TargetLane,
-                    CanGiveWay = true
+                    CanGiveWay = car.IsTraffic
                 };
             }
 
@@ -373,16 +434,24 @@ namespace Nightflow.Systems
                 users[cars + i] = new RoadUser
                 {
                     Z = hazardData[i].Position.z,
-                    HalfLength = CarHalfLength,
+                    HalfLength = VehicleContact.TrafficHalfLength,
                     Lane = hazardData[i].Lane,
                     TargetLane = hazardData[i].Lane
                 };
             }
 
-            int blocker = WayThrough.FindBlocker(users, player.Position.z, player.Speed, player.TargetLane);
+            int blocker = WayThrough.FindBlocker(users, traveller);
             users.Dispose();
 
-            return blocker >= 0 ? trafficData[blocker + 1].Entity : Entity.Null;
+            if (blocker < 0)
+                return;
+
+            // Both may need the same car to move
+            var blockerAI = SystemAPI.GetComponentRW<TrafficAI>(trafficData[blocker].Entity);
+            blockerAI.ValueRW.GiveWayForPlayer = trafficData[traveller.Self].IsPlayer ||
+                (blockerAI.ValueRO.GiveWayForPlayer && blockerAI.ValueRO.GiveWayTimer > 0f);
+            blockerAI.ValueRW.GiveWayTimer = GiveWayTime;
+            blockerAI.ValueRW.GiveWaySpeed = speed;
         }
 
         private static void StartLaneChange(ref TrafficAI ai, ref SteeringState steering,
@@ -403,7 +472,7 @@ namespace Nightflow.Systems
         /// <summary>
         /// True if a car can move into this lane without cutting anybody up:
         /// free road ahead and behind, more of it the faster the gap closes.
-        /// The player gets longest, to see it coming.
+        /// The player and emergency vehicles get longest.
         /// </summary>
         private bool HasRoom(int lane, float3 myPos, float mySpeed,
             ref NativeList<TrafficPositionData> trafficData,
@@ -420,7 +489,9 @@ namespace Nightflow.Systems
 
                 float dz = other.Position.z - myPos.z;
                 float closing = dz > 0f ? mySpeed - other.Speed : other.Speed - mySpeed;
-                float seconds = other.IsPlayer && dz <= 0f ? PlayerWarningSeconds : LaneChangeSeconds;
+                float seconds = dz > 0f || other.IsTraffic ? LaneChangeSeconds
+                    : other.IsPlayer ? PlayerWarningSeconds
+                    : SirenWarningSeconds;
                 if (math.abs(dz) < LaneChangeGap + math.max(closing, 0f) * seconds)
                     return false;
             }
@@ -438,13 +509,13 @@ namespace Nightflow.Systems
             return true;
         }
 
-        /// <summary>True if a car reaches a hazard in its lane within EvadeSeconds.</summary>
+        /// <summary>True if a car reaches a hazard in its lane within EvadeSeconds, or has stopped for one.</summary>
         private bool HazardAhead(int lane, float3 myPos, float mySpeed, ref NativeList<HazardPositionData> hazardData)
         {
             for (int i = 0; i < hazardData.Length; i++)
             {
                 float dz = hazardData[i].Position.z - myPos.z;
-                if (hazardData[i].Lane == lane && dz > 0f && dz < mySpeed * EvadeSeconds)
+                if (hazardData[i].Lane == lane && dz > 0f && dz < math.max(mySpeed, MinSpeed) * EvadeSeconds)
                     return true;
             }
             return false;
@@ -468,10 +539,36 @@ namespace Nightflow.Systems
             return speed;
         }
 
+        /// <summary>
+        /// Speed from which a car can still stop short of a wreck or barrier in
+        /// this lane, the one it is changing to if it does.
+        /// </summary>
+        private float StopSpeed(int lane, float3 myPos, ref NativeList<HazardPositionData> hazardData)
+        {
+            float speed = float.MaxValue;
+            for (int i = 0; i < hazardData.Length; i++)
+            {
+                var hazard = hazardData[i];
+                float dz = hazard.Position.z - myPos.z;
+
+                // Pushed right into one, it had better get out again
+                if (hazard.IsLethal && hazard.Lane == lane && dz > 2f * VehicleContact.TrafficHalfLength)
+                    speed = math.min(speed, StopSpeed(dz));
+            }
+            return speed;
+        }
+
+        /// <summary>Speed (m/s) from which a car can still stop short of a wreck or barrier.</summary>
+        /// <param name="distance">To its centre (m).</param>
+        public static float StopSpeed(float distance)
+        {
+            return VehicleContact.FollowSpeed(distance - WreckGap, 0f, FollowDecel);
+        }
+
         private float CalculateLaneScore(
             int lane, int currentLane, float3 myPos,
             float3 playerPos, int playerLane, float playerSpeed,
-            float3 emergencyPos, int emergencyLane, bool emergencyApproaching,
+            int emergency, float emergencyDistance,
             ref NativeList<TrafficPositionData> trafficData,
             ref NativeList<HazardPositionData> hazardData,
             float targetSpeed)
@@ -488,7 +585,7 @@ namespace Nightflow.Systems
             for (int i = 0; i < trafficData.Length; i++)
             {
                 var other = trafficData[i];
-                if (other.Lane != lane || other.IsPlayer) continue;
+                if (other.Lane != lane || !other.IsTraffic) continue;
 
                 float dz = other.Position.z - myPos.z;
                 if (dz > 0 && dz < LookAheadDistance)
@@ -509,7 +606,7 @@ namespace Nightflow.Systems
             for (int i = 0; i < trafficData.Length; i++)
             {
                 var other = trafficData[i];
-                if (other.Lane == lane && !other.IsPlayer)
+                if (other.Lane == lane && other.IsTraffic)
                 {
                     float dist = math.abs(other.Position.z - myPos.z);
                     if (dist < LookAheadDistance)
@@ -526,10 +623,10 @@ namespace Nightflow.Systems
             // =============================================================
 
             float emergencyScore = 1f;
-            if (emergencyApproaching && emergencyLane >= 0)
+            if (emergency >= 0)
             {
-                float distToEmergency = math.distance(myPos, emergencyPos);
-                float urgency = math.saturate(1f - distToEmergency / 120f);
+                int emergencyLane = trafficData[emergency].TargetLane;
+                float urgency = SirenUrgency(emergencyDistance);
 
                 // Penalize being in emergency lane or adjacent
                 if (lane == emergencyLane)
@@ -638,9 +735,12 @@ namespace Nightflow.Systems
         /// for good after its first few hazards. It is evaluated every frame,
         /// not only on decision frames, so braking lasts as long as its cause.
         /// </summary>
+        /// <param name="sirenDistance">
+        /// Distance to the siren to slow down for (m), float.MaxValue for none.
+        /// </param>
         private float CautiousSpeed(
             float cruiseSpeed, int currentLane, float3 myPos, float mySpeed,
-            float3 emergencyPos, bool emergencyApproaching,
+            float sirenDistance,
             ref NativeList<HazardPositionData> hazardData)
         {
             float targetSpeed = cruiseSpeed;
@@ -649,18 +749,11 @@ namespace Nightflow.Systems
             // Emergency Yielding
             // =============================================================
 
-            if (emergencyApproaching)
+            float urgency = SirenUrgency(sirenDistance);
+            if (urgency > 0.7f)
             {
-                float distToEmergency = math.distance(myPos, emergencyPos);
-
-                // Calculate urgency
-                float urgency = math.saturate(1f - distToEmergency / 120f);
-
-                if (urgency > 0.7f)
-                {
-                    // Slow down significantly
-                    targetSpeed *= (1f - 0.3f * urgency);
-                }
+                // Slow down significantly
+                targetSpeed *= (1f - 0.3f * urgency);
             }
 
             // =============================================================
@@ -705,22 +798,31 @@ namespace Nightflow.Systems
             return math.max(targetSpeed, MinSpeed);
         }
 
-        private void UpdateSpeed(ref Velocity velocity, float cruiseSpeed, float followSpeed, float deltaTime)
+        /// <summary>u = clamp(1 - d / d_max, 0, 1)</summary>
+        private static float SirenUrgency(float distance)
         {
-            float currentSpeed = velocity.Forward;
+            return math.saturate(1f - distance / SirenDistance);
+        }
+
+        /// <summary>One frame of getting a car to the speed it should drive at (m/s).</summary>
+        /// <param name="speed">What it is doing.</param>
+        /// <param name="cruiseSpeed">What it would like to do; has a minimum.</param>
+        /// <param name="followSpeed">
+        /// What is ahead allows. Behind something slower (the player at walking
+        /// pace, a wreck) there is no minimum.
+        /// </param>
+        public static float NextSpeed(float speed, float cruiseSpeed, float followSpeed, float deltaTime)
+        {
             float targetSpeed = math.min(cruiseSpeed, followSpeed);
 
-            if (currentSpeed < targetSpeed - 1f)
-            {
-                velocity.Forward += AccelRate * deltaTime;
-            }
-            else if (currentSpeed > targetSpeed + 1f)
-            {
-                velocity.Forward -= DecelRate * deltaTime;
-            }
+            if (speed < targetSpeed - 1f)
+                return speed + AccelRate * deltaTime;
 
-            // Behind a slower car (the player at walking pace, say) there is no minimum
-            velocity.Forward = math.max(velocity.Forward, math.min(MinSpeed, followSpeed));
+            // All the way down to a standstill, or it would creep on
+            if (speed > targetSpeed + math.min(targetSpeed, 1f))
+                return math.max(speed - DecelRate * deltaTime, targetSpeed);
+
+            return speed;
         }
 
         private struct TrafficPositionData
@@ -730,7 +832,11 @@ namespace Nightflow.Systems
             public int Lane;
             public int TargetLane;
             public float Speed;
+            public float WantedSpeed;   // emergency vehicles only
             public bool IsPlayer;
+            public bool IsEmergency;
+
+            public bool IsTraffic => !IsPlayer && !IsEmergency;
         }
 
         private struct HazardPositionData

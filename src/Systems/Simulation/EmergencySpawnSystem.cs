@@ -28,8 +28,9 @@ namespace Nightflow.Systems
         // Spawn parameters
         private const float BaseSpawnInterval = 45f;      // seconds between spawns (divided by curve frequency)
         private const float SpawnDistanceBehind = 200f;   // meters behind player
+        private const float SpawnSpacing = 20f;           // meters to another emergency vehicle
         private const float DespawnDistanceAhead = 100f;  // meters ahead after passing
-        private const float DespawnDistanceBehind = 400f; // meters behind: dropped back, never catching up
+        private const float DespawnDistanceBehind = 250f; // meters behind: dropped back, a new one starts closer
         // GameConstants.LaneWidth uses GameConstants.GameConstants.LaneWidth
 
         // Spawn limits
@@ -54,16 +55,18 @@ namespace Nightflow.Systems
 
             // Get player state
             float3 playerPos = float3.zero;
+            float playerSpeed = 0f;
             float distanceTraveled = 0f;
             float timeSurvived = 0f;
             bool playerActive = false;
 
-            foreach (var (transform, scoreSession, summary) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<ScoreSession>, RefRO<ScoreSummary>>()
+            foreach (var (transform, velocity, scoreSession, summary) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<Velocity>, RefRO<ScoreSession>, RefRO<ScoreSummary>>()
                     .WithAll<PlayerVehicleTag>()
                     .WithNone<CrashedTag>())
             {
                 playerPos = transform.ValueRO.Position;
+                playerSpeed = velocity.ValueRO.Forward;
                 distanceTraveled = scoreSession.ValueRO.Distance;
                 timeSurvived = summary.ValueRO.TimeSurvived;
                 // The world stays alive in every state (menus, autopilot, idle):
@@ -84,16 +87,21 @@ namespace Nightflow.Systems
                 // =============================================================
 
                 int activeCount = 0;
+                bool spawnClear = true;
                 float despawnZ = playerPos.z + DespawnDistanceAhead;
                 float despawnBehindZ = playerPos.z - DespawnDistanceBehind;
+                float overtakenZ = playerPos.z - EmergencyVehicleSystem.ClearedDistance;
 
                 foreach (var (emergencyAI, transform, entity) in
                     SystemAPI.Query<RefRO<EmergencyAI>, RefRO<WorldTransform>>()
                         .WithAll<EmergencyVehicleTag>()
                         .WithEntityAccess())
                 {
+                    // One that got past and was overtaken again does not keep coming back
+                    float behindZ = emergencyAI.ValueRO.Passed ? overtakenZ : despawnBehindZ;
+
                     if (transform.ValueRO.Position.z > despawnZ ||
-                        transform.ValueRO.Position.z < despawnBehindZ)
+                        transform.ValueRO.Position.z < behindZ)
                     {
                         // Emergency has passed player (or fell hopelessly behind), despawn
                         ecb.DestroyEntity(entity);
@@ -101,6 +109,9 @@ namespace Nightflow.Systems
                     else
                     {
                         activeCount++;
+
+                        // Not inside one that is held up back there
+                        spawnClear &= math.abs(playerPos.z - SpawnDistanceBehind - transform.ValueRO.Position.z) > SpawnSpacing;
                     }
                 }
 
@@ -114,9 +125,9 @@ namespace Nightflow.Systems
 
                 _spawnTimer -= deltaTime;
 
-                if (_spawnTimer <= 0 && activeCount < MaxActiveEmergencies)
+                if (_spawnTimer <= 0 && activeCount < MaxActiveEmergencies && spawnClear)
                 {
-                    SpawnEmergencyVehicle(ref ecb, playerPos);
+                    SpawnEmergencyVehicle(ref ecb, playerPos, playerSpeed);
                     _spawnTimer = currentInterval;
                 }
 
@@ -128,7 +139,7 @@ namespace Nightflow.Systems
             }
         }
 
-        private void SpawnEmergencyVehicle(ref EntityCommandBuffer ecb, float3 playerPos)
+        private void SpawnEmergencyVehicle(ref EntityCommandBuffer ecb, float3 playerPos, float playerSpeed)
         {
             // Spawn behind player
             float spawnZ = playerPos.z - SpawnDistanceBehind;
@@ -149,7 +160,7 @@ namespace Nightflow.Systems
             // Velocity
             ecb.AddComponent(emergency, new Velocity
             {
-                Forward = 45f, // Emergency speed
+                Forward = EmergencyVehicleSystem.CruiseSpeed(playerSpeed, SpawnDistanceBehind),
                 Lateral = 0f,
                 Angular = 0f
             });
@@ -173,7 +184,8 @@ namespace Nightflow.Systems
                 TargetVehicle = Entity.Null,
                 Urgency = 0f,
                 PressureTime = 0f,
-                AggressiveOvertake = false
+                AggressiveOvertake = false,
+                WantedSpeed = EmergencyVehicleSystem.CruiseSpeed(playerSpeed, 0f)
             });
 
             // Steering state for lane changes

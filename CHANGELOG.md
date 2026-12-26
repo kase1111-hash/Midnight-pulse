@@ -41,15 +41,27 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - V-SYNC is not shown in browsers, which always wait for the screen
 - `SettingsTests`
 
+#### Emergency Vehicles in Traffic
+- Emergency vehicles no longer drive through other cars, wrecks, barriers and each other. They find their way through traffic by the look ahead that also keeps the road open for the player, and brake behind what they cannot get around (`WayThrough.SideToTake`, `VehicleContact.ChaseSpeed`)
+- They speed up and brake like vehicles instead of changing speed from one frame to the next
+- They still catch up with a fast player, traffic or not: they drive a quarter faster than the player at high speed, and faster again far behind (`EmergencyVehicleSystem.CruiseSpeed`, `EmergencyVehicleTests`). Out of sight, 25 m behind the player, the road is cleared for them
+- One that has been held up ahead of the player does not pull out right in front of them, and leaves the road if the player overtakes it again
+- Running into the back of one is like running into any other car, but does not push it ahead
+- Traffic makes room for every emergency vehicle: a car in the way changes lanes, or hurries on until it can. Before, it slowed down right in front of the siren
+- No car pulls out, or appears, right in front of an emergency vehicle
+- A lane change into an emergency vehicle is refused, as it is next to any other car. The autopilot no longer cuts in on one
+- The EMERGENCY VEHICLE warning and the car's easing aside go by when the emergency vehicle will really arrive, not by the speed it would like to go. The warning does not flicker when the vehicle is held up on the way
+- Letting an emergency vehicle past pays its risk bonus once for each one, and not for one that dropped back or hit the player
+
 #### Traffic Collisions
-- **VehicleCollisionSystem** - Traffic and emergency vehicles are solid. Hitting traffic dents the car by closing speed and wrecks it above 25 m/s (`CrashReason.VehicleCollision`, "TRAFFIC COLLISION" on the summary screen). Emergency vehicles shove the player into the next lane and wipe the risk multiplier; they only wreck a player who is braking, slower than 20 m/s or more than 60% damaged (spec 04)
+- **VehicleCollisionSystem** - Traffic and emergency vehicles are solid. Hitting traffic dents the car by closing speed and wrecks it above 25 m/s (`CrashReason.VehicleCollision`, "TRAFFIC COLLISION" on the summary screen). Emergency vehicles shove the player into the next lane and wipe the risk multiplier; their rams only wreck a player who is braking, slower than 20 m/s or more than 60% damaged (spec 04)
 - **VehicleContact** - The rules as pure logic: which side two cars met on, how hard, when it wrecks, and the speed for following a car (`VehicleContactTests`)
 - **WayThrough** - Keeps moving cars from closing all four lanes in front of the player: the one in the way hurries on or changes lanes (`WayThroughTests`)
 - Traffic keeps its distance to the car ahead and only changes into a lane with room; the autopilot does the same (`AutopilotLogic.TrafficThreat`)
-- Traffic moves over for hazards in its lane and for a siren behind it, where a lane is free
+- Traffic moves over for hazards in its lane and for a siren behind it, where a lane is free. Where none is, it stops in front of a wreck or barrier and pulls out when there is room, instead of driving through it
 - Yielding to a siren moves the car 0.7 m at most: it happens without steering and used to push the player into cars and hazards in the next lane
 - An emergency vehicle only shoves the player into a lane with room and time to react, at the pace of a normal lane change, and gets out of the way of a player who has just changed into its lane
-- An emergency vehicle goes around the player on the side the player is not using, rams once and then waits behind the bumper, and drives on when the two only touch doors
+- After ramming the player once, an emergency vehicle waits behind the bumper; it drives on when the two only touch doors
 - Cars that stay in touch count as one hit, taps wear no components, and cars pushed sideways stop at the barrier
 - A run paused in traffic gets its speed back on resuming (`Autopilot.ResumeSpeed`), now that the autopilot has to queue behind slower cars; it leaves time for a car or hazard ahead, and the brake holds it off
 

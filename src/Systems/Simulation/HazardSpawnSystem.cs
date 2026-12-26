@@ -153,6 +153,12 @@ namespace Nightflow.Systems
                 // =============================================================
 
                 float despawnZ = playerPos.z - DespawnDistance;
+                foreach (var siren in SystemAPI.Query<RefRO<WorldTransform>>().WithAll<EmergencyVehicleTag>())
+                {
+                    // Out of sight, the road is cleared for it
+                    if (siren.ValueRO.Position.z < playerPos.z)
+                        despawnZ = playerPos.z - EmergencyVehicleSystem.ClearedDistance;
+                }
 
                 foreach (var (hazard, transform, entity) in
                     SystemAPI.Query<RefRO<Hazard>, RefRO<WorldTransform>>()

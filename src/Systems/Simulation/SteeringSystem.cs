@@ -53,7 +53,7 @@ namespace Nightflow.Systems
 
             foreach (var (transform, laneFollower, velocity) in
                 SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
-                    .WithAll<TrafficVehicleTag>())
+                    .WithAny<TrafficVehicleTag, EmergencyVehicleTag>())
             {
                 var blocker = new BlockerInfo
                 {

@@ -35,6 +35,8 @@ Risk events spike temporary `riskMultiplier`:
 | Perfect segments | One-time bonus |
 | Full spins | One-time bonus |
 
+An emergency vehicle counts as cleared once it has been within 15 m of the player and is then more than 30 m ahead, without having hit the player. Each one pays once.
+
 ---
 
 ## Risk Multiplier Dynamics

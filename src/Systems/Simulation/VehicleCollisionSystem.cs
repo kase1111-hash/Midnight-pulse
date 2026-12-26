@@ -26,11 +26,12 @@ namespace Nightflow.Systems
     ///
     /// Emergency vehicles (spec 04, "Collision Rules (Fairness)"): they shove the
     /// player into the next lane and wipe the risk multiplier. They only wreck a
-    /// player who is braking, slow or already badly damaged.
+    /// player who is braking, slow or already badly damaged. The player who runs
+    /// into the back of one that is held up hits it like any other car.
     ///
-    /// Cars never overlap on screen: the other car always gives way, also to a
-    /// wreck coasting through the crash sequence, and the player only does where
-    /// the barrier leaves the other car no room.
+    /// The player never overlaps another car on screen: that one gives way, also
+    /// to a wreck coasting through the crash sequence. Only where the barrier
+    /// leaves it no room, or behind an emergency vehicle, the player does.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
@@ -97,6 +98,8 @@ namespace Nightflow.Systems
 
             float playerPush = 0f;       // sideways move the barrier forces on the player (m)
             float playerBounce = 0f;     // sideways speed the player gets from door contact (m/s)
+            float playerDrop = 0f;       // how far the player has to drop back behind an emergency vehicle (m)
+            float playerLimit = float.MaxValue; // and its speed (m/s)
 
             // Lanes an emergency vehicle must not shove the player into (bit per
             // lane): room for a lane change, and time to react to what is ahead
@@ -149,7 +152,14 @@ namespace Nightflow.Systems
                 // Move Apart
                 // =============================================================
 
-                if (contact.EndOn)
+                if (emergency && contact.Side.y > 0f)
+                {
+                    // It is only ahead and slower while it is held up. The player
+                    // does not push it into whatever holds it up
+                    playerDrop = math.max(playerDrop, contact.Depth);
+                    playerLimit = math.min(playerLimit, velocity.ValueRO.Forward);
+                }
+                else if (contact.EndOn)
                 {
                     transform.ValueRW.Position += forward * (contact.Side.y * contact.Depth);
                 }
@@ -225,6 +235,20 @@ namespace Nightflow.Systems
                 transform.ValueRW.Position += right * playerPush;
             }
 
+            if (playerDrop > 0f)
+            {
+                var transform = SystemAPI.GetComponentRW<WorldTransform>(playerEntity);
+                transform.ValueRW.Position -= forward * playerDrop;
+
+                // In the frame of the hit ImpulseSystem slows the player down
+                if (hitEntity == Entity.Null)
+                {
+                    var velocity = SystemAPI.GetComponentRW<Velocity>(playerEntity);
+                    velocity.ValueRW.Forward = math.min(velocity.ValueRO.Forward,
+                        math.max(playerLimit, GameConstants.MinForwardSpeed));
+                }
+            }
+
             if (playerBounce != 0f)
             {
                 var velocity = SystemAPI.GetComponentRW<Velocity>(playerEntity);
@@ -234,7 +258,10 @@ namespace Nightflow.Systems
             if (hitEntity == Entity.Null)
                 return;
 
-            bool fatal = !hitEmergency && hit.ClosingSpeed > VehicleContact.TrafficCrashSpeed;
+            // Running into the back of an emergency vehicle is like running into
+            // any other car. Everything else it does to the player is a shove
+            bool brush = hitEmergency && hit.Side.y <= 0f;
+            bool fatal = !brush && hit.ClosingSpeed > VehicleContact.TrafficCrashSpeed;
             if (hitEmergency)
             {
                 // A run that is paused or idle under the autopilot loses nothing
@@ -247,13 +274,13 @@ namespace Nightflow.Systems
                     risk.ValueRW.Value = 0f;
                 }
 
-                fatal = hit.Side.y < 0f && VehicleContact.EmergencyRamWrecks(
+                fatal |= hit.Side.y < 0f && VehicleContact.EmergencyRamWrecks(
                     SystemAPI.GetComponent<PlayerInput>(playerEntity).Brake > VehicleDynamics.PedalDeadzone,
                     playerVelocity.Forward,
                     SystemAPI.GetComponent<DamageState>(playerEntity).Total,
                     SystemAPI.GetComponent<Crashable>(playerEntity).CrashThreshold);
 
-                if (!fatal || !playerDriving)
+                if (brush && (!fatal || !playerDriving))
                     ShoveAside(ref state, playerEntity, playerPos.z, playerVelocity.Forward, hit.Side.x, busyLanes, shoveSeconds);
             }
 
@@ -270,7 +297,7 @@ namespace Nightflow.Systems
                     ContactPoint = hitPoint,
                     LocalNormal = math.rotate(math.inverse(playerRot), hitNormal),
                     RoadNormal = -hit.Side,
-                    Severity = hitEmergency ? VehicleContact.EmergencySeverity : VehicleContact.TrafficSeverity,
+                    Severity = brush ? VehicleContact.EmergencySeverity : VehicleContact.TrafficSeverity,
                     MassFactor = VehicleContact.VehicleMassFactor,
                     WithVehicle = true,
                     Fatal = fatal

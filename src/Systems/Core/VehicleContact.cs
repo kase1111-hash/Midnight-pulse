@@ -6,6 +6,7 @@
 // ============================================================================
 
 using Unity.Mathematics;
+using Nightflow.Config;
 
 namespace Nightflow.Systems
 {
@@ -85,12 +86,22 @@ namespace Nightflow.Systems
         public const float EmergencyHalfWidth = 1f;
         public const float EmergencyHalfLength = 2.5f;
 
-        // How far a vehicle still counts as right behind the player's bumper:
-        // overlapping, with air between them after the hit pushed the player
-        // on, and with air beside them before it drives past (m)
+        /// <summary>Half length of a traffic car (m).</summary>
+        public const float TrafficHalfLength = 2f;
+
+        /// <summary>Half length of a barrier or a wreck, however it lies (m).</summary>
+        public const float WreckHalfLength = 2.4f;
+
+        // Bumpers this far into each other still meet end on (m); further, and
+        // the two are side by side
         private const float BumperOverlap = 0.3f;
-        private const float BumperGap = 2f;
-        private const float BumperSideGap = 0.1f;
+
+        // Further than this from the middle of its lane, a vehicle is in the way
+        // of whoever drives in the next lane (m)
+        private const float OffCentre = GameConstants.LaneWidth - EmergencyHalfWidth - PlayerHalfWidth - SideGap;
+
+        // Air it takes to drive past somebody without touching (m)
+        private const float SideGap = 0.15f;
 
         /// <summary>
         /// Free road a shove leaves the player with: on top of the lane change
@@ -222,30 +233,40 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Side on which an emergency vehicle goes around the player: -1 left,
-        /// 1 right, 0 to stay behind. Never into the lane the player is making
-        /// for, and into the one it is still leaving only when there is no
-        /// other way round.
+        /// The other lane a vehicle takes up: the one it is changing from or,
+        /// with the change over, the one its body is still leaving. Its own lane
+        /// if there is none. A vehicle that starts its next lane change before it
+        /// is out of the lane before takes up the lanes in between as well.
         /// </summary>
-        public static int PassingSide(int lane, int laneCount, int playerLane, int playerTargetLane)
+        /// <param name="lateral">Where it is across the road (m).</param>
+        /// <param name="lane">Lane it is in, or changing from.</param>
+        /// <param name="targetLane">Lane it is in, or changing to.</param>
+        public static int LaneBeingLeft(float lateral, int lane, int targetLane)
         {
-            int target = 1 << playerTargetLane;
-            int side = SideWithRoom(lane, laneCount, 0f, target | (1 << playerLane));
-
-            return side != 0 ? side : SideWithRoom(lane, laneCount, 0f, target);
+            float off = lateral - (lane - 1.5f) * GameConstants.LaneWidth;
+            int side = math.abs(off) > OffCentre ? (int)math.sign(off) : 0;
+            return side * (targetLane - lane) > 0 ? lane : lane + side;
         }
 
         /// <summary>
-        /// True while a vehicle that rammed the player is still right behind it.
-        /// Not when their doors touch: it would stay pinned alongside.
+        /// True if somebody ahead is in the way of a vehicle: in front of it
+        /// now, in the lane it is making for, or making for that lane as well.
+        /// Not somebody whose doors it is touching: it would stay pinned
+        /// alongside.
         /// </summary>
-        /// <param name="offset">From the vehicle to the player: across, along (m).</param>
+        /// <param name="lateral">Where the vehicle is across the road (m).</param>
+        /// <param name="targetLane">Lane it is in, or changing to.</param>
+        /// <param name="offset">From the vehicle to the other one: across, along (m).</param>
+        /// <param name="otherTargetLane">Lane the other one is in, or changing to.</param>
         /// <param name="reach">Centre-to-centre distance at which they touch (m).</param>
-        public static bool OnBumper(float2 offset, float2 reach)
+        public static bool InTheWay(float lateral, int targetLane, float2 offset, int otherTargetLane, float2 reach)
         {
-            return math.abs(offset.x) < reach.x + BumperSideGap &&
-                   offset.y > reach.y - BumperOverlap &&
-                   offset.y < reach.y + BumperGap;
+            if (offset.y < reach.y - BumperOverlap)
+                return false;
+
+            float toLane = (targetLane - 1.5f) * GameConstants.LaneWidth - lateral;
+            float side = reach.x + SideGap;
+            return otherTargetLane == targetLane || math.abs(offset.x) < side || math.abs(offset.x - toLane) < side;
         }
 
         private static bool HasLane(int lane, int laneCount, int busyLanes)
@@ -267,6 +288,22 @@ namespace Nightflow.Systems
                 return math.max(leadSpeed + gap, 0f);
 
             return math.sqrt(leadSpeed * leadSpeed + 2f * decel * gap);
+        }
+
+        /// <summary>
+        /// Fastest speed (m/s) from which a car in a hurry can still settle in
+        /// behind the one ahead, trusting it to hold its speed: it comes up
+        /// faster and brakes later than FollowSpeed. Never so fast that this
+        /// frame takes it closer than it wants to get.
+        /// </summary>
+        /// <param name="gap">Road left until it is as close as it wants to get (m); inside, it drops back.</param>
+        /// <param name="leadSpeed">Speed of the car ahead (m/s).</param>
+        public static float ChaseSpeed(float gap, float leadSpeed, float decel, float deltaTime)
+        {
+            if (gap <= 0f)
+                return math.max(leadSpeed + gap, 0f);
+
+            return leadSpeed + math.min(math.sqrt(2f * decel * gap), gap / math.max(deltaTime, 1e-4f));
         }
     }
 }

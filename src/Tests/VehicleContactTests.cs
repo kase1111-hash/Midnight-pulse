@@ -286,43 +286,123 @@ namespace Nightflow.Tests
 
         #endregion
 
-        #region Behind the player's bumper
+        #region InTheWay
+
+        private static readonly float2 SirenReach = new float2(1.9f, 4.5f);
+
+        /// <summary>An emergency vehicle in the middle of lane 1, and a car this far to the right and ahead.</summary>
+        private static bool InTheWay(int targetLane, float right, float ahead, int otherTargetLane)
+        {
+            return VehicleContact.InTheWay(-1.8f, targetLane, new float2(right, ahead), otherTargetLane, SirenReach);
+        }
 
         [Test]
-        public void OnBumper_OnlyRightBehind()
+        public void InTheWay_SameLaneAhead()
         {
-            float2 reach = new float2(1.9f, 4.7f);
+            Assert.IsTrue(InTheWay(1, 0f, 30f, 1));
+            Assert.IsTrue(InTheWay(1, 0f, SirenReach.y, 1));
+            Assert.IsFalse(InTheWay(1, 0f, -30f, 1));
+        }
 
-            Assert.IsTrue(VehicleContact.OnBumper(new float2(0f, reach.y), reach));
-            Assert.IsTrue(VehicleContact.OnBumper(new float2(1.5f, reach.y + 1.5f), reach));
-            Assert.IsTrue(VehicleContact.OnBumper(new float2(reach.x + 0.05f, reach.y), reach));
-            Assert.IsFalse(VehicleContact.OnBumper(new float2(reach.x + 0.2f, reach.y), reach));
-            Assert.IsFalse(VehicleContact.OnBumper(new float2(0f, reach.y + 3f), reach));
-            Assert.IsFalse(VehicleContact.OnBumper(new float2(0f, -reach.y), reach));
+        [Test]
+        public void InTheWay_NotTheNextLane()
+        {
+            Assert.IsFalse(InTheWay(1, 3.6f, 30f, 2));
+            Assert.IsFalse(InTheWay(1, -3.6f, 30f, 0));
+        }
 
-            // Doors touching: it has to drive on, not sit there
-            Assert.IsFalse(VehicleContact.OnBumper(new float2(reach.x, 2f), reach));
-            Assert.IsFalse(VehicleContact.OnBumper(new float2(reach.x - 0.05f, 2f), reach));
+        [Test]
+        public void InTheWay_WhoeverIsStillLeavingOrAlreadyComing()
+        {
+            Assert.IsTrue(InTheWay(1, 1.5f, 30f, 2));
+            Assert.IsTrue(InTheWay(1, 2.0f, 30f, 2));   // would scrape past
+            Assert.IsFalse(InTheWay(1, 2.1f, 30f, 2));
+            Assert.IsTrue(InTheWay(1, 3.6f, 30f, 1));
+        }
+
+        [Test]
+        public void InTheWay_ChangingLanes_CountsBothLanes()
+        {
+            Assert.IsTrue(InTheWay(2, 0f, 30f, 1));
+            Assert.IsTrue(InTheWay(2, 3.6f, 30f, 2));
+
+            // Halfway into lane 3, still in the way of whoever comes into lane 2
+            Assert.IsTrue(InTheWay(2, 5.2f, 30f, 3));
+            Assert.IsFalse(InTheWay(2, 7.2f, 30f, 3));
+            Assert.IsFalse(InTheWay(2, -3.6f, 30f, 0));
+        }
+
+        [Test]
+        public void InTheWay_NotSomebodyAlongside()
+        {
+            Assert.IsFalse(InTheWay(1, 1.9f, 2f, 1));
+            Assert.IsFalse(InTheWay(1, 0f, SirenReach.y - 1f, 1));
+
+            // Bumpers that touch are not doors that touch
+            Assert.IsTrue(InTheWay(1, 0f, SirenReach.y - 0.2f, 1));
+        }
+
+        [TestCase(-1.8f, 1, 1, 1)]      // Middle of its lane
+        [TestCase(-1.0f, 1, 1, 1)]      // Leaning
+        [TestCase(-0.4f, 1, 1, 1)]
+        [TestCase(-1.8f, 1, 2, 1)]      // Setting off
+        [TestCase(1.7f, 1, 2, 1)]       // Nearly there
+        [TestCase(0.1f, 2, 2, 1)]       // Change over, tail still in lane 1
+        [TestCase(3.5f, 2, 2, 3)]
+        [TestCase(-5.0f, 1, 2, 0)]      // On to lane 2 with its tail still in lane 0
+        [TestCase(1.7f, 1, 0, 2)]
+        [TestCase(1.0f, 2, 2, 2)]
+        [TestCase(-5.4f, 0, 0, 0)]
+        public void LaneBeingLeft_GoesByTheBody(float lateral, int lane, int targetLane, int expected)
+        {
+            Assert.AreEqual(expected, VehicleContact.LaneBeingLeft(lateral, lane, targetLane));
         }
 
         #endregion
 
-        #region Passing a player who changes lanes
+        #region ChaseSpeed
 
-        [TestCase(1, 1, 1, 1)]      // Ahead in the same lane: over the middle
-        [TestCase(0, 0, 0, 1)]
-        [TestCase(3, 3, 3, -1)]
-        [TestCase(1, 1, 2, -1)]     // Leaving this lane: the other way
-        [TestCase(2, 2, 1, 1)]
-        [TestCase(1, 2, 1, -1)]     // Coming into this lane: not across its path
-        [TestCase(2, 1, 2, 1)]
-        [TestCase(0, 1, 0, 1)]      // Coming into the outer lane: the only way
-        [TestCase(3, 2, 3, -1)]
-        [TestCase(0, 0, 1, 0)]      // Leaving the outer lane: wait
-        [TestCase(3, 3, 2, 0)]
-        public void PassingSide_KeepsOutOfThePlayersWay(int lane, int playerLane, int playerTarget, int expected)
+        [Test]
+        public void ChaseSpeed_NoRoomLeft_MatchesTheCarAhead()
         {
-            Assert.AreEqual(expected, VehicleContact.PassingSide(lane, 4, playerLane, playerTarget));
+            Assert.AreEqual(20f, VehicleContact.ChaseSpeed(0f, 20f, 10f, 1f / 60f), 1e-4f);
+            Assert.Less(VehicleContact.ChaseSpeed(-1f, 20f, 10f, 1f / 60f), 20f);
+            Assert.AreEqual(0f, VehicleContact.ChaseSpeed(-5f, 1f, 10f, 1f / 60f), 1e-4f);
+        }
+
+        [TestCase(60f)]
+        [TestCase(20f)]
+        [TestCase(5f)]
+        public void ChaseSpeed_NeverGetsCloserThanItWants(float framesPerSecond)
+        {
+            float dt = 1f / framesPerSecond;
+            const float lead = 20f;
+            float gap = 100f;
+            float speed = 50f;
+
+            for (int i = 0; i < 30 * framesPerSecond; i++)
+            {
+                speed = math.max(math.min(speed + 10f * dt, VehicleContact.ChaseSpeed(gap, lead, 10f, dt)), speed - 25f * dt);
+                gap -= (speed - lead) * dt;
+                Assert.Greater(gap, -0.01f);
+            }
+
+            Assert.AreEqual(0f, gap, 0.2f);
+            Assert.AreEqual(lead, speed, 0.5f);
+        }
+
+        [Test]
+        public void ChaseSpeed_ClosesNoMoreThanTheGapInOneFrame()
+        {
+            Assert.LessOrEqual(VehicleContact.ChaseSpeed(0.1f, 20f, 10f, 0.2f), 20.5f);
+        }
+
+        [Test]
+        public void ChaseSpeed_ComesUpFasterThanFollowSpeed()
+        {
+            const float gap = 40f;
+            Assert.Greater(VehicleContact.ChaseSpeed(gap, 20f, 6f, 1f / 60f),
+                VehicleContact.FollowSpeed(gap + VehicleContact.FollowReach, 20f, 6f));
         }
 
         #endregion
@@ -339,6 +419,9 @@ namespace Nightflow.Tests
         public void FollowSpeed_InsideTheGap_DropsBack()
         {
             Assert.Less(VehicleContact.FollowSpeed(VehicleContact.FollowReach - 1f, 20f, 6f), 20f);
+
+            // Nobody backs away from something that stands still
+            Assert.AreEqual(0f, VehicleContact.FollowSpeed(VehicleContact.FollowReach - 3f, 0f, 6f));
         }
 
         [Test]
@@ -353,13 +436,12 @@ namespace Nightflow.Tests
             }
         }
 
-        [Test]
-        public void FollowSpeed_BrakingAtThatRate_StopsShortOfTheCarAhead()
+        [TestCase(15f, 80f)] // a slower car
+        [TestCase(0f, 180f)] // a wreck
+        public void FollowSpeed_BrakingAtThatRate_StopsShortOfWhatIsAhead(float lead, float gap)
         {
             const float decel = 6f;
-            const float lead = 15f;
             const float dt = 1f / 60f;
-            float gap = 80f;
             float speed = 45f;
 
             for (int i = 0; i < 60 * 30; i++)

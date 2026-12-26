@@ -138,7 +138,7 @@ s_effective = s x (1 - lambda)
 - Progress resets using `Progress = Duration x (1-t)` and the blend runs backwards (`1 - lambda`) from where the car is (smoothstep is symmetric), so the car reverses without snapping; the lanes are not swapped, so the car's lane never flips to one it didn't reach
 
 ### Blocked Lanes
-A lane change is refused while a car or hazard in the target lane is within `12 m + closing speed x lane-change time` ahead (or `10 m + closing speed x 1.5 s` behind): the road the car would close while the change is under way. It scales with speed but never refuses a change because of something far down the road.
+A lane change is refused while a car, an emergency vehicle or a hazard in the target lane is within `12 m + closing speed x lane-change time` ahead (or `10 m + closing speed x 1.5 s` behind): the road the car would close while the change is under way. It scales with speed but never refuses a change because of something far down the road.
 
 ### Default Parameters
 

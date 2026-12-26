@@ -112,6 +112,12 @@ If u > 0.6 AND time > 1.5s AND no lane change:
 
 No instant fail.
 
+As built: escalation only raises the flash rate. The emergency vehicle goes around the player as soon as there is a way, escalated or not (see "Driving Through Traffic").
+
+### Warning and Yielding, as built
+
+Both go by the time until the emergency vehicle is right behind the player. What counts is the speed it is actually doing, without the extra it drives further back to make up for lost time. The warning comes on 2 s before that, stays on while the emergency vehicle is less than 40 m behind, and lasts at least 1.5 s. One that waits further back, or falls back by 3 m/s or more, does not set it off; one that tries to get past and has to break off can, for a moment. The player's car starts to ease aside at 4 s and stays aside while the warning is on; the offset is never more than u allows.
+
 ### Collision Rules (Fairness)
 
 Only crash if:
@@ -126,7 +132,25 @@ Otherwise:
 
 Emergency vehicles should feel invincible, not lethal.
 
-As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Only a hit from behind can wreck the player. The forced lane change takes as long as the player's own at that speed (0.45 to 1 s) and only goes into a lane with room for it plus 1.25 s to react to a slower car or a hazard ahead. Without such a lane the player keeps the lane: the emergency vehicle stays behind the bumper and changes lanes itself. Going around the player, it never picks the lane the player is making for, and the one the player is still leaving only when there is no other way round. One that touches the player's doors drives on past. A paused or idle run keeps its risk multiplier.
+As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Of its rams, only one from behind can wreck the player. The forced lane change takes as long as the player's own at that speed (0.45 to 1 s) and only goes into a lane with room for it plus 1.25 s to react to a slower car or a hazard ahead. Without such a lane the player keeps the lane: the emergency vehicle stays behind the bumper and changes lanes itself. One that touches the player's doors drives on past. A paused or idle run keeps its risk multiplier.
+
+One that is held up can be slower than the player. Running into the back of it is like running into any other car (see "Traffic Collisions"), except that it is not pushed ahead (the player drops back to its speed) and that it costs the risk multiplier.
+
+### Driving Through Traffic
+
+> **Source:** `src/Systems/Simulation/EmergencyVehicleSystem.cs`, `src/Systems/Core/WayThrough.cs`
+
+- An emergency vehicle wants to go 162 km/h, or 43 km/h or a quarter more than the player, whichever is fastest. More than 60 m behind the player it goes faster still, by up to 108 km/h, to make up for lost time
+- It picks its lanes by the same look ahead that keeps the road open for the player (see "Leaving a way through"): 6 s ahead, around cars, hazards, other emergency vehicles and the player. Cars it would only reach in more than 2 s do not count: they will have made room by then. One that is changing lanes is out of its old lane after 1 s
+- It changes lanes only if that gets it further than its own lane does. It waits if changing later gets it further still, or just as far while its own lane is clear for longer than the new one
+- For 2.5 s from the start of a lane change it changes again only if its new lane is blocked within 1.5 s, or so soon that it would have to brake. Cones and debris do not count then
+- What it cannot get around it follows, 1.5 m off the bumper (plus 0.2 s behind the player). It never moves into another vehicle, a barrier or a wreck. It brakes late while there is a way around them, earlier if there is none, and not at all for somebody in the lane it is leaving if it is out of there first
+- Cones, debris and loose tyres it avoids too, but it drives over them if there is no way around them
+- The player is the exception: brake in front of one or give it no time, and it can ram. A player who holds the lane is followed until there is a way round
+- One that has been held up ahead of the player does not pull out in front of them when they are less than 10 m plus 2.5 s behind. It pulls out in front of faster cars only if they can still brake behind it
+- One that the player overtakes again does not come past a second time: it leaves the road 25 m behind the player
+
+A fast player leaves the traffic behind, and an emergency vehicle has to come through all of it. So while one is behind the player, cars are taken off the road 25 m behind the player instead of 60 m, and hazards instead of 50 m. Nobody sees that: the camera is never more than 20 m behind the car, not even after a crash. The emergency vehicle knows it: cars and hazards that will be gone when it gets there do not count. If the traffic around the player leaves it no way through, it waits on the empty road, some 33 m back; if only the player holds it up, it comes up to the bumper.
 
 ---
 
@@ -142,23 +166,24 @@ As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pe
 - The same car can hurt the player again 0.5 s after the two have parted: cars that stay in touch are still in the same hit
 - Hits below 5 m/s dent the car but wear no components
 - Cars pushed sideways stop at the barrier
-- Cars never overlap: the other car gives way, also to a wreck coasting through the crash sequence
+- Cars never overlap with the player: the other car gives way, also to a wreck coasting through the crash sequence. Only behind an emergency vehicle, or where the barrier leaves the other car no room, it is the player who gives way
+- A car that is knocked ahead cannot always brake in time. It then goes through what is in front of it: a slower vehicle, an emergency vehicle included, or a wreck
 
 ### Leaving a way through
 
 Hazard rows are placed so that a lane stays open (spec 05), but moving cars line up on their own. Five times a second `WayThrough` looks 6 s ahead and tries every sequence of lane changes the steering allows. If none gets the player through, the car whose absence would open a way hurries on (up to 1.6 times its cruise speed) or changes lanes.
 
-Traffic also keeps its distance to the car ahead, the player included, and only changes into a lane with room for it. The player coming up from behind counts from 2.5 s away. It moves over for a hazard in its lane and for a siren behind it, for a siren never into the lane of a player coming up from behind.
+Traffic also keeps its distance to the car ahead, the player included, and only changes into a lane with room for it. The player coming up from behind counts from 2.5 s away. It moves over for a hazard in its lane and for a siren behind it, for a siren never into the lane of a player coming up from behind. If it cannot get out of the lane of a wreck or barrier, it stops in front of it until there is room to pull out.
 
 ### Default Parameters
 
 | Parameter | Value |
 |-----------|-------|
 | Detection distance | 120 m |
-| Detection width | 6-8 m |
+| Detection width | 6-8 m, 2 m more while the warning is on |
 | Avoid strength | 0.8 |
 | Avoid offset, at most | 0.7 m |
-| Warning time | 1.5 s |
+| Warning time | 2 s |
 | Player min override | 0.3 |
 | Light intensity boost | ×3 |
 
@@ -173,6 +198,13 @@ If emergency urgency u > 0.7:
 ```
 
 Traffic yields and clears wave naturally — emergent behavior with no extra AI logic.
+
+As built (`TrafficAISystem`):
+
+- Cars react to every emergency vehicle on the road. How much they slow down depends on the closest one
+- A car in the lane an emergency vehicle drives in, or is changing to, leaves it from 5 s before it is caught. Until it has room to, it speeds up by 30% instead of slowing down
+- If the look ahead finds no way through for an emergency vehicle, the car whose absence would open one makes room, as it does for the player
+- No car pulls out in front of an emergency vehicle that is less than 3 s behind, and none appears in its lane less than 4 s ahead of it
 
 ---
 

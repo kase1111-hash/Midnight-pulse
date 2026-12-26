@@ -237,7 +237,7 @@ Steering.Failed OR Suspension.Failed
 | Reason | Description |
 |--------|-------------|
 | LethalHazard | High-speed impact with barrier/crashed car |
-| VehicleCollision | Hit moving traffic with more than 25 m/s of closing speed, or rammed by an emergency vehicle while braking, slow or badly damaged (spec 04) |
+| VehicleCollision | Hit moving traffic, or the back of an emergency vehicle, with more than 25 m/s of closing speed, or rammed by an emergency vehicle while braking, slow or badly damaged (spec 04) |
 | TotalDamage | Accumulated damage exceeded threshold |
 | CompoundFailure | Spin + low speed + high damage |
 | ComponentFailure | Critical or cascade component failure |

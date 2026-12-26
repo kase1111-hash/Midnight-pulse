@@ -114,8 +114,8 @@ namespace Nightflow.Systems
         private float _slidePeakUsage;
         private float _slideDuration;
 
-        // Emergency tracking
-        private bool _emergencyWasClose;
+        // Emergency vehicles that have been close and are not past yet
+        private FixedList64Bytes<Entity> _closeEmergencies;
 
         // Perfect segment tracking
         private int _lastSegmentIndex;
@@ -154,7 +154,7 @@ namespace Nightflow.Systems
             _accumulatedYaw = 0f;
             _wasInDrift = false;
             _lastDriftYaw = 0f;
-            _emergencyWasClose = false;
+            _closeEmergencies = new FixedList64Bytes<Entity>();
             _lastSegmentIndex = -1;
             _segmentDamageAccum = 0f;
             _segmentStartDamage = 0f;
@@ -183,7 +183,7 @@ namespace Nightflow.Systems
             _wasSliding = false;
             _slidePeakUsage = 0f;
             _slideDuration = 0f;
-            _emergencyWasClose = false;
+            _closeEmergencies.Clear();
             _lastSegmentIndex = -1;
             _segmentDamageAccum = 0f;
             _segmentStartDamage = 0f;
@@ -598,30 +598,50 @@ namespace Nightflow.Systems
             }
 
             // =============================================================
-            // Emergency Clear Detection
+            // Emergency Clear Detection - once for each that gets past
             // =============================================================
 
-            bool emergencyClose = false;
-            foreach (var (transform, emergencyAI) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<EmergencyAI>>()
-                    .WithAll<EmergencyVehicleTag>())
+            for (int i = _closeEmergencies.Length - 1; i >= 0; i--)
             {
-                if (!emergencyAI.ValueRO.SirenActive)
+                // Taken off the road while it was still close
+                if (!SystemAPI.HasComponent<EmergencyAI>(_closeEmergencies[i]))
+                    _closeEmergencies.RemoveAt(i);
+            }
+
+            foreach (var (emergencyAI, transform, contactState, entity) in
+                SystemAPI.Query<RefRW<EmergencyAI>, RefRO<WorldTransform>, RefRO<VehicleContactState>>()
+                    .WithAll<EmergencyVehicleTag>()
+                    .WithEntityAccess())
+            {
+                if (emergencyAI.ValueRO.Rewarded)
                     continue;
+
+                int trackedIndex = -1;
+                for (int i = 0; i < _closeEmergencies.Length; i++)
+                {
+                    if (_closeEmergencies[i] == entity)
+                        trackedIndex = i;
+                }
 
                 float dist = math.distance(playerPos, transform.ValueRO.Position);
                 if (dist < EmergencyClearDistance)
                 {
-                    emergencyClose = true;
+                    if (trackedIndex < 0 && _closeEmergencies.Length < _closeEmergencies.Capacity)
+                        _closeEmergencies.Add(entity);
                 }
-                else if (_emergencyWasClose && dist > EmergencyClearDistance * 2f)
+                else if (trackedIndex >= 0 && dist > EmergencyClearDistance * 2f)
                 {
-                    // Emergency passed us successfully
-                    riskBonus += EmergencyClearRiskBonus;
-                    RegisterRiskEvent(ref riskBonus);
+                    _closeEmergencies.RemoveAt(trackedIndex);
+
+                    // It has passed us, not dropped back, and nobody got hurt
+                    if (transform.ValueRO.Position.z > playerPos.z && !contactState.ValueRO.Hit && !playerCrashed)
+                    {
+                        emergencyAI.ValueRW.Rewarded = true;
+                        riskBonus += EmergencyClearRiskBonus;
+                        RegisterRiskEvent(ref riskBonus);
+                    }
                 }
             }
-            _emergencyWasClose = emergencyClose;
 
             // =============================================================
             // Perfect Segment Detection

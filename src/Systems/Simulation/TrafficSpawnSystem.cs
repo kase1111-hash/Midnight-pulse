@@ -33,6 +33,7 @@ namespace Nightflow.Systems
         private const float DespawnBehind = 60f;          // Distance behind to despawn
         private const float DespawnAheadMargin = 100f;    // Distance beyond the furthest spawn to despawn
         private const float MinSpacing = 15f;             // Min distance between vehicles
+        private const float SirenClearSeconds = 4f;       // An emergency vehicle has this long until it meets a new car in its lane
         // GameConstants.LaneWidth uses GameConstants.GameConstants.LaneWidth
 
         // Speed parameters
@@ -120,6 +121,13 @@ namespace Nightflow.Systems
                 // toward the target forever and leave the road empty
 
                 float despawnZ = playerZ - DespawnBehind;
+                foreach (var siren in SystemAPI.Query<RefRO<WorldTransform>>().WithAll<EmergencyVehicleTag>())
+                {
+                    // Out of sight, the road is cleared for it
+                    if (siren.ValueRO.Position.z < playerZ)
+                        despawnZ = playerZ - EmergencyVehicleSystem.ClearedDistance;
+                }
+
                 float despawnAheadZ = playerZ + spawnAheadMax + DespawnAheadMargin;
 
                 foreach (var (transform, entity) in
@@ -195,6 +203,19 @@ namespace Nightflow.Systems
                             tooClose = true;
                             break;
                         }
+                    }
+
+                    // Not right in front of an emergency vehicle that has just
+                    // passed the player
+                    foreach (var (sirenTransform, sirenLane, sirenVelocity) in
+                        SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
+                            .WithAll<EmergencyVehicleTag>())
+                    {
+                        float ahead = spawnZ - sirenTransform.ValueRO.Position.z;
+                        float closing = math.max(sirenVelocity.ValueRO.Forward - BaseFlowSpeed, 0f);
+                        tooClose |= math.abs(ahead) < MinSpacing ||
+                                    (sirenLane.ValueRO.TargetLane == spawnLane && ahead > 0f &&
+                                     ahead < MinSpacing + closing * SirenClearSeconds);
                     }
 
                     if (tooClose)
@@ -291,7 +312,7 @@ namespace Nightflow.Systems
             // Collision shape
             ecb.AddComponent(entity, new CollisionShape
             {
-                Size = new float3(0.9f, 0.6f, 2f)
+                Size = new float3(0.9f, 0.6f, VehicleContact.TrafficHalfLength)
             });
             ecb.AddComponent(entity, new VehicleContactState());
             ecb.AddComponent(entity, new PassingSound());
