@@ -135,10 +135,11 @@ namespace Nightflow.Systems
 
                 // Maintain emergency speed. After ramming the player it stays
                 // behind the bumper until one of them is out of the way
-                // (VehicleCollisionSystem deals out the hit)
-                // (the player has already moved this frame, this one has not)
+                // (VehicleCollisionSystem deals out the hit). After touching
+                // the player's side it drives on, or it would get stuck there.
+                // The player has already moved this frame, this one has not
                 float gap = (onTrack ? math.dot(playerPos - position, forward) : dF) - playerSpeed * deltaTime;
-                bool onBumper = contactState.ValueRO.Hit &&
+                bool onBumper = contactState.ValueRO.Hit && contactState.ValueRO.EndOn &&
                                 VehicleContact.OnBumper(new float2(dL, gap), bumperReach);
                 velocity.ValueRW.Forward = onBumper ? math.min(playerSpeed, emergencySpeed) : emergencySpeed;
 

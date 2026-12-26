@@ -129,6 +129,9 @@ namespace Nightflow.Components
 
         /// <summary>The player has hit this car: passing it earns nothing any more.</summary>
         public bool Hit;
+
+        /// <summary>They last touched bumper to bumper, not side to side.</summary>
+        public bool EndOn;
     }
 
     /// <summary>

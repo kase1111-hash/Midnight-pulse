@@ -137,6 +137,8 @@ namespace Nightflow.Systems
                 if (!contact.Touching)
                     continue;
 
+                contactState.ValueRW.EndOn = contact.EndOn;
+
                 // Cars that stay in touch are still in the same hit
                 if (contactState.ValueRO.Cooldown > 0f)
                     contactState.ValueRW.Cooldown = VehicleContact.RepeatDelay;
