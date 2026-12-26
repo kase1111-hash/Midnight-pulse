@@ -35,6 +35,7 @@ namespace Nightflow.Systems
     {
         // Health degradation rates
         // FIXME: Tire degradation is the same for all tire positions — front tires should wear faster under braking
+        private const float MinWearSpeed = 5f;            // m/s: gentler contacts wear nothing
         private const float HealthDegradeBase = 0.15f;   // Base health loss per damage unit
         private const float ImpactDegradeRate = 0.08f;   // Additional tire damage per impact
 
@@ -60,6 +61,10 @@ namespace Nightflow.Systems
                 // wears nothing (as in DamageSystem): attract mode, a paused or
                 // an idle run must never hand the player failed components
                 if (!collision.ValueRO.Occurred || autopilot.ValueRO.Enabled)
+                    continue;
+
+                // Nor does a tap between two cars at nearly the same speed
+                if (collision.ValueRO.ImpactSpeed < MinWearSpeed)
                     continue;
 
                 // =============================================================

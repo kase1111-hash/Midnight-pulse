@@ -317,6 +317,7 @@ namespace Nightflow.Systems
             autopilot.Enabled = true;
             autopilot.Reason = AutopilotReason.Crash;
             autopilot.TargetSpeed = GameConstants.AutopilotRecoverySpeed;
+            autopilot.ResumeSpeed = 0f;
             autopilot.HumanInputDetected = false;
         }
     }

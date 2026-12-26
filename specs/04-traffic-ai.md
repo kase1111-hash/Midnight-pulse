@@ -92,12 +92,14 @@ This single scalar drives:
 ### Avoidance Offset
 ```
 dir = -sign(d_l)
-x_avoid = dir × k_a × u × w
+x_avoid = dir × min(k_a × u × w, x_max)
 
 Player override:
   m_player = clamp(1 - |s|, 0.3, 1)
   x_avoid *= m_player
 ```
+
+The cap x_max (1.2 m) keeps the car clear of whatever drives or stands in the next lane: the yield happens without the player steering, so it must never cause a collision.
 
 ### Escalation Logic
 ```
@@ -124,7 +126,7 @@ Otherwise:
 
 Emergency vehicles should feel invincible, not lethal.
 
-As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Only a hit from behind can wreck the player. The forced lane change takes 0.45 s and goes to a neighbouring lane without a car alongside; an emergency vehicle that finds none stays behind the bumper and changes lanes itself.
+As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Only a hit from behind can wreck the player. The forced lane change takes as long as the player's own at that speed (0.45 to 1 s) and only goes into a lane with room for it plus 1.25 s to react to a slower car or a hazard ahead. Without such a lane the player keeps the lane: the emergency vehicle stays behind the bumper and changes lanes itself, into any lane but the one the player is making for. A paused or idle run keeps its risk multiplier.
 
 ---
 
@@ -137,14 +139,16 @@ As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pe
 - Up to 25 m/s the hit dents the car (severity 0.9) and costs 30% of the closing speed
 - Above 25 m/s it wrecks the car: crash reason `VehicleCollision`
 - The other car is knocked up to the player's speed and then changes lanes to get out of the way
-- The same car can hurt the player again after 0.5 s
+- The same car can hurt the player again 0.5 s after the two have parted: cars that stay in touch are still in the same hit
+- Hits below 5 m/s dent the car but wear no components
+- Cars pushed sideways stop at the barrier
 - Cars never overlap: the other car gives way, also to a wreck coasting through the crash sequence
 
 ### Leaving a way through
 
 Hazard rows are placed so that a lane stays open (spec 05), but moving cars line up on their own. Five times a second `WayThrough` looks 6 s ahead and tries every sequence of lane changes the steering allows. If none gets the player through, the car whose absence would open a way hurries on (up to 1.6 times its cruise speed) or changes lanes.
 
-Traffic also keeps its distance to the car ahead, the player included, and only changes into a lane with room for it. The player coming up from behind counts from 2.5 s away.
+Traffic also keeps its distance to the car ahead, the player included, and only changes into a lane with room for it. The player coming up from behind counts from 2.5 s away. It moves over for a hazard in its lane and for a siren behind it, for a siren never into the lane of a player coming up from behind.
 
 ### Default Parameters
 
@@ -153,6 +157,7 @@ Traffic also keeps its distance to the car ahead, the player included, and only 
 | Detection distance | 120 m |
 | Detection width | 6-8 m |
 | Avoid strength | 0.8 |
+| Avoid offset, at most | 1.2 m |
 | Warning time | 1.5 s |
 | Player min override | 0.3 |
 | Light intensity boost | ×3 |

@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **WayThrough** - Keeps moving cars from closing all four lanes in front of the player: the one in the way hurries on or changes lanes (`WayThroughTests`)
 - Traffic keeps its distance to the car ahead and only changes into a lane with room; the autopilot does the same (`AutopilotLogic.TrafficThreat`)
 - Traffic moves over for hazards in its lane and for a siren behind it, where a lane is free
+- Yielding to a siren moves the car 1.2 m at most: it happens without steering and used to push the player into cars and hazards in the next lane
+- An emergency vehicle only shoves the player into a lane with room and time to react, at the pace of a normal lane change, and gets out of the way of a player who has just changed into its lane
+- Cars that stay in touch count as one hit, taps wear no components, and cars pushed sideways stop at the barrier
+- A run paused in traffic gets its speed back on resuming (`Autopilot.ResumeSpeed`), now that the autopilot has to queue behind slower cars
 
 #### Momentum Without Terminal Velocity
 - **VehicleDynamics** - One pure, unit-tested home for how the car builds speed and how it loses control (`VehicleDynamicsTests`, including the tightest bend the track generator can actually build). There is no top speed in any mode: while the player drives, the run carries the car at a pace that keeps climbing (`25 + 0.25·t²/(t + 30) + 0.0012·d` m/s: ~195 km/h at 2 min, ~340 km/h at 4 min, ~505 km/h at 6 min). Throttle boosts above it (shrinking with speed, never zero), the brake trims it but never below 70% of the pace (held, it trails that floor as it rises), and nothing slows the car on its own

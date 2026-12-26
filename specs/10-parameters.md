@@ -159,6 +159,7 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Detection distance (d_max) | 120 m |
 | Detection width (w_detect) | 6-8 m |
 | Avoid strength (k_a) | 0.8 |
+| Avoid offset, at most (x_max) | 1.2 m |
 | Warning time (t_warn) | 1.5 s |
 | Player min override | 0.3 |
 | Light intensity boost | x3 |
@@ -258,10 +259,12 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Emergency vehicle hit severity | 0.3 |
 | Emergency ram wrecks below | 20 m/s |
 | Emergency ram wrecks above | 60% damage |
-| Same car can hit again after | 0.5 s |
+| Same car can hit again after | 0.5 s apart |
+| Smallest hit that wears components | 5 m/s |
+| Time to react after a forced lane change | 1.25 s |
 | Look-ahead for a way through | 6 s |
 | Give-way speed | up to 1.6 x cruise |
-| Traffic on the road | 12 to 30 cars, up to 500 m ahead |
+| Traffic on the road | 12 to 30 cars (from 7 for a struggling player), spawned 80 to 500 m ahead; above 50 m/s from 1.6 s of travel to that + 420 m |
 
 ---
 

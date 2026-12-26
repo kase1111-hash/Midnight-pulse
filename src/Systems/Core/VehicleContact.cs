@@ -77,6 +77,26 @@ namespace Nightflow.Systems
         /// <summary>...or one already damaged beyond this share of the crash threshold.</summary>
         public const float EmergencyCrashDamage = 0.6f;
 
+        /// <summary>Collision box of the player's car, half width and half length (m).</summary>
+        public const float PlayerHalfWidth = 0.9f;
+        public const float PlayerHalfLength = 2.2f;
+
+        /// <summary>Collision box of an emergency vehicle, half width and half length (m).</summary>
+        public const float EmergencyHalfWidth = 1f;
+        public const float EmergencyHalfLength = 2.5f;
+
+        /// <summary>
+        /// Free road a shove leaves the player with: on top of the lane change
+        /// itself, this long (s) to react to what is ahead in the new lane.
+        /// </summary>
+        public const float ShoveReactionSeconds = 1.25f;
+
+        /// <summary>
+        /// Overlap (m) that can still be a touch that began this frame, on top
+        /// of what the cars closed in it.
+        /// </summary>
+        private const float FreshOverlap = 0.3f;
+
         /// <summary>Bumper-to-centre reach of two cars in line, plus a car door of air (m).</summary>
         public const float FollowReach = 6.5f;
 
@@ -94,10 +114,12 @@ namespace Nightflow.Systems
         /// <summary>
         /// Tests two cars for contact. The side they met on is the axis that
         /// closed last (they already overlapped on the other one), so a fast
-        /// hit at a low frame rate is still a rear-end hit and not a scrape.
+        /// hit at a low frame rate is still a rear-end hit and not a scrape,
+        /// and cars rubbing doors never turn into a bumper hit.
         /// </summary>
         /// <param name="offset">Other car's centre minus the player's (road frame, m).</param>
-        public static Contact Detect(float2 offset, in ContactBody player, in ContactBody other)
+        /// <param name="deltaTime">Frame time (s).</param>
+        public static Contact Detect(float2 offset, in ContactBody player, in ContactBody other, float deltaTime)
         {
             float2 depth = player.HalfSize + other.HalfSize - math.abs(offset);
             if (!(depth.x > 0f) || !(depth.y > 0f))
@@ -106,11 +128,18 @@ namespace Nightflow.Systems
             var direction = new float2(offset.x < 0f ? -1f : 1f, offset.y < 0f ? -1f : 1f);
             float2 closing = (player.Velocity - other.Velocity) * direction;
 
-            // Seconds since each axis began to overlap. Resting contacts (no
-            // axis closing) fall back to the shallower overlap
+            // An overlap deeper than one frame of closing was there before
+            bool freshAcross = depth.x <= math.max(closing.x, 0f) * deltaTime + FreshOverlap;
+            bool freshAlong = depth.y <= math.max(closing.y, 0f) * deltaTime + FreshOverlap;
+
+            // If that does not settle it: seconds since each axis began to
+            // overlap. Resting contacts (no axis closing) fall back to the
+            // shallower overlap
             float sinceAcross = closing.x > 0.01f ? depth.x / closing.x : float.MaxValue;
             float sinceAlong = closing.y > 0.01f ? depth.y / closing.y : float.MaxValue;
-            bool endOn = sinceAcross == sinceAlong ? depth.y <= depth.x : sinceAlong < sinceAcross;
+            bool endOn = freshAlong != freshAcross ? freshAlong
+                : sinceAcross == sinceAlong ? depth.y <= depth.x
+                : sinceAlong < sinceAcross;
 
             return new Contact
             {
@@ -128,6 +157,33 @@ namespace Nightflow.Systems
         public static bool EmergencyRamWrecks(bool braking, float speed, float totalDamage, float crashThreshold)
         {
             return braking || speed < EmergencyCrashSpeed || totalDamage > crashThreshold * EmergencyCrashDamage;
+        }
+
+        /// <summary>
+        /// Lane an emergency vehicle shoves the player towards: -1 left, 1
+        /// right, 0 to keep the lane. Away from the vehicle if it came from the
+        /// side, else toward the middle of the road; the other way if that lane
+        /// has no room.
+        /// </summary>
+        /// <param name="lane">Lane the player is in.</param>
+        /// <param name="laneCount">Number of lanes.</param>
+        /// <param name="hitSide">Contact.Side.x of the hit.</param>
+        /// <param name="busyLanes">Lanes without room for the player (bit per lane).</param>
+        public static int ShoveDirection(int lane, int laneCount, float hitSide, int busyLanes)
+        {
+            int direction = hitSide != 0f
+                ? (hitSide > 0f ? -1 : 1)
+                : (lane < laneCount / 2 ? 1 : -1);
+
+            if (HasLane(lane + direction, laneCount, busyLanes))
+                return direction;
+
+            return HasLane(lane - direction, laneCount, busyLanes) ? -direction : 0;
+        }
+
+        private static bool HasLane(int lane, int laneCount, int busyLanes)
+        {
+            return lane >= 0 && lane < laneCount && (busyLanes & (1 << lane)) == 0;
         }
 
         /// <summary>

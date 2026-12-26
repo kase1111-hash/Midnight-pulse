@@ -41,16 +41,6 @@ namespace Nightflow.Systems
         private const float BaseDuration = HazardPlacement.LaneChangeBaseDuration;
         private const int NumLanes = 4;
 
-        // Blocking check parameters. The window ahead is the road the car
-        // closes on the blocker while the change is under way (relative speed x
-        // lane-change time), the same window HazardPlacement keeps two lanes
-        // free in. It scales with speed, but unlike a fixed number of seconds
-        // it never refuses a change because of something far down the road.
-        // WayThrough plans with the same numbers.
-        private const float BlockCheckAhead = WayThrough.ChangeRoomAhead;
-        private const float BlockCheckBehind = WayThrough.ChangeRoomBehind;
-        private const float BlockBehindSeconds = WayThrough.ChangeBehindSeconds;  // faster cars closing from behind
-
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
@@ -292,22 +282,20 @@ namespace Nightflow.Systems
             blockers.Dispose();
         }
 
+        /// <summary>
+        /// The window ahead (WayThrough.BlocksChange) is the one HazardPlacement
+        /// keeps two lanes free in. It scales with speed, but unlike a fixed
+        /// number of seconds it never refuses a change because of something far
+        /// down the road.
+        /// </summary>
         private bool IsLaneBlocked(float myZ, float mySpeed, float laneChangeDuration, int targetLane,
                                    ref NativeList<BlockerInfo> blockers)
         {
             for (int i = 0; i < blockers.Length; i++)
             {
                 var b = blockers[i];
-                if (b.Lane != targetLane) continue;
-
-                float dz = b.Z - myZ;
-
-                // Road closed on the blocker while the change is under way
-                float relSpeed = mySpeed - b.Speed;
-                float ahead = BlockCheckAhead + math.max(0f, relSpeed) * laneChangeDuration;
-                float behind = BlockCheckBehind + math.max(0f, -relSpeed) * BlockBehindSeconds;
-
-                if (dz > -behind && dz < ahead)
+                if (b.Lane == targetLane &&
+                    WayThrough.BlocksChange(b.Z - myZ, mySpeed - b.Speed, laneChangeDuration))
                 {
                     return true;
                 }

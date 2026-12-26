@@ -148,6 +148,9 @@ namespace Nightflow.Systems
         /// <summary>How hard the car is pulled up to the pace (1/s of the gap).</summary>
         public const float PaceCatchUpRate = 0.8f;
 
+        /// <summary>How fast a resumed run gets back to the speed it was paused at (m/s^2).</summary>
+        public const float ResumeAccel = 12f;
+
         /// <summary>Upper bound of the pull toward the pace (m/s^2).</summary>
         public const float PaceCatchUpMaxAccel = 3f;
 
@@ -269,6 +272,13 @@ namespace Nightflow.Systems
 
         /// <summary>Fastest the emergency-vehicle yield offset may move (m/s).</summary>
         public const float AvoidanceRate = 1.5f;
+
+        /// <summary>
+        /// The yield never aims further off the lane than this (m): the car
+        /// keeps clear of one in the middle of the next lane, whatever drives
+        /// or stands there.
+        /// </summary>
+        public const float MaxYieldOffset = 1.2f;
 
         /// <summary>The yield never aims closer than this to the soft edge (m).</summary>
         public const float AvoidanceEdgeMargin = 0.5f;
@@ -440,6 +450,34 @@ namespace Nightflow.Systems
             }
 
             return math.max(next, GameConstants.MinForwardSpeed);
+        }
+
+        /// <summary>
+        /// One frame of getting a resumed run back up to the speed it was paused
+        /// at: under the pause menu the autopilot may have had to slow down
+        /// behind traffic, and a pause must not shed speed. The brake gives up
+        /// what it could have taken off anyway, so nothing below the floor.
+        /// </summary>
+        /// <param name="speed">Current forward speed (m/s).</param>
+        /// <param name="resumeSpeed">Speed to get back to (m/s); 0 once that is done.</param>
+        /// <param name="floor">Lowest speed the brake may reach (m/s).</param>
+        /// <param name="braking">Whether the player is on the brake.</param>
+        /// <param name="safeSpeed">Fastest speed the car ahead leaves room for (m/s).</param>
+        /// <param name="deltaTime">Frame time (s).</param>
+        public static float StepResumeSpeed(float speed, ref float resumeSpeed, float floor,
+            bool braking, float safeSpeed, float deltaTime)
+        {
+            if (braking)
+                resumeSpeed = math.min(resumeSpeed, math.max(floor, speed));
+
+            if (!(resumeSpeed > speed))
+            {
+                resumeSpeed = 0f;
+                return speed;
+            }
+
+            float next = math.min(speed + ResumeAccel * math.max(deltaTime, 0f), resumeSpeed);
+            return math.max(speed, math.min(next, safeSpeed));
         }
 
         // =====================================================================

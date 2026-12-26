@@ -206,7 +206,9 @@ namespace Nightflow.Systems
                     collision.ValueRW.ImpactSpeed = closestImpactSpeed;
                     collision.ValueRW.Normal = closestNormal;
                     collision.ValueRW.ContactPoint = closestContactPoint;
-                    collision.ValueRW.LocalNormal = math.rotate(math.inverse(playerRot), closestNormal);
+                    float3 localNormal = math.rotate(math.inverse(playerRot), closestNormal);
+                    collision.ValueRW.LocalNormal = localNormal;
+                    collision.ValueRW.RoadNormal = localNormal.xz;   // its impact speed is measured along the nose
                     collision.ValueRW.Severity = closestSeverity;
                     collision.ValueRW.MassFactor = closestMassFactor;
                     collision.ValueRW.WithVehicle = false;

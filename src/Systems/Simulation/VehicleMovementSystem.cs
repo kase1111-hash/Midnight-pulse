@@ -151,6 +151,20 @@ namespace Nightflow.Systems
                     input.ValueRO.Throttle, input.ValueRO.Brake,
                     engineModifier * transmissionModifier, boostScale, deltaTime);
 
+                // Back up to the speed the run was paused at, once the lane is clear
+                if (!autopilotDriving && SystemAPI.HasComponent<Autopilot>(entity))
+                {
+                    var autopilot = SystemAPI.GetComponent<Autopilot>(entity);
+                    if (autopilot.ResumeSpeed > 0f)
+                    {
+                        vel.Forward = VehicleDynamics.StepResumeSpeed(
+                            vel.Forward, ref autopilot.ResumeSpeed, floor,
+                            input.ValueRO.Brake > VehicleDynamics.PedalDeadzone,
+                            SafeSpeedBehindTraffic(ref state, entity, transform.ValueRO.Position.z), deltaTime);
+                        SystemAPI.SetComponent(entity, autopilot);
+                    }
+                }
+
                 // =============================================================
                 // Yaw: alignment, steering, drift, slide (sub-stepped)
                 // =============================================================
@@ -208,8 +222,9 @@ namespace Nightflow.Systems
             // its spin damping out, so the world never freezes on screen.
             // Player input is ignored until CrashSystem resets the vehicle.
 
-            foreach (var (velocity, driftState, transform, entity) in
-                SystemAPI.Query<RefRW<Velocity>, RefRW<DriftState>, RefRW<WorldTransform>>()
+            foreach (var (velocity, driftState, transform, laneFollower, steeringState, entity) in
+                SystemAPI.Query<RefRW<Velocity>, RefRW<DriftState>, RefRW<WorldTransform>,
+                               RefRW<LaneFollower>, RefRW<SteeringState>>()
                     .WithAll<PlayerVehicleTag, CrashedTag>()
                     .WithEntityAccess())
             {
@@ -256,6 +271,19 @@ namespace Nightflow.Systems
 
                 transform.ValueRW.Position += (forward * vel.Forward + right * vel.Lateral) * deltaTime;
 
+                // Other cars pass it by the lane it slides into, not by the one
+                // it crashed in or was changing to
+                steeringState.ValueRW.ChangingLanes = false;
+                if (halfRoadWidth > 0f)
+                {
+                    int laneCount = (int)math.round(halfRoadWidth * 2f / GameConstants.LaneWidth);
+                    int lane = math.clamp((int)math.floor((roadOffset + halfRoadWidth) / GameConstants.LaneWidth),
+                        0, math.max(laneCount - 1, 0));
+                    laneFollower.ValueRW.LateralOffset = roadOffset;
+                    laneFollower.ValueRW.CurrentLane = lane;
+                    laneFollower.ValueRW.TargetLane = lane;
+                }
+
                 quaternion trackRot = quaternion.LookRotation(forward, up);
                 quaternion targetRot = math.mul(trackRot, quaternion.RotateY(drift.YawOffset));
                 transform.ValueRW.Rotation = math.slerp(
@@ -264,6 +292,35 @@ namespace Nightflow.Systems
 
                 SyncWorldVelocity(ref state, entity, forward, right, vel.Forward, vel.Lateral, drift.YawRate);
             }
+        }
+
+        /// <summary>
+        /// Fastest speed at which the car can still settle in behind the nearest
+        /// car ahead in its lane, or in the one it is changing to.
+        /// </summary>
+        private float SafeSpeedBehindTraffic(ref SystemState state, Entity player, float playerZ)
+        {
+            var lanes = SystemAPI.GetComponent<LaneFollower>(player);
+            float speed = float.MaxValue;
+
+            foreach (var (transform, laneFollower, velocity) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
+                    .WithAny<TrafficVehicleTag, EmergencyVehicleTag>())
+            {
+                float distance = transform.ValueRO.Position.z - playerZ;
+                int lane = laneFollower.ValueRO.CurrentLane;
+                int targetLane = laneFollower.ValueRO.TargetLane;
+                bool inTheWay = lane == lanes.CurrentLane || lane == lanes.TargetLane ||
+                                targetLane == lanes.CurrentLane || targetLane == lanes.TargetLane;
+
+                if (inTheWay && distance > 0f)
+                {
+                    speed = math.min(speed, VehicleContact.FollowSpeed(
+                        distance, velocity.ValueRO.Forward, VehicleDynamics.ResumeAccel));
+                }
+            }
+
+            return speed;
         }
 
         /// <summary>

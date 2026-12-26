@@ -254,19 +254,24 @@ namespace Nightflow.Systems
                 bool blocksEmergency = emergencyApproaching && emergencyLane == currentLane &&
                                        emergencyGap > 0f && emergencyGap < LaneChangeGap + closingFromBehind * EvadeSeconds;
 
-                bool movingOver = contactState.ValueRO.Cooldown > 0f || trafficAI.ValueRO.GiveWayTimer > 0f ||
-                                  blocksEmergency ||
-                                  HazardAhead(currentLane, myPos, velocity.ValueRO.Forward, ref hazardData);
-                if (movingOver && !steeringState.ValueRO.ChangingLanes)
+                bool mustMove = contactState.ValueRO.Cooldown > 0f || trafficAI.ValueRO.GiveWayTimer > 0f ||
+                                HazardAhead(currentLane, myPos, velocity.ValueRO.Forward, ref hazardData);
+
+                if ((mustMove || blocksEmergency) && !steeringState.ValueRO.ChangingLanes)
                 {
                     int away = playerLane > currentLane ? -1
                         : playerLane < currentLane ? 1
                         : currentLane < GameConstants.DefaultNumLanes / 2 ? 1 : -1;
                     float speed = velocity.ValueRO.Forward;
 
+                    // A siren is no reason to pull out in front of the player,
+                    // who is yielding to it as well
+                    bool towardsPlayer = playerLane == currentLane - away && playerPos.z < myPos.z;
+
                     if (HasRoom(currentLane + away, myPos, speed, ref trafficData, ref hazardData))
                         StartLaneChange(ref trafficAI.ValueRW, ref steeringState.ValueRW, ref laneFollower.ValueRW, currentLane + away);
-                    else if (HasRoom(currentLane - away, myPos, speed, ref trafficData, ref hazardData))
+                    else if ((mustMove || !towardsPlayer) &&
+                             HasRoom(currentLane - away, myPos, speed, ref trafficData, ref hazardData))
                         StartLaneChange(ref trafficAI.ValueRW, ref steeringState.ValueRW, ref laneFollower.ValueRW, currentLane - away);
                 }
 

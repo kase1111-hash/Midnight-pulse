@@ -221,6 +221,9 @@ namespace Nightflow.Systems
                         case PilotDecision.PlayerTakeover:
                             autopilot.ValueRW.Enabled = false;
                             autopilot.ValueRW.Reason = AutopilotReason.None;
+                            autopilot.ValueRW.ResumeSpeed = scoreSession.ValueRO.Active
+                                ? autopilot.ValueRO.TargetSpeed
+                                : 0f;
                             gameState.ValueRW.PlayerControlActive = true;
 
                             if (!scoreSession.ValueRO.Active)
@@ -262,15 +265,21 @@ namespace Nightflow.Systems
         /// <summary>
         /// Hands the wheel to the autopilot. With a run suspended underneath
         /// (pause, idle) it holds the run's speed (up to
-        /// GameFlowLogic.SuspendedRunMaxSpeed) so the player resumes with the
-        /// momentum they left; otherwise it holds the current speed when that
-        /// is inside its comfort band and eases toward it when not.
+        /// GameFlowLogic.SuspendedRunMaxSpeed) as far as traffic lets it, and
+        /// what it loses comes back on resuming (Autopilot.ResumeSpeed);
+        /// otherwise it holds the current speed when that is inside its comfort
+        /// band and eases toward it when not.
         /// </summary>
         private void EngageAutopilot(ref Autopilot autopilot, ref GameState gameState,
             AutopilotReason reason, float currentSpeed, bool runSuspended)
         {
+            // Paused again before the car was back at speed
+            if (runSuspended)
+                currentSpeed = math.max(currentSpeed, autopilot.ResumeSpeed);
+
             autopilot.Enabled = true;
             autopilot.Reason = reason;
+            autopilot.ResumeSpeed = 0f;
             autopilot.TargetSpeed = GameFlowLogic.AutopilotTargetSpeedFor(currentSpeed, runSuspended);
             gameState.PlayerControlActive = false;
             gameState.IdleTimer = 0f;

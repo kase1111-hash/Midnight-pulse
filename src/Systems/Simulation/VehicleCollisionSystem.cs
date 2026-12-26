@@ -38,17 +38,8 @@ namespace Nightflow.Systems
     [UpdateBefore(typeof(ImpulseSystem))]
     public partial struct VehicleCollisionSystem : ISystem
     {
-        // Player collision box (half-extents, as in CollisionSystem)
-        private const float PlayerHalfWidth = 0.9f;
-        private const float PlayerHalfLength = 2.2f;
-
         // Nothing further away than this along the road can touch the player (m)
         private const float BroadPhaseDistance = 10f;
-
-        // A shove by an emergency vehicle: as quick as a lane change gets (s),
-        // into a lane with this much free road around the player (m)
-        private const float ShoveDuration = 0.45f;
-        private const float ShoveClearance = 12f;
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -90,7 +81,7 @@ namespace Nightflow.Systems
 
             var playerBody = new ContactBody
             {
-                HalfSize = VehicleContact.YawedHalfSize(new float2(PlayerHalfWidth, PlayerHalfLength), playerYaw),
+                HalfSize = VehicleContact.YawedHalfSize(new float2(VehicleContact.PlayerHalfWidth, VehicleContact.PlayerHalfLength), playerYaw),
                 Velocity = new float2(playerVelocity.Lateral, playerVelocity.Forward)
             };
 
@@ -106,7 +97,12 @@ namespace Nightflow.Systems
 
             float playerPush = 0f;       // sideways move the barrier forces on the player (m)
             float playerBounce = 0f;     // sideways speed the player gets from door contact (m/s)
-            int busyLanes = 0;           // lanes with a car alongside (bit per lane)
+
+            // Lanes an emergency vehicle must not shove the player into (bit per
+            // lane): room for a lane change, and time to react to what is ahead
+            int busyLanes = 0;
+            float shoveSeconds = HazardPlacement.LaneChangeDuration(playerVelocity.Forward) +
+                                 VehicleContact.ShoveReactionSeconds;
 
             foreach (var (transform, velocity, laneFollower, shape, contactState, entity) in
                 SystemAPI.Query<RefRW<WorldTransform>, RefRW<Velocity>, RefRW<LaneFollower>,
@@ -122,7 +118,7 @@ namespace Nightflow.Systems
                 var offset = new float2(math.dot(toOther, right),
                     math.dot(toOther, forward) + velocity.ValueRO.Forward * deltaTime);
 
-                if (math.abs(offset.y) < ShoveClearance)
+                if (WayThrough.BlocksChange(offset.y, playerVelocity.Forward - velocity.ValueRO.Forward, shoveSeconds))
                 {
                     busyLanes |= 1 << math.clamp(laneFollower.ValueRO.CurrentLane, 0, 31);
                     busyLanes |= 1 << math.clamp(laneFollower.ValueRO.TargetLane, 0, 31);
@@ -136,10 +132,14 @@ namespace Nightflow.Systems
                 {
                     HalfSize = otherHalfSize,
                     Velocity = new float2(velocity.ValueRO.Lateral, velocity.ValueRO.Forward)
-                });
+                }, deltaTime);
 
                 if (!contact.Touching)
                     continue;
+
+                // Cars that stay in touch are still in the same hit
+                if (contactState.ValueRO.Cooldown > 0f)
+                    contactState.ValueRW.Cooldown = VehicleContact.RepeatDelay;
 
                 bool emergency = SystemAPI.HasComponent<EmergencyVehicleTag>(entity);
 
@@ -235,9 +235,11 @@ namespace Nightflow.Systems
             bool fatal = !hitEmergency && hit.ClosingSpeed > VehicleContact.TrafficCrashSpeed;
             if (hitEmergency)
             {
-                ShoveAside(ref state, playerEntity, hit.Side.x, busyLanes);
+                // A run that is paused or idle under the autopilot loses nothing
+                bool playerDriving = !SystemAPI.HasComponent<Autopilot>(playerEntity) ||
+                                     !SystemAPI.GetComponent<Autopilot>(playerEntity).Enabled;
 
-                if (SystemAPI.HasComponent<RiskState>(playerEntity))
+                if (playerDriving && SystemAPI.HasComponent<RiskState>(playerEntity))
                 {
                     var risk = SystemAPI.GetComponentRW<RiskState>(playerEntity);
                     risk.ValueRW.Value = 0f;
@@ -248,6 +250,9 @@ namespace Nightflow.Systems
                     playerVelocity.Forward,
                     SystemAPI.GetComponent<DamageState>(playerEntity).Total,
                     SystemAPI.GetComponent<Crashable>(playerEntity).CrashThreshold);
+
+                if (!fatal || !playerDriving)
+                    ShoveAside(ref state, playerEntity, playerPos.z, playerVelocity.Forward, hit.Side.x, busyLanes, shoveSeconds);
             }
 
             // The harder of this frame's hits wins over a road hazard's
@@ -262,6 +267,7 @@ namespace Nightflow.Systems
                     Normal = hitNormal,
                     ContactPoint = hitPoint,
                     LocalNormal = math.rotate(math.inverse(playerRot), hitNormal),
+                    RoadNormal = -hit.Side,
                     Severity = hitEmergency ? VehicleContact.EmergencySeverity : VehicleContact.TrafficSeverity,
                     MassFactor = VehicleContact.VehicleMassFactor,
                     WithVehicle = true,
@@ -284,41 +290,39 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Forces the player into the next lane: away from the car that hit it,
-        /// else toward the middle of the road; the other way if that lane is
-        /// taken. With both taken the player keeps the lane.
+        /// Forces the player into the next lane, as quick as a lane change gets
+        /// at this speed. Without room on either side the player keeps the lane.
         /// </summary>
-        private void ShoveAside(ref SystemState state, Entity player, float hitSide, int busyLanes)
+        private void ShoveAside(ref SystemState state, Entity player, float playerZ, float speed,
+            float hitSide, int busyLanes, float shoveSeconds)
         {
             var steering = SystemAPI.GetComponentRW<SteeringState>(player);
             if (steering.ValueRO.ChangingLanes)
                 return;
 
+            foreach (var (transform, hazard) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<Hazard>>()
+                    .WithAll<HazardTag>())
+            {
+                if (!hazard.ValueRO.Hit &&
+                    WayThrough.BlocksChange(transform.ValueRO.Position.z - playerZ, speed, shoveSeconds))
+                {
+                    busyLanes |= 1 << math.clamp(hazard.ValueRO.Lane, 0, 31);
+                }
+            }
+
             var laneFollower = SystemAPI.GetComponentRW<LaneFollower>(player);
             int lane = laneFollower.ValueRO.CurrentLane;
-
-            int direction = hitSide != 0f
-                ? (hitSide > 0f ? -1 : 1)
-                : (lane < GameConstants.DefaultNumLanes / 2 ? 1 : -1);
-
-            if (!IsFree(lane + direction, busyLanes))
-            {
-                direction = -direction;
-                if (!IsFree(lane + direction, busyLanes))
-                    return;
-            }
+            int direction = VehicleContact.ShoveDirection(lane, GameConstants.DefaultNumLanes, hitSide, busyLanes);
+            if (direction == 0)
+                return;
 
             steering.ValueRW.ChangingLanes = true;
             steering.ValueRW.LaneChangeAborting = false;
             steering.ValueRW.LaneChangeTimer = 0f;
-            steering.ValueRW.LaneChangeDuration = ShoveDuration;
+            steering.ValueRW.LaneChangeDuration = HazardPlacement.LaneChangeDuration(speed);
             steering.ValueRW.LaneChangeDir = direction;
             laneFollower.ValueRW.TargetLane = lane + direction;
-        }
-
-        private static bool IsFree(int lane, int busyLanes)
-        {
-            return lane >= 0 && lane < GameConstants.DefaultNumLanes && (busyLanes & (1 << lane)) == 0;
         }
 
         /// <summary>

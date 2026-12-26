@@ -122,6 +122,41 @@ namespace Nightflow.Tests
             Assert.Less(seconds, 3f);
         }
 
+        [TestCase(8f, PlayerSpeed)]     // just ahead
+        [TestCase(-8f, PlayerSpeed)]    // just behind
+        [TestCase(-20f, 48f)]           // coming up from behind
+        public void NeighboursWithoutTouching_RefuseTheLaneChange(float z, float speed)
+        {
+            Assert.Less(Survival(1, Car(60f, 1), Car(z, 0, speed), Car(z, 2, speed)), WayThrough.Steps);
+        }
+
+        [Test]
+        public void SlowerCarInTheNextLane_NeedsRoomForTheWholeChange()
+        {
+            Assert.Less(Survival(0, Car(60f, 0), Car(14f, 1, 35f)), WayThrough.Steps);
+        }
+
+        [Test]
+        public void LaneChange_TakesTimeToLeaveTheOldLane()
+        {
+            Assert.Less(Survival(0, Car(12f, 0)), WayThrough.Steps);
+            Assert.AreEqual(WayThrough.Steps, Survival(0, Car(16f, 0)));
+        }
+
+        [Test]
+        public void BlocksChange_GrowsWithTheClosingSpeed()
+        {
+            Assert.IsTrue(WayThrough.BlocksChange(11.9f, 0f, 1f));
+            Assert.IsFalse(WayThrough.BlocksChange(12.1f, 0f, 1f));
+            Assert.IsTrue(WayThrough.BlocksChange(41.9f, 30f, 1f));
+            Assert.IsFalse(WayThrough.BlocksChange(42.1f, 30f, 1f));
+
+            Assert.IsTrue(WayThrough.BlocksChange(-9.9f, 30f, 1f));
+            Assert.IsFalse(WayThrough.BlocksChange(-10.1f, 30f, 1f));
+            Assert.IsTrue(WayThrough.BlocksChange(-24.9f, -10f, 1f));
+            Assert.IsFalse(WayThrough.BlocksChange(-25.1f, -10f, 1f));
+        }
+
         [Test]
         public void OutOfRangeLanes_AreIgnored()
         {

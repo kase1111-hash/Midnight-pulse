@@ -32,9 +32,9 @@ namespace Nightflow.Systems
         {
             float deltaTime = SystemAPI.Time.DeltaTime;
 
-            foreach (var (velocity, transform, laneFollower, steeringState) in
+            foreach (var (velocity, transform, laneFollower, steeringState, shape) in
                 SystemAPI.Query<RefRW<Velocity>, RefRW<WorldTransform>,
-                               RefRW<LaneFollower>, RefRW<SteeringState>>()
+                               RefRW<LaneFollower>, RefRW<SteeringState>, RefRO<CollisionShape>>()
                     .WithAll<TrafficVehicleTag>())
             {
                 float myZ = transform.ValueRO.Position.z;
@@ -44,6 +44,7 @@ namespace Nightflow.Systems
                 // =============================================================
 
                 HermiteSpline currentSpline = default;
+                float halfRoadWidth = 0f;
                 bool foundSegment = false;
 
                 foreach (var (segment, spline) in
@@ -53,6 +54,7 @@ namespace Nightflow.Systems
                     if (myZ >= segment.ValueRO.StartZ && myZ <= segment.ValueRO.EndZ)
                     {
                         currentSpline = spline.ValueRO;
+                        halfRoadWidth = segment.ValueRO.NumLanes * GameConstants.LaneWidth * 0.5f;
                         foundSegment = true;
                         break;
                     }
@@ -136,6 +138,13 @@ namespace Nightflow.Systems
 
                 velocity.ValueRW.Lateral += lateralAccel * deltaTime;
                 velocity.ValueRW.Lateral = math.clamp(velocity.ValueRO.Lateral, -MaxLateralSpeed, MaxLateralSpeed);
+
+                // A car pushed outward stops at the barrier
+                float limit = math.max(halfRoadWidth - shape.ValueRO.Size.x, 0f);
+                float outward = velocity.ValueRO.Lateral * math.sign(currentLateral);
+                float room = math.max(limit - math.abs(currentLateral), 0f);
+                if (outward * deltaTime > room)
+                    velocity.ValueRW.Lateral = math.sign(currentLateral) * room / deltaTime;
 
                 // =============================================================
                 // Update Position

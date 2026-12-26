@@ -46,7 +46,8 @@ namespace Nightflow.Systems
         /// <summary>Half the player car's length plus some air (m).</summary>
         public const float PlayerReach = 2.7f;
 
-        // SteeringSystem refuses a lane change into a lane with less room than this
+        // Room a lane change needs in the new lane (m, and s at the speed
+        // somebody closes from behind)
         public const float ChangeRoomAhead = 12f;
         public const float ChangeRoomBehind = 10f;
         public const float ChangeBehindSeconds = 1.5f;
@@ -57,6 +58,20 @@ namespace Nightflow.Systems
         private const float EntersNewLane = 0.15f;
 
         private const int Lanes = 4;
+
+        /// <summary>
+        /// True if somebody in the new lane leaves too little room for a lane
+        /// change: the window ahead is the road closed on them while the change
+        /// is under way. SteeringSystem refuses such a change.
+        /// </summary>
+        /// <param name="dz">Their position ahead of the car changing lanes (m).</param>
+        /// <param name="closing">Speed at which it closes on them (m/s); negative if they are faster.</param>
+        /// <param name="seconds">Time the lane change takes.</param>
+        public static bool BlocksChange(float dz, float closing, float seconds)
+        {
+            return dz < ChangeRoomAhead + math.max(0f, closing) * seconds &&
+                   dz > -ChangeRoomBehind - math.max(0f, -closing) * ChangeBehindSeconds;
+        }
 
         /// <summary>
         /// Index of the car that has to make room for the player to get through,
@@ -120,14 +135,12 @@ namespace Nightflow.Systems
                 RoadUser user = users[u];
                 float closing = speed - user.Speed;
                 float reach = PlayerReach + user.HalfLength + math.abs(closing) * StepSeconds * 0.5f;
-                float ahead = ChangeRoomAhead + math.max(0f, closing) * changeSeconds;
-                float behind = ChangeRoomBehind + math.max(0f, -closing) * ChangeBehindSeconds;
 
                 for (int step = 0; step <= Steps; step++)
                 {
                     float dz = user.Z - z - closing * step * StepSeconds;
                     bool touches = math.abs(dz) < reach;
-                    bool blocks = dz < ahead && dz > -behind;
+                    bool blocks = BlocksChange(dz, closing, changeSeconds);
                     if (!touches && !blocks)
                         continue;
 

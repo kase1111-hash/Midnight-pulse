@@ -84,13 +84,13 @@ namespace Nightflow.Systems
                 // Decompose into Lane Frame
                 // =============================================================
 
-                float3 localNormal = collision.ValueRO.LocalNormal;
+                float2 roadNormal = collision.ValueRO.RoadNormal;
 
                 // I_f = I · F (forward component)
-                float If = J * localNormal.z;
+                float If = J * roadNormal.y;
 
                 // I_l = I · R (lateral component)
-                float Il = J * localNormal.x;
+                float Il = J * roadNormal.x;
 
                 impulse.ValueRW.ForwardImpulse = If;
                 impulse.ValueRW.LateralImpulse = Il;
@@ -109,7 +109,7 @@ namespace Nightflow.Systems
                 // But v_f ≥ v_min (forward motion preserved). A car running into
                 // the back of this one shoves it forward by as much instead
                 float forwardChange = math.abs(If) / VirtualMass + CollisionSpeedPenalty * vImpact;
-                bool hitFromBehind = localNormal.z > 0.5f;
+                bool hitFromBehind = roadNormal.y > 0.5f;
                 velocity.ValueRW.Forward += hitFromBehind ? forwardChange : -forwardChange;
                 velocity.ValueRW.Forward = math.max(velocity.ValueRO.Forward, GameConstants.MinForwardSpeed);
 

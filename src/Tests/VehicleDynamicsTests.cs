@@ -171,6 +171,66 @@ namespace Nightflow.Tests
         }
 
         [Test]
+        public void ResumedRun_GetsBackToThePausedSpeed()
+        {
+            float v = 28f;
+            float resume = 60f;
+            int frames = 0;
+
+            while (resume > 0f && frames < 600)
+            {
+                v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, false, float.MaxValue, Dt);
+                frames++;
+            }
+
+            Assert.AreEqual(60f, v, 1e-3f);
+            Assert.Less(frames * Dt, 3f);
+        }
+
+        [Test]
+        public void ResumedRun_WaitsForTheLaneToClear()
+        {
+            float v = 28f;
+            float resume = 60f;
+
+            for (int i = 0; i < 60; i++)
+                v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, false, 30f, Dt);
+
+            Assert.AreEqual(30f, v, 1e-3f);
+            Assert.AreEqual(60f, resume);
+
+            // Slower car right ahead: held, never braked
+            Assert.AreEqual(28f, VehicleDynamics.StepResumeSpeed(28f, ref resume, 41f, false, 20f, Dt));
+        }
+
+        [Test]
+        public void ResumedRun_BrakingGoesNoLowerThanTheBrakeAllows()
+        {
+            // Below the brake's floor: still pulled up to it, and no further
+            float v = 28f;
+            float resume = 60f;
+            for (int i = 0; i < 300; i++)
+                v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, true, float.MaxValue, Dt);
+
+            Assert.AreEqual(41f, v, 1e-3f);
+            Assert.AreEqual(0f, resume);
+
+            // Above it: the brake ends the pull
+            resume = 60f;
+            Assert.AreEqual(50f, VehicleDynamics.StepResumeSpeed(50f, ref resume, 41f, true, float.MaxValue, Dt));
+            Assert.AreEqual(0f, resume);
+        }
+
+        [Test]
+        public void ResumedRun_NothingToGetBack_ChangesNothing()
+        {
+            float resume = 40f;
+
+            Assert.AreEqual(45f, VehicleDynamics.StepResumeSpeed(45f, ref resume, 30f, false, 10f, Dt));
+            Assert.AreEqual(0f, resume);
+        }
+
+        [Test]
         public void StepForward_HeldBrake_NeverPullsWithoutAPace()
         {
             // Autopilot / no run: pace 0 disables every pull, the brake still trims

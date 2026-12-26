@@ -95,6 +95,13 @@ namespace Nightflow.Components
         /// </summary>
         public float3 LocalNormal;
 
+        /// <summary>
+        /// Normal along the axes the car's speed is measured on (x = across the
+        /// road, y = along it): a car that has spun round is still slowed by
+        /// running into the one ahead.
+        /// </summary>
+        public float2 RoadNormal;
+
         /// <summary>Severity of what was hit [0, 1].</summary>
         public float Severity;
 

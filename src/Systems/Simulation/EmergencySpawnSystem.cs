@@ -202,7 +202,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(emergency, new CollisionShape
             {
                 ShapeType = CollisionShapeType.Box,
-                Size = new float3(1.0f, 0.8f, 2.5f),
+                Size = new float3(VehicleContact.EmergencyHalfWidth, 0.8f, VehicleContact.EmergencyHalfLength),
                 Offset = float3.zero
             });
             ecb.AddComponent(emergency, new VehicleContactState());

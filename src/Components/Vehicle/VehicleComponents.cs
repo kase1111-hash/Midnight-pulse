@@ -70,6 +70,12 @@ namespace Nightflow.Components
         /// <summary>Target forward speed for autopilot (m/s).</summary>
         public float TargetSpeed;
 
+        /// <summary>
+        /// Speed a resumed run still has to get back to (m/s, 0 = none): the one
+        /// it was paused at, which the autopilot could not hold in traffic.
+        /// </summary>
+        public float ResumeSpeed;
+
         /// <summary>Preferred lane index. -1 = any lane.</summary>
         public int LanePreference;
 

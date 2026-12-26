@@ -28,7 +28,9 @@ namespace Nightflow.Systems
     /// in at comfortable rates. Taking the wheel from a fast player it eases
     /// down from that speed instead of braking hard, so the handoff is seamless;
     /// while the player's run is suspended underneath (pause menu, idle) it
-    /// keeps the run's speed instead, so resuming never loses momentum.
+    /// keeps the run's speed instead, as far as traffic lets it; what it loses
+    /// comes back on resuming (Autopilot.ResumeSpeed), so a pause never sheds
+    /// momentum.
     ///
     /// A lane change it wants is asked for every frame until SteeringSystem
     /// starts it (a blocked lane, e.g. traffic alongside, only defers it; the

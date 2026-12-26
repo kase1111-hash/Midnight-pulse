@@ -57,10 +57,8 @@ namespace Nightflow.Systems
         private const float LateralResponse = 8f;         // 1/s
         private const float MaxLateralSpeed = 6f;         // m/s
 
-        // Up against the player's rear bumper: half lengths and half widths of
-        // both cars (VehicleCollisionSystem) plus a little
-        private const float BumperDistance = 4.8f;        // m
-        private const float BumperWidth = 1.9f;           // m
+        // Still up against the player's rear bumper with this much air (m)
+        private const float BumperMargin = 0.1f;
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -76,12 +74,12 @@ namespace Nightflow.Systems
             int playerLane = 0;
             int playerTargetLane = 0;
             float playerSpeed = 0f;
-            float playerSteer = 0f;
+            float2 bumperReach = float2.zero;
             Entity playerEntity = Entity.Null;
 
-            foreach (var (transform, laneFollower, velocity, input, entity) in
+            foreach (var (transform, laneFollower, velocity, drift, entity) in
                 SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>,
-                               RefRO<Velocity>, RefRO<PlayerInput>>()
+                               RefRO<Velocity>, RefRO<DriftState>>()
                     .WithAll<PlayerVehicleTag>()
                     .WithEntityAccess())
             {
@@ -90,7 +88,13 @@ namespace Nightflow.Systems
                 playerLane = laneFollower.ValueRO.CurrentLane;
                 playerTargetLane = laneFollower.ValueRO.TargetLane;
                 playerSpeed = velocity.ValueRO.Forward;
-                playerSteer = input.ValueRO.Steer;
+
+                // Centre to centre, where VehicleCollisionSystem sees them touch
+                bumperReach = VehicleContact.YawedHalfSize(
+                        new float2(VehicleContact.PlayerHalfWidth, VehicleContact.PlayerHalfLength),
+                        drift.ValueRO.YawOffset) +
+                    new float2(VehicleContact.EmergencyHalfWidth, VehicleContact.EmergencyHalfLength) +
+                    BumperMargin;
                 playerEntity = entity;
                 break;
             }
@@ -139,8 +143,8 @@ namespace Nightflow.Systems
                 // behind the bumper until one of them is out of the way
                 // (VehicleCollisionSystem deals out the hit)
                 bool onBumper = contactState.ValueRO.Hit && dF > 0f &&
-                                dF < BumperDistance + emergencySpeed * deltaTime &&
-                                math.abs(dL) < BumperWidth;
+                                dF < bumperReach.y + emergencySpeed * deltaTime &&
+                                math.abs(dL) < bumperReach.x;
                 velocity.ValueRW.Forward = onBumper ? math.min(playerSpeed, emergencySpeed) : emergencySpeed;
 
                 // =============================================================
@@ -224,8 +228,9 @@ namespace Nightflow.Systems
                     {
                         targetLane = (currentLane <= 1) ? currentLane + 1 : currentLane - 1;
 
-                        // Not into the lane the player is leaving or making for
-                        if (targetLane == playerLane || targetLane == playerTargetLane)
+                        // Not into the lane the player is making for. The one it
+                        // is leaving will be free by then
+                        if (targetLane == playerTargetLane)
                             targetLane = currentLane * 2 - targetLane;
                     }
 
@@ -345,7 +350,7 @@ namespace Nightflow.Systems
                             // =============================================================
                             // Calculate Avoidance Offset
                             // dir = -sign(d_l)
-                            // x_avoid = dir × k_a × u × w
+                            // x_avoid = dir × min(k_a × u × w, x_max)
                             // Player override: m_player = clamp(1 - |s|, 0.3, 1)
                             // =============================================================
 
@@ -356,7 +361,8 @@ namespace Nightflow.Systems
                                 dir = (emergencyLane.ValueRO.CurrentLane <= 1) ? 1f : -1f;
                             }
 
-                            float avoidOffset = dir * AvoidStrength * urgency * GameConstants.LaneWidth;
+                            float avoidOffset = dir * math.min(AvoidStrength * urgency * GameConstants.LaneWidth,
+                                VehicleDynamics.MaxYieldOffset);
 
                             // Apply player steering override
                             float playerOverride = math.clamp(1f - math.abs(input.ValueRO.Steer),
