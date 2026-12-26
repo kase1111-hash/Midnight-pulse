@@ -314,6 +314,7 @@ namespace Nightflow.Editor
             "Nightflow/GroundFog",
             "Nightflow/NeonVertexGlow",
             "Nightflow/NightSkybox",
+            MotionBlurPass.ShaderName,
             "Unlit/Color",
             "Unlit/Transparent",
         };

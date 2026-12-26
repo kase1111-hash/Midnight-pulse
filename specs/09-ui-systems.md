@@ -263,6 +263,39 @@ Deterministic via seeded PRNG and pure math
 
 ---
 
+## Settings
+
+Changes count from APPLY on; volumes can be heard while the slider moves. Key bindings are saved at once.
+
+| Tab | Settings |
+|-----|----------|
+| Controls | Steering sensitivity and deadzone, invert steering, vibration, key bindings (spec 02) |
+| Audio | Six volumes, mute in background (spec 07) |
+| Display | Quality (spec 06), full screen and V-Sync (not in browsers: the page has a full-screen button, and a browser always waits for the screen), FPS, speedometer, damage indicator, HUD scale |
+| Gameplay | Speed unit, camera shake and its intensity, motion blur (spec 06), tutorials |
+
+---
+
+## Tutorial Hints
+
+`TutorialGuide` shows one hint at a time under the top bar, naming the controls the player really uses (their key bindings, gamepad or wheel).
+
+| Hint | Learned by |
+|------|-----------|
+| Change lane | Steering into a lane change |
+| Speed up | 1.5 s on the throttle |
+| Pass other cars closely | A close pass. Staying in the next lane is not quite close enough (3.5 m, lanes are 3.6 m wide), so the hint advises to steer towards a car alongside: that lane is taken, and the car leans 0.9 m that way |
+| Brake (costs half of the risk bonus) | Braking |
+| Drift | A handbrake drift. Shown below 130 km/h and taken back at 137: faster, the handbrake can lose the car |
+| Siren behind you: hold your lane, it goes around the car by itself | An emergency vehicle that has gone past. Takes precedence while one approaches |
+
+- What a player does without being told counts too, so those who know the game see next to nothing
+- A hint stays for 9 s. One that is not followed comes back after the others. Three showings of 3 s or more, in any number of visits, are enough
+- Only while the player is driving: no hints over menus, the pause, a crash or the autopilot
+- Progress is saved. Once all hints are learned, SHOW TUTORIALS turns itself off; turned on again, it starts over
+
+---
+
 ## Warning Indicator System
 
 ### Indicators

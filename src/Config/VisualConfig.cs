@@ -227,10 +227,6 @@ namespace Nightflow.Config
         [Tooltip("Speed for max blur (km/h)")]
         public float motionBlurMaxSpeed = 250f;
 
-        [Tooltip("Blur sample count")]
-        [Range(4, 16)]
-        public int motionBlurSamples = 8;
-
         [Header("Film Grain")]
         [Tooltip("Enable film grain")]
         public bool filmGrainEnabled = true;

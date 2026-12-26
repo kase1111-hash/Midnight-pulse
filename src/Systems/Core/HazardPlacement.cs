@@ -29,6 +29,13 @@ namespace Nightflow.Systems
         public const float LaneChangeMaxDuration = 1.0f;
         public const float LaneChangeReferenceSpeed = 40f;
 
+        // At twice the sensitivity. Much more, and the tyres would slide in
+        // every lane change at the speeds the game is played at. Between these
+        // speeds (m/s) it fades out: beyond, the tyres have nothing to spare
+        public const float LaneChangeMaxQuickening = 0.15f;
+        private const float QuickeningFadeStart = 65f;
+        private const float QuickeningFadeEnd = 85f;
+
         /// <summary>A hazard keeps this far inside its lane (m).</summary>
         public const float LaneEdgeGap = 0.1f;
 
@@ -72,6 +79,20 @@ namespace Nightflow.Systems
         {
             return math.clamp(LaneChangeBaseDuration * (speed / LaneChangeReferenceSpeed),
                 LaneChangeMinDuration, LaneChangeMaxDuration);
+        }
+
+        /// <summary>
+        /// Seconds a lane change takes with a steering sensitivity above 1. The
+        /// shortest time stays the shortest, or a key held a moment too long
+        /// would take the car two lanes over; there it is the car that moves
+        /// faster (VehicleDynamics.QuickLateralSpeed).
+        /// </summary>
+        /// <param name="quickness">VehicleDynamics.SteerQuickness (0 to 1).</param>
+        public static float LaneChangeDuration(float speed, float quickness)
+        {
+            float spare = math.saturate((QuickeningFadeEnd - speed) / (QuickeningFadeEnd - QuickeningFadeStart));
+            float share = 1f - LaneChangeMaxQuickening * math.saturate(quickness) * spare;
+            return math.max(LaneChangeDuration(speed) * share, LaneChangeMinDuration);
         }
 
         /// <summary>Length of road (m) treated as one row at this speed.</summary>

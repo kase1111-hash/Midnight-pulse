@@ -94,7 +94,7 @@ Critically damped spring toward the lane target (and the lane-change blend's vel
 | Parameter | Value |
 |-----------|-------|
 | Steering trigger | 0.35 |
-| Abort threshold | 0.7 |
+| Abort threshold | 0.7 (times the steering sensitivity, if that is below 1) |
 | Base duration | 0.6 s |
 | Min duration | 0.45 s |
 | Max duration | 1.0 s |
@@ -146,7 +146,7 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Acceleration pull-back | 0.12 m per m/s² (max 1.2 m back, 0.8 m in) |
 | Speed shake | up to 0.06 m, from 45 m/s |
 | Traction shake | up to 0.12 m as usage passes 0.8 |
-| Collision Shake Intensity | 0.5 |
+| Impact shake | up to 0.5 m and 0.035 rad for 0.3 s; E_ref 40, floor 0.25 |
 
 ---
 

@@ -84,6 +84,9 @@ Shader "Nightflow/NeonWireframe"
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
 
+            // Set by GraphicsQuality: lines keep their width at any render scale
+            float _NightflowLineScale;
+
             Varyings vert(Attributes input)
             {
                 Varyings output;
@@ -111,7 +114,8 @@ Shader "Nightflow/NeonWireframe"
                 float3 bary = saturate(input.barycentricCoords);
                 float3 deltas = fwidth(bary);
                 float3 smoothing = deltas * 1.5;
-                float3 thickness = deltas * _WireThickness * 50.0;
+                float lineScale = _NightflowLineScale > 0.0 ? _NightflowLineScale : 1.0;
+                float3 thickness = deltas * _WireThickness * 50.0 * lineScale;
 
                 // Distance to each edge
                 float3 edgeDist = bary / thickness;

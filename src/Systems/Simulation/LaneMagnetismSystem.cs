@@ -321,7 +321,8 @@ namespace Nightflow.Systems
                     ForwardSpeed = speed,
                     HalfRoadWidth = halfRoadWidth,
                     SlipCoupling = slipCoupling,
-                    Yaw = driftState.ValueRO.YawOffset
+                    Yaw = driftState.ValueRO.YawOffset,
+                    Quickness = VehicleDynamics.SteerQuickness(input.ValueRO.SteerSensitivity)
                 };
 
                 for (int i = 0; i < steps; i++)

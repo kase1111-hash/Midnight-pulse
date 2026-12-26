@@ -98,6 +98,8 @@ namespace Nightflow.Input
 
         private void Update()
         {
+            GamepadButtons.Poll();
+
             if (isRebinding)
             {
                 UpdateRebinding();
@@ -181,15 +183,9 @@ namespace Nightflow.Input
                    wheelManager.Brake > 0.1f;
         }
 
-        private bool IsGamepadInput()
+        private static bool IsGamepadInput()
         {
-            // Check common gamepad buttons
-            for (int i = 0; i <= 19; i++)
-            {
-                if (UnityEngine.Input.GetKey((KeyCode)((int)KeyCode.JoystickButton0 + i)))
-                    return true;
-            }
-            return false;
+            return GamepadButtons.AnyHeld();
         }
 
         private bool HasGamepadInput()
@@ -226,15 +222,10 @@ namespace Nightflow.Input
         /// </summary>
         public bool IsActionPressed(InputAction action)
         {
-            var keys = keyboardBindings?.GetBinding(action);
-            if (keys != null &&
-                (IsHeld(keys.GetPrimaryKeyCode()) ||
-                 IsHeld(keys.GetAlternateKeyCode())))
-            {
+            if (IsKeyPressed(action))
                 return true;
-            }
 
-            return IsHeld(GetGamepadButton(action));
+            return GamepadButtons.IsHeld(GetGamepadButton(action));
         }
 
         /// <summary>
@@ -250,7 +241,7 @@ namespace Nightflow.Input
                 return true;
             }
 
-            return WentDown(GetGamepadButton(action));
+            return GamepadButtons.WentDown(GetGamepadButton(action));
         }
 
         /// <summary>
@@ -258,8 +249,12 @@ namespace Nightflow.Input
         /// </summary>
         public float GetActionAxis(InputAction action)
         {
-            if (IsActionPressed(action))
+            if (IsKeyPressed(action))
                 return 1f;
+
+            float button = GamepadButtons.Value(GetGamepadButton(action));
+            if (button > 0f)
+                return button;
 
             // Analog value, only while a gamepad is in use
             var pad = gamepadBindings?.GetBinding(action);
@@ -283,9 +278,17 @@ namespace Nightflow.Input
 
         private static bool WentDown(KeyCode key) => key != KeyCode.None && UnityEngine.Input.GetKeyDown(key);
 
-        private KeyCode GetGamepadButton(InputAction action)
+        private bool IsKeyPressed(InputAction action)
         {
-            return GamepadButtons.Resolve(gamepadBindings?.GetBinding(action)?.GamepadButton);
+            var keys = keyboardBindings?.GetBinding(action);
+            return keys != null &&
+                   (IsHeld(keys.GetPrimaryKeyCode()) ||
+                    IsHeld(keys.GetAlternateKeyCode()));
+        }
+
+        private string GetGamepadButton(InputAction action)
+        {
+            return gamepadBindings?.GetBinding(action)?.GamepadButton;
         }
 
         /// <summary>
@@ -553,18 +556,61 @@ namespace Nightflow.Input
             OnInputModeChanged?.Invoke(detectedInputMode);
         }
 
+        private const string NoBinding = "---";
+
         /// <summary>
         /// Get display name for a key binding.
         /// </summary>
         public string GetBindingDisplayName(InputAction action, bool primary = true)
         {
             var binding = keyboardBindings.GetBinding(action);
-            if (binding == null) return "---";
+            if (binding == null) return NoBinding;
 
             var key = primary ? binding.GetPrimaryKeyCode() : binding.GetAlternateKeyCode();
-            if (key == KeyCode.None) return "---";
+            if (key == KeyCode.None) return NoBinding;
 
             return GetKeyDisplayName(key);
+        }
+
+        /// <summary>
+        /// What the player has to use for an action on the device in their
+        /// hands, or the action's name if nothing is bound to it.
+        /// </summary>
+        public string GetControlName(InputAction action)
+        {
+            string key = GetBindingDisplayName(action);
+            if (key == NoBinding)
+                key = GetBindingDisplayName(action, primary: false);
+            if (key == NoBinding)
+                key = GetActionDisplayName(action);
+
+            if (detectedInputMode == InputMode.Wheel)
+            {
+                switch (action)
+                {
+                    case InputAction.SteerLeft:
+                    case InputAction.SteerRight: return "WHEEL";
+                    case InputAction.Accelerate: return "THROTTLE PEDAL";
+                    case InputAction.Brake: return "BRAKE PEDAL";
+                }
+
+                // Wheels do not agree on what their buttons are called
+                string button = GetGamepadButton(action);
+                if (GamepadButtons.Exists(button))
+                    return $"{GamepadButtons.GetDisplayName(button)} OR {key}";
+            }
+            else if (detectedInputMode == InputMode.Gamepad)
+            {
+                var pad = gamepadBindings?.GetBinding(action);
+                if (GamepadButtons.Exists(pad?.GamepadButton))
+                    return GamepadButtons.GetDisplayName(pad.GamepadButton);
+                if (pad?.GamepadAxis == "Horizontal")
+                    return "LEFT STICK";
+                if (pad?.GamepadAxis == "Vertical")
+                    return pad.GamepadAxisPositive ? "LEFT STICK UP" : "LEFT STICK DOWN";
+            }
+
+            return key;
         }
 
         /// <summary>

@@ -248,8 +248,9 @@ Steering.Failed OR Suspension.Failed
 
 ### Camera Shake Magnitude
 ```
-S = clamp(E_d / E_ref, 0, 1)
+S = lerp(0.25, 1, clamp(E_d / E_ref, 0, 1))      E_ref = 40 (a barrier at ~120 km/h)
 ```
+Every contact is felt, hence the floor. A hit shakes the camera for 0.3 s, by up to 0.5 m and 2 degrees of roll; a crash at full strength through its slow motion and shake phase (`ImpactShake`). The same strength drives the vibration of a gamepad (spec 02).
 
 ### Screen Flash Intensity
 ```

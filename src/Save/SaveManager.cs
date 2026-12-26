@@ -13,6 +13,7 @@ using UnityEngine;
 using Unity.Entities;
 using Nightflow.Components;
 using Nightflow.Config;
+using Nightflow.Rendering;
 using Nightflow.Utilities;
 
 namespace Nightflow.Save
@@ -64,8 +65,10 @@ namespace Nightflow.Save
         // ECS access
         private EntityManager entityManager;
         private EntityQuery audioConfigQuery;
+        private EntityQuery cameraSettingsQuery;
         private bool ecsInitialized;
         private bool audioSettingsPending;
+        private bool cameraSettingsPending;
 
         #region Unity Lifecycle
 
@@ -98,10 +101,15 @@ namespace Nightflow.Save
                 TryInitializeECS();
             }
 
-            // The audio entity appears a frame or more after this component
+            // The audio and camera entities appear a frame or more after this component
             if (audioSettingsPending)
             {
                 ApplyAudioSettingsToECS();
+            }
+
+            if (cameraSettingsPending)
+            {
+                ApplyCameraSettingsToECS();
             }
 
             if (autoSave && isDirty)
@@ -146,6 +154,7 @@ namespace Nightflow.Save
             {
                 entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
                 audioConfigQuery = entityManager.CreateEntityQuery(typeof(AudioConfig));
+                cameraSettingsQuery = entityManager.CreateEntityQuery(typeof(CameraSettings));
                 ecsInitialized = true;
             }
         }
@@ -319,6 +328,25 @@ namespace Nightflow.Save
             SaveAll();
         }
 
+        /// <summary>Remember which driving hints have done their job.</summary>
+        public void SaveTutorialProgress(int learned, int showings)
+        {
+            GameplaySettings gameplay = GetSettings().Gameplay;
+            gameplay.TutorialProgress = learned;
+            gameplay.TutorialShowings = showings;
+            MarkDirty();
+        }
+
+        /// <summary>
+        /// All hints have been learned: the setting turns itself off. Turned on
+        /// again, it starts over.
+        /// </summary>
+        public void FinishTutorials()
+        {
+            GetSettings().Gameplay.SetTutorials(false);
+            MarkDirty();
+        }
+
         /// <summary>
         /// Update audio settings specifically.
         /// </summary>
@@ -349,8 +377,8 @@ namespace Nightflow.Save
         {
             var settings = GetSettings();
 
-            // Audio
             ApplyAudioSettingsToECS();
+            ApplyCameraSettingsToECS();
 
             #if !UNITY_WEBGL || UNITY_EDITOR
             // Display (in a browser the page sizes the canvas, and a full screen
@@ -368,9 +396,13 @@ namespace Nightflow.Save
             }
             #endif
 
-            QualitySettings.SetQualityLevel(settings.Display.QualityLevel);
-            QualitySettings.vSyncCount = settings.Display.VSync ? 1 : 0;
-            Application.targetFrameRate = settings.Display.VSync ? -1 : settings.Display.TargetFrameRate;
+            GraphicsQuality.Apply(settings.Display.QualityLevel);
+
+            // A browser always shows frames in step with the screen; without
+            // V-sync Unity would only time them worse, by a timer
+            bool vsync = settings.Display.VSync || Application.platform == RuntimePlatform.WebGLPlayer;
+            QualitySettings.vSyncCount = vsync ? 1 : 0;
+            Application.targetFrameRate = vsync ? -1 : settings.Display.TargetFrameRate;
         }
 
         /// <summary>
@@ -394,6 +426,22 @@ namespace Nightflow.Save
             config.MuteInBackground = settings.MuteInBackground;
 
             entityManager.SetComponentData(entity, config);
+        }
+
+        /// <summary>
+        /// Apply the camera shake settings to ECS CameraSettings, where
+        /// CameraSystem reads them.
+        /// </summary>
+        private void ApplyCameraSettingsToECS()
+        {
+            cameraSettingsPending = !ecsInitialized || cameraSettingsQuery.IsEmpty;
+            if (cameraSettingsPending) return;
+
+            var gameplay = GetSettings().Gameplay;
+            cameraSettingsQuery.SetSingleton(new CameraSettings
+            {
+                ShakeScale = gameplay.CameraShake ? Mathf.Clamp01(gameplay.CameraShakeIntensity) : 0f
+            });
         }
 
         /// <summary>
@@ -1180,6 +1228,10 @@ namespace Nightflow.Save
             controls.SteeringDeadzone = Mathf.Clamp01(controls.SteeringDeadzone);
             controls.CameraSensitivity = Mathf.Clamp(controls.CameraSensitivity, 0.5f, 2f);
             controls.VibrationIntensity = Mathf.Clamp01(controls.VibrationIntensity);
+
+            // --- Gameplay ---
+            var gameplay = saveData.Settings.Gameplay;
+            gameplay.CameraShakeIntensity = Mathf.Clamp01(gameplay.CameraShakeIntensity);
 
             // --- Leaderboard entries ---
             ValidateHighScoreList(saveData.Leaderboard.AllScores);

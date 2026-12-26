@@ -30,7 +30,10 @@ namespace Nightflow.Systems
     ///   RESTART from the pause menu, when a run is left for the main menu) the
     ///   camera cuts straight to its chase position, so the fade-in reveals a
     ///   settled view.
-    /// - Impact recoil is one kick per collision, decaying exponentially.
+    /// - Impact recoil is one kick per collision, decaying exponentially, with a
+    ///   short shake (ImpactShake); the end of a run shakes longer.
+    /// - Everything that shakes the picture is scaled by the player's setting
+    ///   (CameraSettings): at 0 the camera is perfectly still.
     ///
     /// From spec:
     /// - Base FOV 55°, widening with speed
@@ -105,6 +108,10 @@ namespace Nightflow.Systems
 
         // State (single player camera)
         private float3 _recoilOffset;
+        private float _impactShake;          // strength of the shake going on
+        private float _impactShakeLeft;      // s
+        private float _impactShakeDuration;  // s
+        private quaternion _rotation;        // smoothed, without the impact shake
         private float _wobblePhase;
         private float _suspensionShakePhase;
         private float _shakeTime;
@@ -117,6 +124,10 @@ namespace Nightflow.Systems
         public void OnCreate(ref SystemState state)
         {
             _recoilOffset = float3.zero;
+            _impactShake = 0f;
+            _impactShakeLeft = 0f;
+            _impactShakeDuration = ImpactShake.Duration;
+            _rotation = quaternion.identity;
             _wobblePhase = 0f;
             _suspensionShakePhase = 0f;
             _shakeTime = 0f;
@@ -144,6 +155,7 @@ namespace Nightflow.Systems
             float totalDamage = 0f;
             float impulseMagnitude = 0f;
             float3 impulseDirection = float3.zero;
+            float hitStrength = 0f;
             float3 travelVelocity = float3.zero;
             float tractionUsage = 0f;
 
@@ -202,6 +214,7 @@ namespace Nightflow.Systems
                 {
                     impulseMagnitude = impulse.ValueRO.Magnitude;
                     impulseDirection = impulse.ValueRO.Direction;
+                    hitStrength = ImpactShake.Strength(collision.ValueRO.ImpactSpeed, collision.ValueRO.Severity);
                 }
                 break;
             }
@@ -232,8 +245,14 @@ namespace Nightflow.Systems
             bool resetUnderBlack = SystemAPI.TryGetSingleton<GameState>(out GameState flow)
                 && flow.CrashPhase == CrashFlowPhase.Reset;
             bool cut = !_initialized || (_wasCrashed && !isCrashed) || resetUnderBlack;
+            bool crashStarted = isCrashed && !_wasCrashed;
             _initialized = true;
             _wasCrashed = isCrashed;
+
+            // The player's setting (0 when camera shake is off)
+            float shakeScale = SystemAPI.TryGetSingleton<CameraSettings>(out CameraSettings settings)
+                ? math.saturate(settings.ShakeScale)
+                : 1f;
 
             if (cut)
             {
@@ -241,6 +260,7 @@ namespace Nightflow.Systems
                 _accelOffset = 0f;
                 _prevSpeed = playerSpeed;
                 _recoilOffset = float3.zero;
+                _impactShakeLeft = 0f;
             }
             else
             {
@@ -273,6 +293,19 @@ namespace Nightflow.Systems
 
             // Decay recoil (exponential, frame-rate independent)
             _recoilOffset *= math.exp(-ImpactRecoilDecay * deltaTime);
+
+            // =============================================================
+            // Impact Shake
+            // =============================================================
+
+            _impactShakeLeft = math.max(0f, _impactShakeLeft - deltaTime);
+            float impactShake = _impactShake * ImpactShake.Envelope(_impactShakeLeft, _impactShakeDuration);
+
+            // A new hit takes over from a shake that has already died down further
+            if (crashStarted)
+                StartImpactShake(1f, ImpactShake.CrashDuration, ref impactShake);
+            else if (!cut && hitStrength > impactShake)
+                StartImpactShake(hitStrength, ImpactShake.Duration, ref impactShake);
 
             // =============================================================
             // Damage Wobble
@@ -343,6 +376,10 @@ namespace Nightflow.Systems
             float shakeX = (math.sin(_shakeTime * 31.7f) * 0.6f + math.sin(_shakeTime * 57.3f) * 0.4f) * shakeAmp;
             float shakeY = (math.sin(_shakeTime * 43.1f) * 0.5f + math.sin(_shakeTime * 71.9f) * 0.5f) * shakeAmp;
             float shakeRoll = isCrashed ? 0f : math.sin(_shakeTime * 23.3f) * TractionShakeRoll * tractionEdge;
+
+            float3 impactWave = ImpactShake.Wave(_shakeTime) * impactShake;
+            shakeX += impactWave.x * ImpactShake.Distance;
+            shakeY += impactWave.y * ImpactShake.Distance;
 
             // =============================================================
             // Update Camera State
@@ -441,10 +478,10 @@ namespace Nightflow.Systems
                     + right * camera.ValueRO.LateralOffset
                     + camera.ValueRO.TargetOffset;
 
-                // Recoil, damage wobble, suspension shake, speed/traction shake
-                cameraPos += _recoilOffset;
-                cameraPos += right * (wobbleAmount + suspensionShake.x + shakeX);
-                cameraPos += up * (suspensionShake.y + shakeY);
+                // Recoil, damage wobble, suspension shake, speed/traction/impact shake
+                cameraPos += shakeScale * (_recoilOffset
+                    + right * (wobbleAmount + suspensionShake.x + shakeX)
+                    + up * (suspensionShake.y + shakeY));
 
                 camera.ValueRW.Position = cameraPos;
 
@@ -456,7 +493,7 @@ namespace Nightflow.Systems
                 quaternion targetRot = quaternion.LookRotationSafe(lookDir, up);
 
                 // Apply roll from drift + damage wobble + traction shake
-                float totalRoll = camera.ValueRO.Roll + wobbleAmount * 0.5f + shakeRoll;
+                float totalRoll = camera.ValueRO.Roll + (wobbleAmount * 0.5f + shakeRoll) * shakeScale;
                 if (math.abs(totalRoll) > 0.0001f)
                 {
                     targetRot = math.mul(targetRot, quaternion.RotateZ(totalRoll));
@@ -471,10 +508,22 @@ namespace Nightflow.Systems
                 }
                 camera.ValueRW.YawOffset = whipYaw;
 
-                camera.ValueRW.Rotation = cut
+                _rotation = cut
                     ? targetRot
-                    : math.slerp(camera.ValueRO.Rotation, targetRot, VehicleDynamics.Damp(LookResponse, deltaTime));
+                    : math.slerp(_rotation, targetRot, VehicleDynamics.Damp(LookResponse, deltaTime));
+
+                // The impact's roll is too quick for the smoothing: it goes on top
+                camera.ValueRW.Rotation = math.mul(_rotation,
+                    quaternion.RotateZ(impactWave.z * ImpactShake.Roll * shakeScale));
             }
+        }
+
+        private void StartImpactShake(float strength, float duration, ref float current)
+        {
+            _impactShake = strength;
+            _impactShakeDuration = duration;
+            _impactShakeLeft = duration;
+            current = strength;
         }
 
         /// <summary>

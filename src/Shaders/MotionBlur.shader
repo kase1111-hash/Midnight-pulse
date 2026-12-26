@@ -1,117 +1,104 @@
 // ============================================================================
-// Nightflow - Speed-Based Motion Blur Shader
-// Radial blur that intensifies with vehicle speed
+// Nightflow - Motion Blur Shader
+// Streaks the picture along the road's own motion, without a depth texture
 // ============================================================================
+//
+// The wireframe world is drawn as transparent, so there is no depth to read.
+// The shape of the road is known instead: a flat road under the camera, barriers
+// or tunnel walls at its edges, a ceiling in tunnels. That gives each pixel a
+// distance, and with the car's velocity the way it moves on screen: fast close
+// to the car, not at all at the horizon or above it, where the skyline is. The
+// player's car moves with the camera and stays sharp. Set up and run by
+// MotionBlurPass.
 
 Shader "Nightflow/PostProcess/MotionBlur"
 {
-    Properties
-    {
-        _MainTex ("Source", 2D) = "white" {}
-        _BlurStrength ("Blur Strength", Range(0, 1)) = 0.5
-        _BlurSamples ("Blur Samples", Range(4, 16)) = 8
-        _FocusPoint ("Focus Point", Vector) = (0.5, 0.5, 0, 0)
-        _FocusRadius ("Focus Radius", Range(0, 1)) = 0.3
-        _SpeedFactor ("Speed Factor", Range(0, 1)) = 0.0
-        _DirectionalBias ("Directional Bias", Vector) = (0, 1, 0, 0)
-    }
-
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" }
+        ZTest Always ZWrite Off Cull Off
 
         Pass
         {
             Name "MotionBlur"
 
             HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex Vert
             #pragma fragment Frag
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Random.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
 
-            TEXTURE2D(_MainTex);
-            SAMPLER(sampler_MainTex);
-            float4 _MainTex_TexelSize;
+            #define MAX_SAMPLES 16
 
-            float _BlurStrength;
-            float _BlurSamples;
-            float4 _FocusPoint;
-            float _FocusRadius;
-            float _SpeedFactor;
-            float4 _DirectionalBias;
+            // Everything below is in the camera's space: x right, y up, z ahead
+            float4 _BlurTravel;   // xyz: how far the camera moves while the shutter is open (m); w: which grain
+            float4 _BlurUp;       // xyz: the world's up; w: 1 / height above the road
+            float4 _BlurSide;     // xyz: the road's right; w: 0 outside, 1 in a tunnel
+            float4 _BlurWalls;    // x, y: 1 / distance to the left and right walls; z: 1 / distance to the ceiling; w: how much closer the top of a barrier is than the road behind it
+            float4 _BlurLens;     // x, y: focal lengths; z: aspect ratio
+            float4 _BlurCar;      // the car on screen: xy centre, zw half size (0 to 1)
+            float4 _BlurLimits;   // x: samples; y: longest streak (share of the screen's height); z: softness of the car's edge; w: one pixel (share of the height)
 
-            struct Attributes
+            // 1 on the player's car, 0 away from it
+            float OnCar(float2 uv)
             {
-                float4 positionOS : POSITION;
-                float2 uv : TEXCOORD0;
-            };
+                float2 outside = max(abs(uv - _BlurCar.xy) - _BlurCar.zw, 0.0);
+                outside.x *= _BlurLens.z;
+                return 1.0 - smoothstep(0.0, _BlurLimits.z, length(outside));
+            }
 
-            struct Varyings
+            // How far the world moves on screen here (0 to 1)
+            float2 ScreenMotion(float2 uv)
             {
-                float4 positionCS : SV_POSITION;
-                float2 uv : TEXCOORD0;
-            };
+                float2 ndc = uv * 2.0 - 1.0;
+                float3 ray = float3(ndc / _BlurLens.xy, 1.0);
 
-            Varyings Vert(Attributes input)
-            {
-                Varyings output;
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
-                output.uv = input.uv;
-                return output;
+                float up = dot(ray, _BlurUp.xyz);
+                float side = dot(ray, _BlurSide.xyz);
+                float road = max(-up, 0.0) * _BlurUp.w;
+                float ceiling = max(up, 0.0) * _BlurWalls.z;
+                float walls = side < 0.0 ? -side * _BlurWalls.x : side * _BlurWalls.y;
+                // Outside, nothing stands at the edge above the barriers
+                walls = lerp(min(walls, road * _BlurWalls.w), walls, _BlurSide.w);
+                float closeness = max(max(road, ceiling), walls);   // 1 / distance
+
+                return 0.5 * closeness * (ndc * _BlurTravel.z - _BlurLens.xy * _BlurTravel.xy);
             }
 
             half4 Frag(Varyings input) : SV_Target
             {
-                float2 uv = input.uv;
-                float2 center = _FocusPoint.xy;
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 uv = input.texcoord;
+                half4 sharp = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0);
 
-                // Calculate radial direction from center
-                float2 radialDir = uv - center;
-                float radialDist = length(radialDir);
+                float2 motion = ScreenMotion(uv) * (1.0 - OnCar(uv));
+                float streak = length(motion * float2(_BlurLens.z, 1.0));
+                if (streak < _BlurLimits.w)
+                    return sharp;
+                motion *= min(1.0, _BlurLimits.y / streak);
 
-                // Focus area (no blur in center)
-                float focusMask = smoothstep(_FocusRadius, _FocusRadius + 0.2, radialDist);
-
-                // Add directional bias (for forward motion feel)
-                float2 biasDir = normalize(_DirectionalBias.xy);
-                float directionalMask = dot(normalize(radialDir + 0.001), biasDir) * 0.5 + 0.5;
-
-                // Combined blur amount based on speed
-                float blurAmount = _BlurStrength * _SpeedFactor * focusMask;
-                blurAmount *= 0.5 + directionalMask * 0.5;
-
-                // Sample direction (radial outward)
-                float2 blurDir = normalize(radialDir + 0.001) * blurAmount;
-
-                // Accumulate samples
-                float3 color = float3(0, 0, 0);
-                float totalWeight = 0;
-                int samples = (int)_BlurSamples;
-
-                [unroll(16)]
-                for (int i = 0; i < samples; i++)
+                // A different start for each pixel turns the steps between the
+                // samples into fine grain
+                float jitter = InterleavedGradientNoise(input.positionCS.xy, (int)_BlurTravel.w);
+                int count = clamp((int)_BlurLimits.x, 2, MAX_SAMPLES);
+                float3 sum = sharp.rgb * 0.001;
+                float total = 0.001;
+                for (int i = 0; i < count; i++)
                 {
-                    float t = (float)i / (float)(samples - 1) - 0.5;
-                    float2 sampleUV = uv + blurDir * t;
-
-                    // Weight falloff
-                    float weight = 1.0 - abs(t) * 0.5;
-
-                    color += SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, sampleUV).rgb * weight;
-                    totalWeight += weight;
+                    float2 at = uv + motion * ((i + jitter) / count - 0.5);
+                    float weight = 1.0 - OnCar(at);   // the car leaves no trail
+                    sum += SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, at, 0).rgb * weight;
+                    total += weight;
                 }
 
-                color /= totalWeight;
-
-                // Slight vignette enhancement during blur
-                float vignette = 1.0 - radialDist * radialDist * 0.3 * _SpeedFactor;
-                color *= vignette;
-
-                return half4(color, 1);
+                return half4(sum / total, sharp.a);
             }
-
             ENDHLSL
         }
     }
+
+    Fallback Off
 }

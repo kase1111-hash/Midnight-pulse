@@ -86,6 +86,12 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
+        <!-- Driving hint for new players (TutorialController) -->
+        <ui:VisualElement name="tutorial-hint" class="tutorial-hint hidden">
+            <ui:Label name="tutorial-title" class="tutorial-title" />
+            <ui:Label name="tutorial-detail" class="tutorial-detail" />
+        </ui:VisualElement>
+
         <!-- Notification Popup Container -->
         <ui:VisualElement name="notification-container" class="notification-container">
             <!-- Dynamic notifications will be added here -->

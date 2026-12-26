@@ -37,7 +37,6 @@ namespace Nightflow.Systems
         // VehicleDynamics (the in-lane lean hands over to a lane change there)
         // and the speed-aware duration in HazardPlacement (hazard fairness uses
         // the same lane-change time).
-        private const float AbortThreshold = 0.7f;
         private const float BaseDuration = HazardPlacement.LaneChangeBaseDuration;
         private const int NumLanes = 4;
 
@@ -164,8 +163,8 @@ namespace Nightflow.Systems
 
                     // Check for abort (counter-steer)
                     int dir = steeringState.ValueRO.LaneChangeDir;
-                    bool counterSteer = (dir > 0 && steerInput < -AbortThreshold) ||
-                                       (dir < 0 && steerInput > AbortThreshold);
+                    bool counterSteer = -dir * steerInput >
+                                        VehicleDynamics.AbortThreshold(input.ValueRO.SteerSensitivity);
 
                     if (counterSteer && t < 0.5f)
                     {
@@ -236,7 +235,8 @@ namespace Nightflow.Systems
                                     VehicleDynamics.GripShare(
                                         health.Tires, failures.HasFailed(ComponentFailures.Tires),
                                         health.Suspension, failures.HasFailed(ComponentFailures.Suspension))))
-                                : HazardPlacement.LaneChangeDuration(mySpeed);
+                                : HazardPlacement.LaneChangeDuration(mySpeed,
+                                    VehicleDynamics.SteerQuickness(input.ValueRO.SteerSensitivity));
 
                             // Check if lane is blocked
                             bool isBlocked = IsLaneBlocked(myZ, mySpeed, duration, targetLane, ref blockers);

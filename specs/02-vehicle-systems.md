@@ -145,7 +145,7 @@ A lane change is refused while a car or hazard in the target lane is within `12 
 | Parameter | Value |
 |-----------|-------|
 | Steering trigger | 0.35 |
-| Abort threshold | 0.7 |
+| Abort threshold | 0.7 (times the steering sensitivity, if that is below 1) |
 | Base duration | 0.6 s |
 | Min duration | 0.45 s |
 | Max duration | 1.0 s |
@@ -271,10 +271,24 @@ k_slip <- k_slip x (1 + 0.6 x D_rear)
 - Drift resistance
 - Lane edge rumble
 
+### Gamepad Vibration
+`GamepadRumble` feels what the car goes through, `Rumble` mixes the two motors, `GamepadMotors` drives them (browsers: `NightflowGamepad.jslib`; Windows: XInput; elsewhere there is none).
+
+| Event | Strong motor | Weak motor |
+|-------|--------------|------------|
+| Hit | Strength of the impact shake (spec 05), fading over 0.25 s | 0.7x of that |
+| Crash | 1, fading over 0.9 s | 0.7 |
+| Tyre usage 0.85 to 1.4 | up to 0.25 | up to 0.6: the edge can be felt before the car lets go |
+| Handbrake drift | None | 0.35 |
+
+Only the pad last touched, and only while the player is driving with it: the autopilot, the menus, a window in the background, a second pad and one lying next to the keyboard stay still.
+
 ### Input Binding
 - Full rebinding support via InputBindingManager
 - Configurable deadzones
-- Analog sensitivity curves
+- Analog sensitivity curves: `steer = |input|^1.5 x sensitivity`, limited to 1
+- A sensitivity above 1 also makes lane changes quicker, since a key is always at full lock: at 2, the car goes sideways at up to 8 m/s instead of 6 (`VehicleDynamics.QuickLateralSpeed`) and the change takes 15% less time (`HazardPlacement.LaneChangeMaxQuickening`, never below 0.45 s). Half a lane takes 12 to 20% less time up to 60 m/s; from 65 to 85 m/s the gain fades out, because the tyres have nothing to spare there. On a straight the tyres work no harder than the warning allows; in bends they are up to 0.15 closer to their limit, but it never takes a car past it that would have held
+- A sensitivity below 1 lowers the counter-steer that takes a lane change back (0.7 at 1) by the same share, so it stays within reach
 
 ---
 

@@ -30,7 +30,6 @@ namespace Nightflow.Systems
         private const float TunnelAmbientReduction = 0.3f;
 
         // Camera squeeze parameters
-        private const float SqueezeVignetteBoost = 0.2f;
         private const float SqueezeFOVReduction = 5f;
 
         [BurstCompile]
@@ -120,15 +119,6 @@ namespace Nightflow.Systems
                     tunnelBlend = lighting.ValueRO.TunnelBlend;
                     break;
                 }
-
-                // Increase vignette in tunnel (squeeze effect)
-                float baseVignette = 0.3f;
-                float tunnelVignette = baseVignette + tunnelBlend * SqueezeVignetteBoost;
-                renderState.ValueRW.Vignette = math.lerp(
-                    renderState.ValueRO.Vignette,
-                    tunnelVignette,
-                    5f * deltaTime
-                );
 
                 // Reduce ambient intensity in tunnel
                 float tunnelAmbient = 0.05f * (1f - tunnelBlend * 0.7f);

@@ -361,6 +361,42 @@ namespace Nightflow.Tests
         }
 
         [Test]
+        public void LaneChange_HighestSensitivity_QuickerAtEveryRoadSpeed()
+        {
+            // Regression: only the lane change's timer ran faster, the car was
+            // held to its old speed sideways and could not follow
+            for (float v = 25f; v <= 60f; v += 5f)
+            {
+                float normal = SecondsToHalfALane(v, 0f), quick = SecondsToHalfALane(v, 1f);
+                Assert.Less(quick, normal * 0.92f, $"{v} m/s");
+            }
+        }
+
+        [Test]
+        public void LaneChange_HighestSensitivity_NoTyreWarningBelow85()
+        {
+            // Regression: every lane change squealed and warned at 49 to 60 m/s
+            for (float v = 25f; v <= 85f; v += 2.5f)
+                Assert.Less(RunLaneChange(v, 0f, Dt, 3f, 1, 1f, quickness: 1f).MaxUsage, 0.75f, $"{v} m/s");
+
+            // Where the tyres are short of grip it makes no difference
+            foreach (float v in new[] { 100f, 110f, 120f })
+            {
+                Assert.AreEqual(RunLaneChange(v, 0f, Dt, 3f, 1).MaxUsage,
+                    RunLaneChange(v, 0f, Dt, 3f, 1, quickness: 1f).MaxUsage, 0.1f, $"{v} m/s");
+            }
+        }
+
+        private static float SecondsToHalfALane(float speed, float quickness)
+        {
+            float halfway = (LaneCentre(1) + LaneCentre(2)) * 0.5f;
+            float seconds = Dt;
+            while (seconds < 3f && RunLaneChange(speed, 0f, Dt, seconds, 1, quickness: quickness).Lateral.Offset < halfway)
+                seconds += Dt;
+            return seconds;
+        }
+
+        [Test]
         public void LaneChange_IsFrameRateIndependent()
         {
             var slow = RunLaneChange(100f, 0f, 1f / 30f, 3f, 1);
@@ -1015,13 +1051,13 @@ namespace Nightflow.Tests
         private static LaneChangeResult RunLaneChange(float speed, float curvature, float frameTime,
             float seconds, int direction, float heldSteer = 0f, bool leanedAtStart = false,
             int fromLane = 1, bool autopilot = false, float yieldRequest = 0f, float forkExitAt = -1f,
-            float yieldBefore = float.NaN)
+            float yieldBefore = float.NaN, float quickness = 0f)
         {
             float from = LaneCentre(fromLane);
             float to = LaneCentre(fromLane + direction);
             float duration = autopilot
                 ? AutopilotLogic.LaneChangeDuration(speed, GameFlowLogic.SuspendedRunHoldSpeed(1f))
-                : HazardPlacement.LaneChangeDuration(speed);
+                : HazardPlacement.LaneChangeDuration(speed, quickness);
             float magnetism = math.clamp(math.sqrt(speed / 40f), 0.75f, 1.25f) * (autopilot ? 1.5f : 1f);
             float grip = VehicleDynamics.GripLimit(speed, 1f, false, 1f, false, false, autopilot);
             float lean = leanedAtStart ? VehicleDynamics.InLaneOffset(heldSteer) : 0f;
@@ -1105,7 +1141,8 @@ namespace Nightflow.Tests
                     ForwardSpeed = speed,
                     HalfRoadWidth = GameConstants.RoadWidth * 0.5f,
                     SlipCoupling = 0f,
-                    Yaw = drift.YawOffset
+                    Yaw = drift.YawOffset,
+                    Quickness = quickness
                 };
 
                 int n = VehicleDynamics.SubSteps(frameTime, out float h);

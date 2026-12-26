@@ -284,6 +284,9 @@ namespace Nightflow.Systems
                 Mode = 0
             });
 
+            // SaveManager writes the player's setting into it
+            ecb.AddComponent(cameraEntity, new CameraSettings { ShakeScale = 1f });
+
             ecb.AddComponent(cameraEntity, new WorldTransform
             {
                 Position = playerPos - new float3(0, -3f, 8f),

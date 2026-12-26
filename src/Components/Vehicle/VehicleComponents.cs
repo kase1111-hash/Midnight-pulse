@@ -25,6 +25,13 @@ namespace Nightflow.Components
         /// <summary>Steering input [-1, 1]. Negative = left, positive = right.</summary>
         public float Steer;
 
+        /// <summary>
+        /// The steering sensitivity setting [0.5, 2], already part of Steer. A
+        /// key is always at full lock, so what a setting above 1 does for a
+        /// keyboard is VehicleDynamics.SteerQuickness. 0 counts as 1.
+        /// </summary>
+        public float SteerSensitivity;
+
         /// <summary>Throttle input [0, 1]. Controls acceleration.</summary>
         public float Throttle;
 

@@ -150,6 +150,16 @@ namespace Nightflow.Components
     }
 
     /// <summary>
+    /// The player's camera settings, written by SaveManager and read by
+    /// CameraSystem.
+    /// </summary>
+    public struct CameraSettings : IComponentData
+    {
+        /// <summary>Strength of everything that shakes the picture: 0 (off) to 1.</summary>
+        public float ShakeScale;
+    }
+
+    /// <summary>
     /// Camera behavior modes.
     /// </summary>
     public enum CameraMode : byte

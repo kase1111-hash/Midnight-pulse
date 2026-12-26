@@ -129,7 +129,8 @@ Any static host works; no special response headers are needed. Saves and setting
 ### What differs in the browser
 
 - Escape leaves full screen, so **P** pauses. Backspace goes back in menus
-- There is no Quit entry, no resolution or full-screen setting (the page has a full-screen button), and no steering-wheel force feedback
+- There is no Quit entry, no resolution, full-screen or V-Sync setting (the page has a full-screen button, and a browser always waits for the screen), and no steering-wheel force feedback
+- Gamepads vibrate where the browser supports it (Chrome, Edge, Safari)
 - Sound starts after the first click or key press, and stops while the tab is hidden
 
 ## Project Architecture

@@ -74,6 +74,9 @@ namespace Nightflow.Systems
 
         /// <summary>Car yaw relative to the lane (rad), for the drift slip coupling.</summary>
         public float Yaw;
+
+        /// <summary>How quick the player has set the steering (0 to 1), see SteerQuickness.</summary>
+        public float Quickness;
     }
 
     /// <summary>
@@ -240,6 +243,12 @@ namespace Nightflow.Systems
         /// <summary>Steering past this starts a lane change (SteeringSystem).</summary>
         public const float LaneChangeSteerThreshold = 0.35f;
 
+        /// <summary>
+        /// Steering the other way past this, at a sensitivity of 1, takes a lane
+        /// change back while it is less than half done (see AbortThreshold).
+        /// </summary>
+        public const float AbortSteerThreshold = 0.7f;
+
         /// <summary>How far analog steering below the lane-change threshold leans the car (m).</summary>
         public const float InLaneOffsetMax = 0.9f;
 
@@ -251,6 +260,9 @@ namespace Nightflow.Systems
 
         /// <summary>Lateral speed limit while the tyres grip (m/s).</summary>
         public const float MaxGripLateralSpeed = 6f;
+
+        /// <summary>How much faster than that the quickest steering goes sideways (m/s).</summary>
+        public const float QuickLateralSpeed = 2f;
 
         /// <summary>Lateral speed limit while sliding past the limit (m/s).</summary>
         public const float MaxSlideLateralSpeed = 10f;
@@ -759,6 +771,24 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
+        /// How much quicker than normal the car changes lanes: 0 up to a steering
+        /// sensitivity of 1, 1 at 2 (PlayerInput.SteerSensitivity).
+        /// </summary>
+        public static float SteerQuickness(float sensitivity)
+        {
+            return math.saturate(sensitivity - 1f);
+        }
+
+        /// <summary>
+        /// Counter-steering that takes a lane change back. A sensitivity below 1
+        /// limits how far the player can steer, so it lowers this as well.
+        /// </summary>
+        public static float AbortThreshold(float sensitivity)
+        {
+            return AbortSteerThreshold * (sensitivity > 0f ? math.min(sensitivity, 1f) : 1f);
+        }
+
+        /// <summary>
         /// One lateral integration step (call with a SubSteps() step): critically
         /// damped lane spring toward the moving target, grip-limited, plus the
         /// drift slip coupling and the barrier push.
@@ -785,7 +815,7 @@ namespace Nightflow.Systems
 
             float limit = drifting
                 ? MaxDriftLateralSpeed
-                : (state.Usage > 1f ? MaxSlideLateralSpeed : MaxGripLateralSpeed);
+                : (state.Usage > 1f ? MaxSlideLateralSpeed : MaxGripLateralSpeed + QuickLateralSpeed * input.Quickness);
 
             float previous = math.abs(state.Velocity);
             float next = state.Velocity + accel * h;

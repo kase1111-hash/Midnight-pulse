@@ -143,7 +143,16 @@ namespace Nightflow.Save
         [Range(0f, 1f)] public float CameraShakeIntensity = 1f;
         public bool MotionBlur = true;
         public bool Tutorials = true;
+        public int TutorialProgress = 0;   // TutorialGuide.Learned
+        public int TutorialShowings = 0;   // TutorialGuide.Showings
         public GameMode LastPlayedMode = GameMode.Nightflow;
+
+        /// <summary>Turn the driving hints on or off. Turned on, they start over.</summary>
+        public void SetTutorials(bool on)
+        {
+            if (on != Tutorials) TutorialProgress = TutorialShowings = 0;
+            Tutorials = on;
+        }
     }
 
     /// <summary>

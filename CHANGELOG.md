@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `build/build-webgl.sh` and `build/build-webgl.ps1` build the game for the browser from `src/` alone: they generate a Unity 2022.3 project, and `NightflowWebGLBuild` creates the scene, configs, URP asset and player settings. The build stops if the scene is incomplete instead of producing a black page. See [build/README.md](build/README.md)
 - Web page template with a loading screen, a start button (browsers allow sound and keyboard capture only after a click) and full screen
 - `WireframeMeshBuilder` - Bakes triangle edges into the mesh, because WebGL 2 has no geometry shaders. The wireframe shaders look the same on every platform. Covered by `WireframeMeshBuilderTests`
-- `GamepadButtons` - Button numbering for browsers and for XInput. Covered by `GamepadButtonsTests`
+- `GamepadButtons` - Reads gamepads straight from the browser (`NightflowGamepad.jslib`), with analog triggers and the D-pad, and by XInput's numbering elsewhere. Covered by `GamepadButtonsTests`
 
 #### Sound and Music
 - The game has sound. Everything is synthesized in code when it starts (`src/Audio/Synth/`), so there are no recordings to add or license; an `AudioClipCollection` can still replace any of it. See [specs/07-audio.md](specs/07-audio.md)
@@ -28,6 +28,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Browser: tunnel echo, a limiter, and silence in a hidden tab (`NightflowAudio.jslib`)
 - Settings: an INTERFACE volume, and volume changes can be heard while the slider moves
 - `AudioTests`
+
+#### Settings That Work
+Several entries on the settings screen were saved but changed nothing. Now they do:
+- **CAMERA SHAKE** and **SHAKE INTENSITY** scale every shake of the camera; hits and crashes now shake it, by how hard they are (`ImpactShake`)
+- **MOTION BLUR** - A blur of its own that works without depth, also in browsers: the road streaks past and the car stays sharp (`MotionBlurPass`)
+- **QUALITY** - Low to Ultra change resolution, line smoothing and effects (`GraphicsQuality`). High looks as before
+- **VIBRATION** - Gamepads vibrate on hits, in crashes, in drifts and near the grip limit, in browsers and on Windows (`GamepadRumble`)
+- **STEERING SENSITIVITY** above 1.0 makes a difference on a keyboard: lane changes are quicker. Below 0.7 a lane change can be taken back again
+- Gamepad triggers work in browsers, where Unity does not report them
+- **SHOW TUTORIALS** - Driving hints for new players, one at a time, with their own key bindings. Each goes away once the player has done what it says (`TutorialGuide`)
+- V-SYNC is not shown in browsers, which always wait for the screen
+- `SettingsTests`
 
 #### Traffic Collisions
 - **VehicleCollisionSystem** - Traffic and emergency vehicles are solid. Hitting traffic dents the car by closing speed and wrecks it above 25 m/s (`CrashReason.VehicleCollision`, "TRAFFIC COLLISION" on the summary screen). Emergency vehicles shove the player into the next lane and wipe the risk multiplier; they only wreck a player who is braking, slower than 20 m/s or more than 60% damaged (spec 04)
@@ -58,6 +70,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Hazard.Lane` (lane stored at spawn) and `ScoreSummary.HazardsHit`
 
 ### Fixed
+
+#### Effects
+- Two systems wrote the motion blur, colour fringe and vignette values, and the last one to run won; the darker edges in tunnels were lost that way. `PostProcessingSyncSystem` is now the only one
 
 #### Browser Version (WebGL 2)
 - Neon wires exploded into white blobs with multisampling: pixels shaded just outside a triangle have negative edge coordinates, and the glow grew without limit there

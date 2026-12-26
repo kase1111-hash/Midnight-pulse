@@ -69,7 +69,8 @@ namespace Nightflow.Systems
 
             // Apply deadzone and sensitivity curves
             // TODO: Add per-device deadzone profiles — DualSense triggers have different feel than Xbox
-            float processedSteer = ProcessSteerInput(rawSteer);
+            float processedSteer = ShapeSteer(invertSteering ? -rawSteer : rawSteer,
+                steerDeadzone, steerExponent, steerSensitivity);
             float processedThrottle = ApplyDeadzone(rawThrottle, triggerDeadzone);
             float processedBrake = ApplyDeadzone(rawBrake, triggerDeadzone);
 
@@ -89,6 +90,7 @@ namespace Nightflow.Systems
                     // writes its own control values later this frame. The handoff
                     // decision belongs to GameStateSystem.
                     input.ValueRW.Steer = 0f;
+                    input.ValueRW.SteerSensitivity = 1f;
                     input.ValueRW.Throttle = 0f;
                     input.ValueRW.Brake = 0f;
                     input.ValueRW.Handbrake = false;
@@ -97,6 +99,7 @@ namespace Nightflow.Systems
                 {
                     // Normal player control mode
                     input.ValueRW.Steer = processedSteer;
+                    input.ValueRW.SteerSensitivity = steerSensitivity;
                     input.ValueRW.Throttle = processedThrottle;
                     input.ValueRW.Brake = processedBrake;
                     input.ValueRW.Handbrake = handbrake;
@@ -196,31 +199,23 @@ namespace Nightflow.Systems
         /// Processes steering input with deadzone and non-linear sensitivity curve.
         /// Uses exponential curve for fine control at low deflections.
         /// </summary>
-        private float ProcessSteerInput(float raw)
+        /// <param name="raw">Stick, wheel or key (-1 to 1).</param>
+        public static float ShapeSteer(float raw, float deadzone, float exponent, float sensitivity)
         {
-            // Apply inversion if enabled
-            if (invertSteering)
-            {
-                raw = -raw;
-            }
-
             // Apply deadzone
-            float deadzoned = ApplyDeadzone(raw, steerDeadzone);
+            float deadzoned = ApplyDeadzone(raw, deadzone);
 
             // Apply non-linear sensitivity curve: sign(x) * |x|^exponent
             // This gives fine control at small deflections, aggressive at full throw
-            float sign = math.sign(deadzoned);
-            float magnitude = math.abs(deadzoned);
-            float curved = sign * math.pow(magnitude, steerExponent);
+            float curved = math.pow(math.abs(deadzoned), exponent) * sensitivity;
 
-            // Apply sensitivity multiplier
-            return math.clamp(curved * steerSensitivity, -1f, 1f);
+            return math.sign(deadzoned) * math.min(curved, 1f);
         }
 
         /// <summary>
         /// Applies deadzone to an input value, remapping the remaining range to [0, 1].
         /// </summary>
-        private float ApplyDeadzone(float value, float deadzone)
+        private static float ApplyDeadzone(float value, float deadzone)
         {
             float sign = math.sign(value);
             float magnitude = math.abs(value);

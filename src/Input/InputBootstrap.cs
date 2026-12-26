@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Input Bootstrap
-// Ensures InputBindingManager and wheel support are created at game start
+// Ensures InputBindingManager, gamepad vibration and wheel support are created at game start
 // ============================================================================
 
 using UnityEngine;
@@ -42,6 +42,14 @@ namespace Nightflow.Input
                 var bindingGo = new GameObject("[InputBindingManager]");
                 bindingGo.AddComponent<InputBindingManager>();
                 Log.System("InputBootstrap", "Created InputBindingManager");
+            }
+
+            // Create GamepadRumble for the vibration of gamepads
+            if (GamepadRumble.Instance == null)
+            {
+                var rumbleGo = new GameObject("[GamepadRumble]");
+                rumbleGo.AddComponent<GamepadRumble>();
+                Log.System("InputBootstrap", "Created GamepadRumble");
             }
 
             #if !UNITY_WEBGL || UNITY_EDITOR

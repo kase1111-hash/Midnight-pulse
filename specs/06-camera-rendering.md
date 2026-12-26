@@ -34,6 +34,7 @@
 | Effect | Trigger |
 |--------|---------|
 | Impact Recoil | Collision impulse: one kick per collision, decaying exponentially |
+| Impact Shake | Every hit, by its damage energy (spec 05); the whole crash sequence |
 | Procedural Shake | Rough road, construction, suspension damage |
 | Damage Wobble | Accumulated damage |
 | Tunnel Squeeze | Entering tunnel segments |
@@ -42,6 +43,8 @@
 | Crash Slow Motion | 0.3x on impact easing back to 1x (TimeScaleDriver) while the camera pulls out |
 
 All motion exponentially damped per axis (frame-rate independent).
+
+Two settings scale every shake, the recoil and the rolls above: CAMERA SHAKE turns them off, SHAKE INTENSITY sets how much is left (`CameraSettings.ShakeScale`). Framing (FOV, pull-back, heading) is not affected.
 
 ### Default Parameters
 
@@ -56,7 +59,7 @@ All motion exponentially damped per axis (frame-rate independent).
 | Max Look Ahead | 15 m |
 | Heading / Distance / Height / FOV response | 6 / 4 / 4 / 3 per s |
 | Rotation response | 10 per s |
-| Collision Shake Intensity | 0.5 |
+| Collision Shake Intensity | 0.5 m |
 | Collision Shake Duration | 0.3 s |
 
 ---
@@ -140,10 +143,32 @@ CityLightingState { WindowLightDensity: float, NeonIntensity: float }
 ### Effects
 | Effect | Configuration |
 |--------|---------------|
-| Motion Blur | Intensity proportional to speed^2 |
+| Motion Blur | Intensity proportional to speed^2, from ~80 km/h |
 | Bloom | Additive glow for lights |
 | Chromatic Aberration | Subtle at high speed |
 | Vignette | Subtle darkening at edges |
+
+`PostProcessingSyncSystem` is the only one that writes motion blur, chromatic aberration and vignette.
+
+### Motion Blur
+URP's motion blur reads depth, and the wireframe world has none: it is drawn as transparent. `MotionBlurPass` works the distances out from the shape of the road instead: a flat road below the camera, walls at its edges, 8.7 m from the middle (outside only as high as the barriers), a ceiling in tunnels. With the car's velocity that gives each pixel its own motion, fast close to the car and none at the horizon. The skyline, moon and stars above it stay sharp.
+
+- The player's car moves with the camera and stays sharp
+- It runs before bloom, so bright lines streak and then glow
+- Streaks are 12% of the screen's height at most, and shorter in slow motion
+- MOTION BLUR on the settings screen turns it off
+
+### Quality Levels
+Nothing in the game is lit, so Unity's own quality levels change next to nothing. The QUALITY setting (`GraphicsQuality`) changes what costs time:
+
+| Level | Resolution | Line smoothing | Blur samples | Grain and colour fringes | Smooth glow |
+|-------|-----------|----------------|--------------|--------------------------|-------------|
+| Low | 70% | None | 6 | No | No |
+| Medium | 85% | 2x | 8 | Yes | No |
+| High (default) | 100% | 4x | 12 | Yes | No |
+| Ultra | 140% | 4x | 16 | Yes | Yes |
+
+Resolution is per side. Lines keep their width on screen at every level.
 
 ### Crash Flash
 - Flash-in: 0.05s

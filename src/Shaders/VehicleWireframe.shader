@@ -86,6 +86,9 @@ Shader "Nightflow/VehicleWireframe"
                 float4 _DamageColor;
             CBUFFER_END
 
+            // Set by GraphicsQuality: lines keep their width at any render scale
+            float _NightflowLineScale;
+
             Varyings vert(Attributes input)
             {
                 Varyings output;
@@ -116,7 +119,8 @@ Shader "Nightflow/VehicleWireframe"
                 // the coordinates go negative and the glow would blow up
                 float3 bary = saturate(input.barycentricCoords);
                 float3 deltas = fwidth(bary);
-                float3 thickness = deltas * _WireThickness * 50.0;
+                float lineScale = _NightflowLineScale > 0.0 ? _NightflowLineScale : 1.0;
+                float3 thickness = deltas * _WireThickness * 50.0 * lineScale;
                 float3 edgeDist = bary / thickness;
                 float minEdgeDist = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
                 float wireIntensity = 1.0 - smoothstep(0.0, 1.0, minEdgeDist);

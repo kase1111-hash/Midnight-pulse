@@ -69,7 +69,8 @@ namespace Nightflow.Rendering
 
         // The simulation keeps a vehicle's origin half a meter above the road,
         // while its mesh stands on y = 0
-        private static readonly Matrix4x4 VehicleMeshOffset = Matrix4x4.Translate(new Vector3(0f, -0.5f, 0f));
+        public const float VehicleRideHeight = 0.5f;
+        private static readonly Matrix4x4 VehicleMeshOffset = Matrix4x4.Translate(new Vector3(0f, -VehicleRideHeight, 0f));
 
         private sealed class CachedMesh
         {

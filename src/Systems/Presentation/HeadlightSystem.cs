@@ -132,30 +132,6 @@ namespace Nightflow.Systems
                 headlight.ValueRW.Intensity = effectiveIntensity;
                 headlight.ValueRW.Range = effectiveRange;
             }
-
-            // Update render state with motion blur based on speed
-            foreach (var renderState in SystemAPI.Query<RefRW<RenderState>>())
-            {
-                // Get player speed
-                float playerSpeed = 0f;
-                foreach (var vel in SystemAPI.Query<RefRO<Velocity>>().WithAll<PlayerVehicleTag>())
-                {
-                    playerSpeed = vel.ValueRO.Forward;
-                    break;
-                }
-
-                // Motion blur intensity ∝ speed² (per spec)
-                float speedNorm = math.saturate(playerSpeed / 70f);
-                float motionBlurIntensity = speedNorm * speedNorm * 0.5f;
-
-                renderState.ValueRW.MotionBlurIntensity = motionBlurIntensity;
-
-                // Chromatic aberration increases with speed
-                renderState.ValueRW.ChromaticAberration = speedNorm * 0.02f;
-
-                // Vignette slightly increases at high speed
-                renderState.ValueRW.Vignette = 0.3f + speedNorm * 0.15f;
-            }
         }
     }
 }

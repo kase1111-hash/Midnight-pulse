@@ -175,6 +175,10 @@ namespace Nightflow.UI
             if (toggleFullscreen != null) toggleFullscreen.parent.style.display = DisplayStyle.None;
             #endif
             toggleVsync = root.Q<Toggle>("toggle-vsync");
+            #if UNITY_WEBGL && !UNITY_EDITOR
+            // A browser always waits for the screen
+            if (toggleVsync != null) toggleVsync.parent.style.display = DisplayStyle.None;
+            #endif
             dropdownQuality = root.Q<DropdownField>("dropdown-quality");
             toggleFps = root.Q<Toggle>("toggle-fps");
             toggleSpeedometer = root.Q<Toggle>("toggle-speedometer");
@@ -477,7 +481,7 @@ namespace Nightflow.UI
             settings.Gameplay.CameraShake = GetToggleValue(toggleCameraShake);
             settings.Gameplay.CameraShakeIntensity = GetSliderValue(sliderShakeIntensity, 1f);
             settings.Gameplay.MotionBlur = GetToggleValue(toggleMotionBlur);
-            settings.Gameplay.Tutorials = GetToggleValue(toggleTutorials);
+            settings.Gameplay.SetTutorials(GetToggleValue(toggleTutorials));
 
             // Apply and save
             saveManager.UpdateSettings(settings);
