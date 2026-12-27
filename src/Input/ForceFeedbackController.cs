@@ -5,7 +5,6 @@
 
 using UnityEngine;
 using Unity.Entities;
-using Unity.Mathematics;
 using Nightflow.Components;
 using Nightflow.Tags;
 

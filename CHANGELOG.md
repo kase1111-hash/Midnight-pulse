@@ -108,7 +108,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - While a very fast run was paused, the autopilot changed lanes too quickly for the speed and turned the car sideways. It takes its time there now
 - The skyline's foundations showed as a dark band where the road ran downhill; they dissolve into the glow at the horizon
 - The glow of the city in the sky had a seam to the left of the road, which bends would have brought into view
-- A steering wheel with force feedback (Windows) pushes from the side that was hit also where the road does not run along the map's axis
+- A steering wheel with force feedback (Windows) no longer takes a hit from the front for one from the side where the road has turned far to the left or right
 
 #### Damaged Cars
 - What a dent pushes down stops at the road. Before, a badly dented car sank into it

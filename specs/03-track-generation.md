@@ -86,7 +86,7 @@ Many runs are over after a minute or two, so the road must not wait that long. T
 Each segment is planned for the level and the speed the car will have when it gets there (`RoadPlan.Outlook`): the pace of the run by then, or, if that is more, halfway between the car's present speed and what the throttle could add until then.
 
 - **Bends** take at most half of the grip at that speed, past 80 m/s less and less (half a percent per m/s, down to 30 %): the rest is for lane changes. So from ~75 m/s on, bends get wider with speed
-- **After a hit** they take at most half of the grip that is left (`VehicleDynamics.GripShare`): failed tires keep 55 % of it, and for them bends get wider from ~60 m/s on. The kilometre that is built already stays as it is
+- **After a hit** they take at most half of the grip that is left (`VehicleDynamics.GripShare`): failed tires keep 55 % of it, and for them bends get wider from ~60 m/s on. The kilometre that is built already stays as it is. One hit at 100 km/h ruins the tires for the rest of the run, so this is common: on a road for a healthy car, one in five such cars was lost within a minute after a hit at 150 s, off the gas and only changing lanes every 4 s; now none is
 - **Into a bend and out of it** takes at least 1.1 s and 60 m; the curvature grows evenly on the way. A bend holds its peak for 3 s at most
 - **Crests** are wide enough to see a tire on the road 2.2 s before getting there, in bends half as wide again. **Dips** press the car down with 9 m/s² at most
 - **Heading** never strays more than 0.56 rad (32°) from +Z: world Z is how far along the road something is, everywhere in the game. Where it has strayed, the next winding stretch starts by turning back toward +Z and x = 0
