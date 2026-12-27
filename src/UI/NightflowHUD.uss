@@ -60,27 +60,24 @@
 
 /* HUD size setting: each panel scales towards the screen edge it sits on */
 .score-container { transform-origin: left top; }
-.multiplier-container { transform-origin: center top; }
 .distance-container { transform-origin: right top; }
 .left-panel { transform-origin: left top; }
 .right-panel { transform-origin: right top; }
 .bottom-bar { transform-origin: center bottom; }
-.tutorial-hint { transform-origin: center top; }
+.center-column { transform-origin: center top; }
 
 .hud-small .score-container,
-.hud-small .multiplier-container,
 .hud-small .distance-container,
 .hud-small .side-panel,
-.hud-small .tutorial-hint,
+.hud-small .center-column,
 .hud-small .bottom-bar {
     scale: 0.8 0.8;
 }
 
 .hud-large .score-container,
-.hud-large .multiplier-container,
 .hud-large .distance-container,
 .hud-large .side-panel,
-.hud-large .tutorial-hint,
+.hud-large .center-column,
 .hud-large .bottom-bar {
     scale: 1.25 1.25;
 }
@@ -93,7 +90,7 @@
 }
 
 /* ============================================================================
-   Top Bar - Score & Multiplier
+   Top Bar - Score & Distance
    ============================================================================ */
 .top-bar {
     flex-direction: row;
@@ -113,6 +110,30 @@
     -unity-font-style: bold;
     text-shadow: var(--glow-cyan);
     margin-top: var(--spacing-xs);
+}
+
+.distance-container {
+    align-items: flex-end;
+}
+
+.distance-value {
+    font-size: 20px;
+    color: var(--color-text-secondary);
+    margin-top: var(--spacing-xs);
+}
+
+/* ============================================================================
+   Center Column - Multiplier, Pop-ups, Driving Hint
+   ============================================================================ */
+/* One below the other, so that they never cover each other. Centered by the
+   layout: a translate of -50% can stay as it was worked out for the first size,
+   and is wrong then as soon as a new text makes the element wider or narrower. */
+.center-column {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: var(--spacing-md);
+    align-items: center;
 }
 
 .multiplier-container {
@@ -148,16 +169,6 @@
     transition-duration: 0.2s;
 }
 
-.distance-container {
-    align-items: flex-end;
-}
-
-.distance-value {
-    font-size: 20px;
-    color: var(--color-text-secondary);
-    margin-top: var(--spacing-xs);
-}
-
 /* ============================================================================
    Side Panels
    ============================================================================ */
@@ -167,12 +178,23 @@
     padding: var(--spacing-md);
 }
 
+/* Clear of the score, which reaches further down when it is larger */
+.hud-large .side-panel {
+    top: 106px;
+}
+
 /* Down to below the lowest line of a driving hint with a title of up to two
-   lines, which reaches over this panel in narrow windows: the warning is at the
+   lines, which reaches into this panel in narrow windows: the warning is at the
    lower end */
 .left-panel {
     left: 0;
-    height: 264px;
+    height: 280px;
+}
+
+/* Less at the large size, so that the warning ends at about the horizon there as
+   well: lower down it would hide the cars ahead in windows of 4:3 and narrower */
+.hud-large .left-panel {
+    height: 236px;
 }
 
 .right-panel {
@@ -184,7 +206,12 @@
    Damage Indicator
    ============================================================================ */
 .damage-indicator {
-    width: 120px;
+    width: 140px;
+    background-color: var(--color-bg-solid);
+    border-width: 2px;
+    border-color: var(--color-cyan);
+    border-radius: 8px;
+    padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-sm);
 }
 
 .damage-bar-container {
@@ -295,7 +322,7 @@
    ============================================================================ */
 .speedometer {
     align-items: center;
-    background-color: var(--color-bg-dark);
+    background-color: var(--color-bg-solid);
     border-width: 2px;
     border-color: var(--color-cyan);
     border-radius: 8px;
@@ -421,20 +448,23 @@
 /* ============================================================================
    Notifications
    ============================================================================ */
+/* Always has room for one pop-up, so that the hint below does not move when one
+   comes or goes. 4px more than it takes: each length is rounded to whole pixels */
 .notification-container {
-    position: absolute;
-    left: 50%;
-    top: 30%;
-    translate: -50% 0;
+    min-height: 54px;
+    padding-top: var(--spacing-sm);
     align-items: center;
 }
 
 .notification {
-    background-color: var(--color-bg-panel);
+    flex-direction: row;
+    align-items: center;
+    height: 34px;
+    background-color: var(--color-bg-solid);
     border-width: 2px;
     border-color: var(--color-cyan);
     border-radius: 8px;
-    padding: var(--spacing-sm) var(--spacing-lg);
+    padding: 0 var(--spacing-md);
     margin-bottom: var(--spacing-sm);
     opacity: 1;
     transition-duration: 0.3s;
@@ -456,25 +486,23 @@
     font-size: 18px;
     color: var(--color-cyan);
     -unity-font-style: bold;
-    text-shadow: var(--glow-cyan);
+    margin: 0;
+    padding: 0;
 }
 
 .notification-value {
     font-size: 24px;
     color: var(--color-yellow);
     -unity-font-style: bold;
-    margin-left: var(--spacing-sm);
+    margin: 0 0 0 12px;
+    padding: 0;
 }
 
 /* ============================================================================
    Tutorial Hint
    ============================================================================ */
 .tutorial-hint {
-    position: absolute;
-    left: 50%;
-    top: 15%;
-    translate: -50% 0;
-    max-width: 44%;     /* clear of the side panels in narrow windows */
+    max-width: 44%;     /* clear of the side panels down to about square windows */
     align-items: center;
     background-color: var(--color-bg-panel);
     border-left-width: 4px;

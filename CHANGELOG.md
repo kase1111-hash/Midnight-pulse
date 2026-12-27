@@ -83,6 +83,12 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 
 ### Fixed
 
+#### Displays on the HUD
+- The `MULTIPLIER UP!` pop-up stood to the right of the middle, and a driving hint moved off it when its text changed: Unity does not always work out a percentage `translate` again when an element changes its size. The multiplier shared a row with the score and moved to the right as that got longer. Multiplier, pop-up and hint now form one column, which the layout keeps in the middle, so they cannot cover each other either
+- Up to three `MULTIPLIER UP!` pop-ups piled up in front of the road ahead. Now there is one, right below the multiplier, and it stays on when the rounded multiplier jumps up again (`NotificationTests`). It no longer repeats the number: the live one is right above it, and at speed the two differed more than half of the time
+- `DAMAGE` and the speed unit were lost in front of the lit skyline. Both displays have a solid background now
+- In narrow windows, the warning on the left covered cars and wrecks ahead when the HUD size was Large. It ends at about the horizon now, as at the normal size
+
 #### Warnings on the HUD
 - `EMERGENCY VEHICLE`, `EMERGENCY APPROACHING` and every other warning could hardly be read: small red text on see-through red in front of the lit skyline, or on nothing at all under the car. It is larger now, white on a solid plate, and stands still: only the icons flash
 - `EMERGENCY APPROACHING` blinked while an emergency vehicle drove two lanes over, right at the edge of the detection cone. The cone now widens for one that has been detected

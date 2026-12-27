@@ -24,7 +24,7 @@ namespace Nightflow.UI
 
         private VisualElement hudRoot;
 
-        // Top bar elements
+        // Top bar and multiplier elements
         private Label scoreValue;
         private Label multiplierValue;
         private VisualElement multiplierFill;
@@ -88,7 +88,7 @@ namespace Nightflow.UI
 
             hudRoot = root.Q<VisualElement>("hud-root");
 
-            // Top bar
+            // Top bar and multiplier
             scoreValue = root.Q<Label>("score-value");
             multiplierValue = root.Q<Label>("multiplier-value");
             multiplierFill = root.Q<VisualElement>("multiplier-fill");
@@ -199,7 +199,8 @@ namespace Nightflow.UI
                     multiplierValue.AddToClassList("flash");
                     if (state.MultiplierFlash)
                     {
-                        onShowNotification?.Invoke("MULTIPLIER UP!", $"x{state.Multiplier:F1}", "bonus");
+                        // Without the number: the live one is right above the pop-up
+                        onShowNotification?.Invoke("MULTIPLIER UP!", null, "bonus");
                     }
                 }
                 else

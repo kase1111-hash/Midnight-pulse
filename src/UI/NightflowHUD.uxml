@@ -7,18 +7,31 @@
     <!-- Main HUD Container -->
     <ui:VisualElement name="hud-root" class="hud-root">
 
-        <!-- Top Bar: Score and Multiplier -->
-        <ui:VisualElement name="top-bar" class="top-bar">
-            <ui:VisualElement name="score-container" class="score-container">
-                <ui:Label name="score-label" text="SCORE" class="label-small" />
-                <ui:Label name="score-value" text="0" class="score-value" />
-            </ui:VisualElement>
-
+        <!-- Top Center: Multiplier, Pop-ups and Driving Hint, one below the other. First, so
+             that the other displays are drawn over it where a narrow window makes them overlap -->
+        <ui:VisualElement name="center-column" class="center-column">
             <ui:VisualElement name="multiplier-container" class="multiplier-container">
                 <ui:Label name="multiplier-value" text="x1.0" class="multiplier-value" />
                 <ui:VisualElement name="multiplier-bar" class="multiplier-bar">
                     <ui:VisualElement name="multiplier-fill" class="multiplier-fill" />
                 </ui:VisualElement>
+            </ui:VisualElement>
+
+            <!-- NotificationController adds the pop-ups here -->
+            <ui:VisualElement name="notification-container" class="notification-container" />
+
+            <!-- Driving hint for new players (TutorialController) -->
+            <ui:VisualElement name="tutorial-hint" class="tutorial-hint hidden">
+                <ui:Label name="tutorial-title" class="tutorial-title" />
+                <ui:Label name="tutorial-detail" class="tutorial-detail" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Top Bar: Score and Distance -->
+        <ui:VisualElement name="top-bar" class="top-bar">
+            <ui:VisualElement name="score-container" class="score-container">
+                <ui:Label name="score-label" text="SCORE" class="label-small" />
+                <ui:Label name="score-value" text="0" class="score-value" />
             </ui:VisualElement>
 
             <ui:VisualElement name="distance-container" class="distance-container">
@@ -92,17 +105,6 @@
                     <ui:Label name="boost-text" text="BOOST" class="status-text" />
                 </ui:VisualElement>
             </ui:VisualElement>
-        </ui:VisualElement>
-
-        <!-- Driving hint for new players (TutorialController) -->
-        <ui:VisualElement name="tutorial-hint" class="tutorial-hint hidden">
-            <ui:Label name="tutorial-title" class="tutorial-title" />
-            <ui:Label name="tutorial-detail" class="tutorial-detail" />
-        </ui:VisualElement>
-
-        <!-- Notification Popup Container -->
-        <ui:VisualElement name="notification-container" class="notification-container">
-            <!-- Dynamic notifications will be added here -->
         </ui:VisualElement>
 
         <!-- Performance Stats Panel (Debug/Dev) -->

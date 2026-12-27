@@ -16,6 +16,15 @@
 | Distance | Total distance traveled |
 | Time | Current run time |
 
+### Layout, as built
+- Left: score, damage, warnings. Right: distance, speed, lane. In the middle, one below the other in one column: multiplier, pop-ups, driving hint. At the bottom centre: `EMERGENCY APPROACHING`, `AUTOPILOT`, `BOOST`
+- The column is centred by the layout, not by a `translate` of -50%: Unity does not always work that out again when a text gets longer or shorter
+- Where a narrow window makes them overlap, the other displays are drawn over the column
+- Damage and speed are on opaque plates, like the warnings: their small text has to be read in front of the lit skyline
+- Pop-ups (`NotificationController`) stay for 2 s, up to three different ones at once. A message that is still on screen takes the new value and stays for another 2 s instead of getting a second pop-up
+- So far there is one, `MULTIPLIER UP!`, when the rounded multiplier jumps up; at high speed that happens every few seconds. It comes without the number: the live one is right above it
+- Below the multiplier there is always room for one pop-up, so the driving hint does not move when one comes or goes
+
 ---
 
 ## Design Principles
@@ -278,7 +287,7 @@ Changes count from APPLY on; volumes can be heard while the slider moves. Key bi
 
 ## Tutorial Hints
 
-`TutorialGuide` shows one hint at a time under the top bar, naming the controls the player really uses (their key bindings, gamepad or wheel).
+`TutorialGuide` shows one hint at a time in the middle, below the multiplier, naming the controls the player really uses (their key bindings, gamepad or wheel).
 
 | Hint | Learned by |
 |------|-----------|
@@ -316,7 +325,8 @@ Changes count from APPLY on; volumes can be heard while the slider moves. Key bi
 - Neither shows behind a menu or after a crash, where nobody can act on it
 - White text, 20 px or more at the reference height of 860 and normal HUD size, on an opaque plate with a red frame: warnings have to be read at a glance in front of the lit skyline and the neon road
 - The text itself never flashes, only the icons do: the one on the left at 4 Hz, the red and blue arrows at 2 Hz once the vehicle is within 100 m
-- Clear of the driving hints and the other displays at every HUD size, from ultra-wide windows down to about square ones; in upright windows a hint with a long control name or a pop-up can reach over the edge of the one on the left
+- Clear of the other displays and the words of the driving hints at every HUD size, from ultra-wide windows down to about square ones; in upright windows the one on the left is drawn over the lower lines of a driving hint
+- The one on the left ends at about the horizon. Lower down it would hide cars and wrecks ahead in narrow windows, so its panel is less high at the large size
 
 ---
 
