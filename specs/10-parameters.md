@@ -49,7 +49,7 @@ Cruising at the pace: ~195 km/h after 2 min, ~265 km/h after 3 min, ~340 km/h af
 
 > **Source:** `src/Systems/Core/VehicleDynamics.cs`, `src/Systems/Simulation/LaneMagnetismSystem.cs`, `src/Systems/Simulation/CrashSystem.cs`
 
-`grip(v) = 32 × tyres × suspension / (1 + (v / 140)²)` m/s², `load = v² × curvature / 3 + LaneLoad(v) × lane-spring acceleration` (the road leans into its bends and takes the other two thirds), `LaneLoad(v) = 0.5 × max(0, v − 20) / 40`. Usage = load / grip (smoothed at 12/s). Past usage 1 the tyre force is scaled back by the usage (the car runs wide), the alignment torque fades (`1 / (1 + 4 × excess)`) and an oversteer torque (`6 × excess × v / 40`) steps the rear out. The run ends (`LOST CONTROL`) when the slip angle passes the limit for the speed.
+`grip(v) = 32 × tyres × suspension / (1 + (v / 140)²)` m/s², `load = v² × curvature / 3 + LaneLoad(v) × sideways acceleration` (the road leans into its bends and takes the other two thirds), `LaneLoad(v) = 0.5 × max(0, v − 20) / 40`. Usage = load / grip (smoothed at 12/s). Past usage 1 the tyre force is scaled back by the usage (the car runs wide), the alignment torque fades (`1 / (1 + 4 × excess)`) and an oversteer torque (`6 × excess × v / 40`) steps the rear out. The run ends (`LOST CONTROL`) when the slip angle passes the limit for the speed.
 
 | Parameter | Value |
 |-----------|-------|
@@ -60,11 +60,37 @@ Cruising at the pace: ~195 km/h after 2 min, ~265 km/h after 3 min, ~340 km/h af
 | Handbrake grip | 35% |
 | Autopilot grip | 200% of the car's own (with the hold speed below and its calm lane changes, its dodges stay below the tyre squeal) |
 | Suspended-run hold speed | 85 m/s × √(grip share) (~63 m/s on failed tyres), never below 35 m/s; a run paused faster is brought down at 8 m/s² (the comfort rate below it is 4 m/s²) |
-| Autopilot lane change | the player's duration below 60% of the hold speed, easing to 1 s by 75% of it; above the hold speed longer in step with the speed, up to 2.5 s; asked again every frame while the lane is blocked; cooldown 1.6 s from the start of a change |
+| Autopilot lane change | the duration below (Timed Lane Change) up to 60% of the hold speed, easing to 1 s by 75% of it; above the hold speed longer in step with the speed, up to 2.5 s; asked again every frame while the lane is blocked; cooldown 1.6 s from the start of a change |
 | Traction warning | usage 0.85 (off below 0.75) |
 | Survivable slip | any below 35 m/s, easing to 0.85 rad (~49°) at 75 m/s and above |
 
-Where it bites: just holding the lane takes about half the grip, up to three quarters for a player who suddenly stays on the gas, because bends are built for the speed the car will have there (spec 03). Lane changes start to slide at ~80 m/s in the sharpest bends and at ~108 m/s on a straight, and to spin out at ~110 and ~140 m/s; handbrake drifts are survivable up to ~55 m/s.
+Where it bites: just holding the lane takes about half the grip, up to three quarters for a player who suddenly stays on the gas, because bends are built for the speed the car will have there (spec 03). Lane changes start to slide at ~78 m/s in the sharpest bends and at ~108 m/s on a straight, and to spin out at ~125 and ~140 m/s; handbrake drifts are survivable up to ~55 m/s.
+
+---
+
+## Player Steering
+
+> **Source:** `src/Systems/Core/PlayerSteering.cs`, `src/Systems/Simulation/SteeringSystem.cs`, `src/Input/SteeringKeys.cs`
+
+The driver's hands move the car while the player drives (spec 02).
+
+| Parameter | Value |
+|-----------|-------|
+| A press | past 0.35, until back below 0.28 |
+| Analog in-lane lean | up to 0.9 m below that, eased at 6/s |
+| Sideways speed | up to 8 m/s, at most a quarter of the forward speed; a quarter faster at sensitivity 2 |
+| Sideways acceleration | 70% of the grip / LaneLoad(v), 18.4 to 40 m/s²; takes up the speed asked for at 20/s |
+| Settling in a lane | brakes at 16 m/s² (24 at sensitivity 2), eases in at 5/s |
+| Going home after a lean | 4 m/s |
+| A lane crossed with the wheel held | half the speed in its middle, let go from 0.6 to 1.5 m past it |
+| Furthest ahead of the car | 2 lanes |
+| A press the other way | back to the lane the car came from; to the one beyond it within a quarter of a lane of its middle |
+| Furthest from the centre line | 6.0 m |
+| A tap waits for room | 0.6 s, up to 1.5 s if the gap opens by then |
+| Air to others | 0.25 m beside, 0.5 m in front and behind |
+| Look-ahead away from the driver's side, and for whoever comes from behind | 1.2 s |
+| Pushing past a traffic car | when something it closes in on at more than 8 m/s is less than 1 s ahead, and the gap would open less than 0.35 s before that; at least 0.3 m of doors against doors |
+| Handbrake | takes a lane change under way out of the driver's hands from 0.3 rad (17°) of yaw |
 
 ---
 
@@ -72,35 +98,33 @@ Where it bites: just holding the lane takes about half the grip, up to three qua
 
 > **Source:** `src/Systems/Simulation/LaneMagnetismSystem.cs`, `src/Systems/Core/VehicleDynamics.cs`
 
-Critically damped spring toward the lane target (and the lane-change blend's velocity, so lane changes don't lag), integrated in sub-steps of at most 1/120 s so it behaves the same at any frame rate. The in-lane lean and the emergency yield move the target's position only (their rate is never fed to the spring's damper).
+Critically damped spring toward the lane target (and the lane-change blend's velocity, so timed lane changes don't lag). It holds the car while the autopilot drives, and weakly in a handbrake slide or a drift. Integrated in sub-steps of at most 1/120 s, as the player's steering is, so both behave the same at any frame rate. The in-lane lean and the emergency yield move the target's position only (their rate is never fed to the spring's damper).
 
 | Parameter | Value |
 |-----------|-------|
 | omega | 8.0 |
 | v_ref | 40 m/s |
-| Max lateral speed | 6 m/s (10 m/s sliding, 15 m/s drifting) |
+| Max lateral speed of the spring | 6 m/s (10 m/s sliding, 15 m/s drifting) |
 | Edge stiffness | 60 |
 | Soft zone | 85% of half the road width |
-| Analog in-lane lean | up to 0.9 m below the lane-change threshold, eased at 6/s |
-| Emergency yield | moves at most 1.5 m/s, never aims within 0.5 m of the soft edge; holds still while a lane change is in flight; a change the way it points takes it over (it fades with the blend, its rate fed to the spring), one pointing back at the old lane stays applied |
+| Emergency yield | moves at most 1.5 m/s, never aims within 0.5 m of the soft edge; holds still while a timed lane change is in flight; a change the way it points takes it over (it fades with the blend, its rate fed to the spring), one pointing back at the old lane stays applied |
 | Magnetism strength | 1.0 (side damage reduces it) |
+| Fork magnetism | eases to 70% across a fork, back to 100% at 1/s after it |
 
 ---
 
-## Lane Change
+## Timed Lane Change
 
-> **Source:** `src/Systems/Simulation/LaneChangeSystem.cs`
+> **Source:** `src/Systems/Core/HazardPlacement.cs`, `src/Systems/Core/WayThrough.cs`
+
+The autopilot's, traffic's and emergency vehicles'.
 
 | Parameter | Value |
 |-----------|-------|
-| Steering trigger | 0.35 |
-| Abort threshold | 0.7 (times the steering sensitivity, if that is below 1) |
 | Base duration | 0.6 s |
 | Min duration | 0.45 s |
 | Max duration | 1.0 s |
 | Lane width | 3.6 m |
-| Fork magnetism | eases to 70% across a fork, back to 100% at 1/s after it |
-| Lane change cooldown | 0.2 s |
 | Blocking window ahead | 12 m + closing speed × lane-change time |
 | Blocking window behind | 10 m + closing speed × 1.5 s |
 
@@ -129,7 +153,7 @@ Critically damped spring toward the lane target (and the lane-change blend's vel
 
 > **Source:** `src/Systems/Presentation/CameraSystem.cs`
 
-Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` (~0.5 at 50 m/s, ~0.8 at 90 m/s, still creeping toward 1), so FOV, pull-back, blur, speed lines and audio keep building with no top speed. The camera follows the smoothed direction of travel (not the car's nose), smooths its offset rather than its world position (no speed-proportional lag), and cuts to its chase position whenever the car is reset under the black (crash, RESTART, leaving a run for the menu). All smoothing is exponential (frame-rate independent).
+Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` (~0.5 at 50 m/s, ~0.8 at 90 m/s, still creeping toward 1), so FOV, pull-back, blur, speed lines and audio keep building with no top speed. The camera follows the smoothed direction of travel (not the car's nose), smooths its offset rather than its world position (no speed-proportional lag), and cuts to its chase position whenever the car is reset under the black (crash, RESTART, leaving a run for the menu). Sideways it follows the car at 5/s, at most 1.2 m behind it, and turns with 40% of its sideways motion, so a lane change is seen as the car moving; not in a drift or a crash. All smoothing is exponential (frame-rate independent).
 
 | Parameter | Value |
 |-----------|-------|
@@ -174,7 +198,7 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Gap to the car ahead | 1.5 m, plus 0.2 s behind the player |
 | Look-ahead for a lane | 6 s, at its wanted speed or at 10 m/s more than it is doing, whichever is slower; never at less than it is doing |
 | Cars that do not count in it | those it would only reach in more than 2 s; in the lane they are leaving, after 1 s |
-| Lane change | the player's duration at that speed, 0.7 to 1 s |
+| Lane change | the timed duration at that speed, 0.7 to 1 s |
 | Settles in its new lane | until 2.5 s after the change began, unless that is blocked within 1.5 s or it would have to brake there |
 | Pulls out in front of the player | not if they are less than 10 m + closing speed x 2.5 s behind |
 | Pulls out in front of faster cars | only if they can brake behind it at 12 m/s² |

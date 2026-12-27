@@ -28,12 +28,12 @@ namespace Nightflow.Tests
         private const float LateDistance = 6000f;
         private const float LateTime = 180f;
 
-        private delegate void Edit<T>(ref T data);
+        internal delegate void Edit<T>(ref T data);
 
         #region Helpers
 
         /// <summary>The road under a place: its middle there and which way it goes and leans.</summary>
-        private struct RoadPoint
+        internal struct RoadPoint
         {
             public TrackSegmentType Type;
             public float3 Middle;
@@ -49,7 +49,7 @@ namespace Nightflow.Tests
         }
 
         /// <summary>The game as it starts, with the systems a test picks and a clock of its own.</summary>
-        private sealed class Drive : IDisposable
+        internal sealed class Drive : IDisposable
         {
             private readonly World _world = new World("Road systems");
             private readonly List<SystemHandle> _systems = new List<SystemHandle>();
@@ -792,7 +792,11 @@ namespace Nightflow.Tests
                 foreach (int lane in new[] { 0, 2 })
                 {
                     Entity wreck = drive.Entities.CreateEntity(typeof(HazardTag), typeof(Hazard), typeof(WorldTransform));
-                    drive.Entities.SetComponentData(wreck, new Hazard { Type = HazardType.CrashedCar, Severity = 1f, Lane = lane });
+                    drive.Entities.SetComponentData(wreck, new Hazard
+                    {
+                        Type = HazardType.CrashedCar, Severity = 1f, Lane = lane,
+                        LateralOffset = LaneOffset(lane), HalfSize = new float2(1f, 2.4f)
+                    });
                     drive.Entities.SetComponentData(wreck, new WorldTransform
                         { Position = new float3(LaneOffset(lane), 0f, z + 40f), Rotation = quaternion.identity });
                 }

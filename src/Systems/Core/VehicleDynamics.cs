@@ -22,7 +22,10 @@
 //
 //   grip(v) = GripBase * tyres * suspension / (1 + (v / LiftSpeed)^2)
 //   load    = CurveLoadShare * v^2 * curvature
-//           + LaneLoadFactor(v) * lane-spring acceleration
+//           + LaneLoadFactor(v) * sideways acceleration
+//
+//   The driver's hands move the car sideways (PlayerSteering), or the lane
+//   spring: under the autopilot and in a handbrake slide or a drift.
 //
 //   The car goes light as it gets faster while corners and lane changes ask
 //   for more. Past usage 1 the tyres let go: the car runs wide, the rear steps
@@ -32,7 +35,7 @@
 //   and built for the speed the car will have there (RoadPlan): holding the
 //   lane takes about half the grip, up to three quarters for a driver who
 //   suddenly stays on the gas. Lane changes on a straight slide from ~108 m/s
-//   and spin out at ~140 m/s (see VehicleDynamicsTests).
+//   and spin out from ~140 m/s (see PlayerSteeringTests).
 //
 // Every integrator here is frame-rate independent: callers split a frame into
 // SubSteps() of at most MaxSubStep, and damping uses exact exponentials. A
@@ -77,8 +80,14 @@ namespace Nightflow.Systems
         /// <summary>Car yaw relative to the lane (rad), for the drift slip coupling.</summary>
         public float Yaw;
 
-        /// <summary>How quick the player has set the steering (0 to 1), see SteerQuickness.</summary>
-        public float Quickness;
+        /// <summary>
+        /// The driver's hands move the car (PlayerSteering) and not the lane
+        /// spring; TargetOffset is then where they take it.
+        /// </summary>
+        public bool Driven;
+
+        /// <summary>What they do, if Driven.</summary>
+        public SideMotion Side;
     }
 
     /// <summary>
@@ -246,14 +255,8 @@ namespace Nightflow.Systems
         /// <summary>Lane spring natural frequency (rad/s), critically damped.</summary>
         public const float LaneOmega = 8f;
 
-        /// <summary>Steering past this starts a lane change (SteeringSystem).</summary>
+        /// <summary>Steering past this is a press that asks for a lane change (PlayerSteering).</summary>
         public const float LaneChangeSteerThreshold = 0.35f;
-
-        /// <summary>
-        /// Steering the other way past this, at a sensitivity of 1, takes a lane
-        /// change back while it is less than half done (see AbortThreshold).
-        /// </summary>
-        public const float AbortSteerThreshold = 0.7f;
 
         /// <summary>How far analog steering below the lane-change threshold leans the car (m).</summary>
         public const float InLaneOffsetMax = 0.9f;
@@ -264,11 +267,11 @@ namespace Nightflow.Systems
         /// </summary>
         public const float LeanResponse = 6f;
 
-        /// <summary>Lateral speed limit while the tyres grip (m/s).</summary>
+        /// <summary>
+        /// Lateral speed limit of the lane spring while the tyres grip (m/s). The
+        /// driver's hands have their own (PlayerSteering.SideSpeed).
+        /// </summary>
         public const float MaxGripLateralSpeed = 6f;
-
-        /// <summary>How much faster than that the quickest steering goes sideways (m/s).</summary>
-        public const float QuickLateralSpeed = 2f;
 
         /// <summary>Lateral speed limit while sliding past the limit (m/s).</summary>
         public const float MaxSlideLateralSpeed = 10f;
@@ -653,8 +656,8 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Smoothstep lane-change blend (0 = old lane, 1 = new lane) and its rate
-        /// of change (1/s) at this point of the change.
+        /// Smoothstep blend of a timed lane change (0 = old lane, 1 = new lane)
+        /// and its rate of change (1/s) at this point of the change.
         /// </summary>
         public static float LaneBlend(float timer, float duration, out float blendRate)
         {
@@ -662,24 +665,6 @@ namespace Nightflow.Systems
             float s = math.saturate(timer / d);
             blendRate = s < 1f ? 6f * s * (1f - s) / d : 0f;
             return s * s * (3f - 2f * s);
-        }
-
-        /// <summary>
-        /// Lane-change blend toward TargetLane, run backwards while the change is
-        /// being aborted. SteeringSystem mirrors the timer on an abort
-        /// (timer' = duration - timer), and because smoothstep is symmetric
-        /// (1 - λ(1 - s) == λ(s)) the blend, and so the car's lateral target,
-        /// carries on from exactly where it was, back to the original lane.
-        /// </summary>
-        public static float LaneBlend(float timer, float duration, bool aborting, out float blendRate)
-        {
-            float blend = LaneBlend(timer, duration, out blendRate);
-            if (aborting)
-            {
-                blend = 1f - blend;
-                blendRate = -blendRate;
-            }
-            return blend;
         }
 
         /// <summary>
@@ -806,30 +791,29 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Counter-steering that takes a lane change back. A sensitivity below 1
-        /// limits how far the player can steer, so it lowers this as well.
-        /// </summary>
-        public static float AbortThreshold(float sensitivity)
-        {
-            return AbortSteerThreshold * (sensitivity > 0f ? math.min(sensitivity, 1f) : 1f);
-        }
-
-        /// <summary>
-        /// One lateral integration step (call with a SubSteps() step): critically
-        /// damped lane spring toward the moving target, grip-limited, plus the
-        /// drift slip coupling and the barrier push.
+        /// One lateral integration step (call with a SubSteps() step): the driver's
+        /// hands, or a critically damped lane spring toward the moving target,
+        /// grip-limited, plus the drift slip coupling and the barrier push.
         /// </summary>
         public static void StepLateral(ref LateralState state, in LateralInputs input, float h)
         {
-            float error = state.Offset - input.TargetOffset;
-            float springAccel = input.Magnetism *
-                (-LaneOmega * LaneOmega * error - 2f * LaneOmega * (state.Velocity - input.TargetVelocity));
+            float laneAccel;
+            if (input.Driven)
+            {
+                laneAccel = PlayerSteering.Acceleration(state, input.TargetOffset, input.TargetVelocity, input.Side);
+            }
+            else
+            {
+                float error = state.Offset - input.TargetOffset;
+                laneAccel = input.Magnetism *
+                    (-LaneOmega * LaneOmega * error - 2f * LaneOmega * (state.Velocity - input.TargetVelocity));
+            }
 
-            float demand = TractionDemand(springAccel, input.CurveAccel, input.ForwardSpeed);
+            float demand = TractionDemand(laneAccel, input.CurveAccel, input.ForwardSpeed);
             state.Usage = SmoothUsage(state.Usage, TractionUsage(demand, input.Grip), h);
             state.LoadDirection = math.sign(demand);
 
-            float accel = ResolveLateralAcceleration(springAccel, input.CurveAccel, state.Usage);
+            float accel = ResolveLateralAcceleration(laneAccel, input.CurveAccel, state.Usage);
             accel += EdgeAcceleration(state.Offset, input.HalfRoadWidth);
 
             bool drifting = input.SlipCoupling > 0f;
@@ -839,9 +823,12 @@ namespace Nightflow.Systems
                 accel += input.SlipCoupling * math.sin(WrapAngle(input.Yaw - heading)) * input.ForwardSpeed;
             }
 
-            float limit = drifting
-                ? MaxDriftLateralSpeed
-                : (state.Usage > 1f ? MaxSlideLateralSpeed : MaxGripLateralSpeed + QuickLateralSpeed * input.Quickness);
+            // The driver's hands ask for no more speed than they can use
+            float limit = MaxDriftLateralSpeed;
+            if (!drifting && state.Usage > 1f)
+                limit = MaxSlideLateralSpeed;
+            else if (!drifting && !input.Driven)
+                limit = MaxGripLateralSpeed;
 
             float previous = math.abs(state.Velocity);
             float next = state.Velocity + accel * h;

@@ -63,7 +63,7 @@ Whether you're looking for a **night driving simulator** to unwind or a **vaporw
 
 | Input | Function |
 |-------|----------|
-| Analog Steer | Smoothed, lane-based steering with magnetism |
+| Analog Steer | Tap for one lane, hold to keep going, a light touch leans inside the lane. The lanes hold the car loosely |
 | Throttle | Boost above the run's pace (no top speed; speed you gain is speed you keep) |
 | Brake | Trim speed, never below 70% of the pace (halves the risk multiplier) |
 | Handbrake | Drift/spin (maintains forward velocity >= 8 m/s); riskier the faster you go |

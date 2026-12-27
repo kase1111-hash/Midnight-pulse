@@ -54,6 +54,13 @@ namespace Nightflow.Systems
         private const float MaxLookAhead = 15f;           // m
         private const float LookHeight = 0.8f;            // m above the car's origin
 
+        // Sideways the camera follows late, so that in a lane change the car is
+        // seen to move and not only the road. The view turns with the car's
+        // sideways speed by this share, or the whole road would swing
+        private const float SideResponse = 5f;            // 1/s
+        private const float MaxSideLag = 1.2f;            // m
+        private const float SideTurnShare = 0.4f;
+
         // Smoothing rates (1/s, exponential)
         private const float HeadingResponse = 6f;
         private const float DistanceResponse = 4f;
@@ -116,6 +123,7 @@ namespace Nightflow.Systems
         private float _suspensionShakePhase;
         private float _shakeTime;
         private float3 _heading;
+        private float _sideLag;              // how far the car is ahead of the camera sideways (m, + = right)
         private float _accelOffset;
         private float _prevSpeed;
         private bool _wasCrashed;
@@ -132,6 +140,7 @@ namespace Nightflow.Systems
             _suspensionShakePhase = 0f;
             _shakeTime = 0f;
             _heading = new float3(0f, 0f, 1f);
+            _sideLag = 0f;
             _accelOffset = 0f;
             _prevSpeed = 0f;
             _wasCrashed = false;
@@ -147,6 +156,7 @@ namespace Nightflow.Systems
             float3 playerPos = float3.zero;
             quaternion playerRot = quaternion.identity;
             float playerSpeed = 0f;
+            float sideSpeed = 0f;
             float yawOffset = 0f;
             float yawRate = 0f;
             bool isDrifting = false;
@@ -170,6 +180,7 @@ namespace Nightflow.Systems
                 playerPos = transform.ValueRO.Position;
                 playerRot = transform.ValueRO.Rotation;
                 playerSpeed = velocity.ValueRO.Forward;
+                sideSpeed = velocity.ValueRO.Lateral;
                 yawOffset = driftState.ValueRO.YawOffset;
                 yawRate = driftState.ValueRO.YawRate;
                 isDrifting = driftState.ValueRO.IsDrifting;
@@ -238,6 +249,12 @@ namespace Nightflow.Systems
                 ? math.normalize(travelVelocity)
                 : carForward;
 
+            // The drift camera and the crash camera go with the car
+            if (isDrifting || isCrashed)
+                sideSpeed = 0f;
+            float sideAngle = math.atan2(sideSpeed, math.max(playerSpeed, 1f));
+            travel = math.mul(quaternion.RotateY(-(1f - SideTurnShare) * sideAngle), travel);
+
             // Cut on the first frame, when the wreck is reset, and through the
             // black Reset phase of any vehicle reset (RESTART from the pause
             // menu or leaving a run for the main menu reset a car that never
@@ -257,6 +274,7 @@ namespace Nightflow.Systems
             if (cut)
             {
                 _heading = travel;
+                _sideLag = 0f;
                 _accelOffset = 0f;
                 _prevSpeed = playerSpeed;
                 _recoilOffset = float3.zero;
@@ -267,6 +285,9 @@ namespace Nightflow.Systems
                 _heading = math.normalizesafe(
                     math.lerp(_heading, travel, VehicleDynamics.Damp(HeadingResponse, deltaTime)),
                     travel);
+                _sideLag = math.clamp(
+                    math.lerp(_sideLag, sideSpeed / SideResponse, VehicleDynamics.Damp(SideResponse, deltaTime)),
+                    -MaxSideLag, MaxSideLag);
             }
 
             // =============================================================
@@ -472,7 +493,8 @@ namespace Nightflow.Systems
 
                 // Rigid offset from the car (smoothed above), so the camera
                 // never lags further behind as the speed builds
-                float3 cameraPos = playerPos
+                float3 followed = playerPos - right * _sideLag;
+                float3 cameraPos = followed
                     - _heading * camera.ValueRO.FollowDistance
                     + up * camera.ValueRO.FollowHeight
                     + right * camera.ValueRO.LateralOffset
@@ -487,7 +509,7 @@ namespace Nightflow.Systems
 
                 // Look down the road just ahead of the car
                 float lookAhead = math.min(MaxLookAhead, math.max(playerSpeed, 0f) * LookAheadFactor);
-                float3 lookTarget = playerPos + _heading * lookAhead + up * LookHeight;
+                float3 lookTarget = followed + _heading * lookAhead + up * LookHeight;
                 float3 lookDir = math.normalizesafe(lookTarget - cameraPos, _heading);
 
                 quaternion targetRot = quaternion.LookRotationSafe(lookDir, up);

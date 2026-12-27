@@ -296,15 +296,9 @@ namespace Nightflow.Systems
             laneFollower.MagnetStrength = GameConstants.DefaultMagnetStrength;
             SystemAPI.SetComponent(entity, laneFollower);
 
+            // Wheel straight; no lane change, press or wish outlives the crash
             var steering = SystemAPI.GetComponent<SteeringState>(entity);
-            steering.CurrentAngle = 0f;
-            steering.TargetAngle = 0f;
-            steering.ChangingLanes = false;
-            steering.LaneChangeAborting = false;
-            steering.LaneChangeTimer = 0f;
-            steering.LaneChangeRequested = false;
-            steering.LaneChangeDirection = 0;
-            SystemAPI.SetComponent(entity, steering);
+            SystemAPI.SetComponent(entity, new SteeringState { Smoothness = steering.Smoothness });
 
             // Collision bookkeeping
             collision = new CollisionEvent { OtherEntity = Entity.Null };

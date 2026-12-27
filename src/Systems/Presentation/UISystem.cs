@@ -186,8 +186,8 @@ namespace Nightflow.Systems
                 // Lane Indicator
                 // =============================================================
 
-                // From where the car is, not LaneFollower.CurrentLane: that only
-                // moves on once a lane change has finished
+                // From where the car is, not LaneFollower.CurrentLane: that is
+                // the lane the car leaves until a lane change is over
                 foreach (var laneFollower in SystemAPI.Query<RefRO<LaneFollower>>().WithAll<PlayerVehicleTag>())
                 {
                     float lane = laneFollower.ValueRO.LateralOffset / GameConstants.LaneWidth +

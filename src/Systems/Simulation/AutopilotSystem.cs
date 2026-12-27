@@ -23,9 +23,10 @@ namespace Nightflow.Systems
     /// - Menu overlay stays active
     ///
     /// The autopilot drives like a calm human: lane magnetism keeps it centred
-    /// (it never steers against the road centre), lane changes go through the
-    /// same request/blocked-lane path as the player's, and speed changes ease
-    /// in at comfortable rates. Taking the wheel from a fast player it eases
+    /// (it never steers against the road centre), it changes lanes only where
+    /// there is plenty of room, and speed changes ease in at comfortable rates.
+    /// A lane change of the player's that is under way when it takes the wheel
+    /// is finished first. Taking the wheel from a fast player it eases
     /// down from that speed instead of braking hard, so the handoff is seamless;
     /// while the player's run is suspended underneath (pause menu, idle) it
     /// keeps the run's speed instead, as far as traffic lets it; what it loses
@@ -307,8 +308,8 @@ namespace Nightflow.Systems
 
                 if (wantsLaneChange)
                 {
-                    // Request lane change through steering state (same blocked-lane
-                    // checks as the player); asked again next frame if refused
+                    // Request lane change through steering state; asked again
+                    // next frame if refused (blocked lane)
                     steeringState.ValueRW.LaneChangeRequested = true;
                     steeringState.ValueRW.LaneChangeDirection = laneEscape;
                     _requestedDirection = laneEscape;

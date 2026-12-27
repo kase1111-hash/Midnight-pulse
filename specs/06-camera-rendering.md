@@ -23,6 +23,7 @@
 | Pull-back | Camera distance increases with speed, plus a touch more while accelerating (less while braking) |
 | Height Increase | Camera height increases at high speed |
 | Heading Follow | Camera follows the smoothed direction of travel, not the car's nose: during a slide or spin it keeps looking down the road and watches the car rotate |
+| Side Lag | In a lane change the camera follows a moment later (at most 1.2 m), so the car is seen to move across the road; not in a drift or a crash |
 | No Speed Lag | The camera's offset from the car is smoothed, never its world position, so it doesn't fall further behind as the speed builds |
 | Drift Whip | Extra rotational follow during drift |
 | Motion Blur | Speed^2 intensity scaling on SpeedFeel |

@@ -30,7 +30,7 @@
 
 | Input | Function |
 |-------|----------|
-| **Analog Steer** | Smoothed, lane-based steering with magnetism assist |
+| **Analog Steer** | Tap for one lane, hold to keep going; the lanes hold the car loosely and settle it when the wheel is let go |
 | **Throttle** | Boost above the run's pace (there is no top speed) |
 | **Brake** | Trim speed down to the momentum floor, 70% of the pace (ends scoring) |
 | **Handbrake** | Drift/spin (must maintain forward velocity >= 8 m/s) |
@@ -149,12 +149,17 @@ Highest score/distance before debilitating crash.
 
 ## Key Formulas (Quick View)
 
-### Lane Magnetism
+### Player Steering
+```
+a_lat = clamp(20 x (v_wanted - lateral_vel), +-grip share)      v_wanted <= 8 m/s, one lane per press
+```
+
+### Lane Magnetism (Autopilot, Slides)
 ```
 a_lat = m x (-omega^2 x x_error - 2*omega x lateral_vel)
 ```
 
-### Lane Change (Smoothstep)
+### Lane Change (Autopilot, Traffic: Smoothstep)
 ```
 lambda(t) = 3t^2 - 2t^3
 ```
@@ -209,7 +214,7 @@ Failure when Health < 0.1
 
 | Metric | Value |
 |--------|-------|
-| C# Files | 183 |
+| C# Files | 225 (34 of them tests) |
 | Component Files | 21 (60+ component types) |
 | Systems | 70+ |
 | Tags | 20+ |

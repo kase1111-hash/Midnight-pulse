@@ -14,29 +14,24 @@ using Nightflow.Config;
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Processes steering input and manages lane transitions for player.
-    /// Applies smoothing to steering angle.
-    /// Handles lane change trigger, progress, and abort logic.
+    /// The player car's steering: smooths the steering angle, runs the player's
+    /// lane changes and those the autopilot asks for.
     ///
-    /// Lane Change Trigger (from spec):
-    /// - Steering exceeds threshold: |s| > 0.35
-    /// - Steering direction matches lane direction
-    /// - Target lane exists and is not blocked
-    /// - Not already transitioning
+    /// The player's own (PlayerSteering): turning the wheel past |s| > 0.35 moves
+    /// the car, whatever is on the road. This system works out how much room the
+    /// others leave, LaneMagnetismSystem moves the car as far as that goes.
     ///
-    /// Transition: λ(t) = 3t² - 2t³ (smoothstep)
-    /// Duration: T = clamp(T_base × (v/v_ref), T_min, T_max); a change the
-    /// autopilot requests takes AutopilotLogic.LaneChangeDuration
+    /// The autopilot's (SteeringState.LaneChangeRequested) are timed:
+    /// - only if the target lane exists and nobody is in the way
+    /// - λ(t) = 3t² - 2t³ (smoothstep) over AutopilotLogic.LaneChangeDuration
+    /// A player who takes the wheel can steer out of one at any time.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     [UpdateAfter(typeof(LaneBlockingSystem))]
     public partial struct SteeringSystem : ISystem
     {
-        // Lane change parameters (from spec). The trigger threshold lives in
-        // VehicleDynamics (the in-lane lean hands over to a lane change there)
-        // and the speed-aware duration in HazardPlacement (hazard fairness uses
-        // the same lane-change time).
+        // Fallback for a timed change without a duration
         private const float BaseDuration = HazardPlacement.LaneChangeBaseDuration;
         private const int NumLanes = 4;
 
@@ -46,40 +41,52 @@ namespace Nightflow.Systems
             float deltaTime = SystemAPI.Time.DeltaTime;
 
             // =============================================================
-            // Build blocker list for lane change safety check
+            // Everybody Else On The Road
             // =============================================================
 
-            var blockers = new NativeList<BlockerInfo>(Allocator.Temp);
+            var others = new NativeList<RoadUser>(Allocator.Temp);
 
-            foreach (var (transform, laneFollower, velocity) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
-                    .WithAny<TrafficVehicleTag, EmergencyVehicleTag>())
+            foreach (var (transform, laneFollower, velocity, shape, entity) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>, RefRO<CollisionShape>>()
+                    .WithAny<TrafficVehicleTag, EmergencyVehicleTag>()
+                    .WithEntityAccess())
             {
-                var blocker = new BlockerInfo
+                others.Add(new RoadUser
                 {
                     Z = transform.ValueRO.Position.z,
+                    Speed = velocity.ValueRO.Forward,
                     Lane = laneFollower.ValueRO.CurrentLane,
-                    Speed = velocity.ValueRO.Forward
-                };
-                blockers.Add(blocker);
-
-                // A car changing lanes takes up both of them
-                if (laneFollower.ValueRO.TargetLane != blocker.Lane)
-                {
-                    blocker.Lane = laneFollower.ValueRO.TargetLane;
-                    blockers.Add(blocker);
-                }
+                    TargetLane = laneFollower.ValueRO.TargetLane,
+                    Body = new SideObstacle
+                    {
+                        Offset = laneFollower.ValueRO.LateralOffset,
+                        GoalOffset = PlayerSteering.LaneCentre(laneFollower.ValueRO.TargetLane),
+                        HalfSize = shape.ValueRO.Size.xz,
+                        Traffic = SystemAPI.HasComponent<TrafficVehicleTag>(entity)
+                    }
+                });
             }
 
             foreach (var (transform, hazard) in
                 SystemAPI.Query<RefRO<WorldTransform>, RefRO<Hazard>>()
                     .WithAll<HazardTag>())
             {
-                blockers.Add(new BlockerInfo
+                // Knocked away already
+                if (hazard.ValueRO.Hit)
+                    continue;
+
+                int lane = math.clamp(hazard.ValueRO.Lane, 0, NumLanes - 1);
+                others.Add(new RoadUser
                 {
                     Z = transform.ValueRO.Position.z,
-                    Lane = math.clamp(hazard.ValueRO.Lane, 0, 3),
-                    Speed = 0f
+                    Lane = lane,
+                    TargetLane = lane,
+                    Body = new SideObstacle
+                    {
+                        Offset = hazard.ValueRO.LateralOffset,
+                        GoalOffset = hazard.ValueRO.LateralOffset,
+                        HalfSize = hazard.ValueRO.HalfSize
+                    }
                 });
             }
 
@@ -146,7 +153,61 @@ namespace Nightflow.Systems
                 steeringState.ValueRW.CurrentAngle = math.lerp(currentAngle, targetAngle, blendFactor);
 
                 // =============================================================
-                // Lane Change Progress
+                // The Player's Lane Changes
+                // =============================================================
+
+                bool autopilot = SystemAPI.HasComponent<Autopilot>(entity) &&
+                                 SystemAPI.GetComponent<Autopilot>(entity).Enabled;
+                var traction = SystemAPI.HasComponent<TractionState>(entity)
+                    ? SystemAPI.GetComponent<TractionState>(entity)
+                    : default;
+                float quickness = VehicleDynamics.SteerQuickness(input.ValueRO.SteerSensitivity);
+                SideGrip grip = PlayerSteering.Grip(mySpeed, traction.Grip, traction.CurveAccel, quickness,
+                    laneFollower.ValueRO.MagnetStrength);
+
+                SideRoom room = PlayerSteering.OpenRoad(laneFollower.ValueRO.LateralOffset);
+                bool pressed = false;
+                if (autopilot)
+                {
+                    // It keeps clear of the others in its own way
+                    PlayerSteering.LetGo(ref steeringState.ValueRW, laneFollower.ValueRO);
+                }
+                else
+                {
+                    pressed = PlayerSteering.TurnWheel(ref steeringState.ValueRW, steerInput, deltaTime);
+
+                    float yaw = SystemAPI.HasComponent<DriftState>(entity)
+                        ? SystemAPI.GetComponent<DriftState>(entity).YawOffset
+                        : 0f;
+                    float2 halfSize = VehicleContact.YawedHalfSize(
+                        new float2(VehicleContact.PlayerHalfWidth, VehicleContact.PlayerHalfLength), yaw);
+                    int driversSide = PlayerSteering.DriversSide(steeringState.ValueRO, laneFollower.ValueRO);
+                    float sideSpeed = PlayerSteering.FullSideSpeed(mySpeed, grip, driversSide, quickness);
+
+                    for (int i = 0; i < others.Length; i++)
+                    {
+                        SideObstacle body = others[i].Body;
+                        body.Along = others[i].Z - myZ;
+                        body.Closing = mySpeed - others[i].Speed;
+                        PlayerSteering.KeepClear(ref room, body, laneFollower.ValueRO.LateralOffset, halfSize,
+                            laneFollower.ValueRO.CurrentLane, sideSpeed, driversSide);
+                    }
+                    PlayerSteering.PushPast(ref room, driversSide);
+                }
+
+                steeringState.ValueRW.Taken = new float2(
+                    room.Left + PlayerSteering.MaxRoadOffset,
+                    PlayerSteering.MaxRoadOffset - room.Right);
+
+                // The autopilot sees the player's last lane change through
+                if (!autopilot || steeringState.ValueRO.Steered)
+                {
+                    PlayerSteering.Steer(ref steeringState.ValueRW, ref laneFollower.ValueRW, pressed,
+                        velocity.ValueRO.Lateral, grip, room, NumLanes);
+                }
+
+                // =============================================================
+                // The Autopilot's Lane Changes
                 // =============================================================
 
                 if (steeringState.ValueRO.ChangingLanes)
@@ -154,115 +215,56 @@ namespace Nightflow.Systems
                     // A change is already in flight; drop any queued request
                     steeringState.ValueRW.LaneChangeRequested = false;
 
-                    steeringState.ValueRW.LaneChangeTimer += deltaTime;
-
-                    float duration = steeringState.ValueRO.LaneChangeDuration;
-                    if (duration <= 0) duration = BaseDuration;
-
-                    float t = steeringState.ValueRO.LaneChangeTimer / duration;
-
-                    // Check for abort (counter-steer)
-                    int dir = steeringState.ValueRO.LaneChangeDir;
-                    bool counterSteer = -dir * steerInput >
-                                        VehicleDynamics.AbortThreshold(input.ValueRO.SteerSensitivity);
-
-                    if (counterSteer && t < 0.5f)
+                    if (!steeringState.ValueRO.Steered)
                     {
-                        // Abort: run the same blend backwards from where the car
-                        // is (LaneMagnetismSystem blends with 1 - λ while
-                        // aborting). Mirroring the timer keeps the lateral target
-                        // continuous (smoothstep is symmetric: 1 - λ(1-t) == λ(t)),
-                        // so the car reverses smoothly instead of snapping back,
-                        // and the lanes are left alone so CurrentLane never names
-                        // a lane the car didn't reach
-                        steeringState.ValueRW.LaneChangeAborting = !steeringState.ValueRO.LaneChangeAborting;
-                        steeringState.ValueRW.LaneChangeDir = -dir;
-                        steeringState.ValueRW.LaneChangeTimer = duration * (1f - t);
-                    }
-                    else if (t >= 1f)
-                    {
-                        // Lane change complete; an aborted one ends where it started
-                        steeringState.ValueRW.ChangingLanes = false;
-                        steeringState.ValueRW.LaneChangeTimer = 0f;
-                        if (steeringState.ValueRO.LaneChangeAborting)
-                            laneFollower.ValueRW.TargetLane = laneFollower.ValueRO.CurrentLane;
-                        else
+                        steeringState.ValueRW.LaneChangeTimer += deltaTime;
+
+                        float duration = steeringState.ValueRO.LaneChangeDuration;
+                        if (duration <= 0) duration = BaseDuration;
+
+                        if (steeringState.ValueRO.LaneChangeTimer >= duration)
+                        {
+                            steeringState.ValueRW.ChangingLanes = false;
+                            steeringState.ValueRW.LaneChangeTimer = 0f;
                             laneFollower.ValueRW.CurrentLane = laneFollower.ValueRO.TargetLane;
-                        steeringState.ValueRW.LaneChangeAborting = false;
+                        }
                     }
                 }
-                else
+                else if (steeringState.ValueRO.LaneChangeRequested)
                 {
-                    // =============================================================
-                    // Check for Lane Change Trigger
-                    // =============================================================
-                    // Either the driver steers past the threshold, or the autopilot
-                    // queued an explicit request (hazard avoidance). Both go
-                    // through the same blocked-lane safety check.
+                    int direction = math.clamp(steeringState.ValueRO.LaneChangeDirection, -1, 1);
+                    int targetLane = laneFollower.ValueRO.CurrentLane + direction;
+                    steeringState.ValueRW.LaneChangeRequested = false;
+                    steeringState.ValueRW.LaneChangeDirection = 0;
 
-                    bool wantsChange = false;
-                    bool requested = false;
-                    int direction = 0;
-
-                    if (steeringState.ValueRO.LaneChangeRequested)
+                    if (direction != 0 && targetLane >= 0 && targetLane < NumLanes)
                     {
-                        direction = math.clamp(steeringState.ValueRO.LaneChangeDirection, -1, 1);
-                        wantsChange = direction != 0;
-                        requested = true;
-                        steeringState.ValueRW.LaneChangeRequested = false;
-                        steeringState.ValueRW.LaneChangeDirection = 0;
-                    }
-                    else if (math.abs(steerInput) > VehicleDynamics.LaneChangeSteerThreshold)
-                    {
-                        direction = steerInput > 0 ? 1 : -1;
-                        wantsChange = true;
-                    }
+                        // Calmer near the speed the tyres can hold (up to
+                        // LaneChangeMaxDuration), so a worn car never squeals
+                        float duration = AutopilotLogic.LaneChangeDuration(mySpeed, GameFlowLogic.SuspendedRunHoldSpeed(
+                            VehicleDynamics.GripShare(
+                                health.Tires, failures.HasFailed(ComponentFailures.Tires),
+                                health.Suspension, failures.HasFailed(ComponentFailures.Suspension))));
 
-                    if (wantsChange)
-                    {
-                        int currentLane = laneFollower.ValueRO.CurrentLane;
-                        int targetLane = currentLane + direction;
-
-                        // Check lane bounds
-                        if (targetLane >= 0 && targetLane < NumLanes)
+                        if (!IsLaneBlocked(myZ, mySpeed, duration, targetLane, others))
                         {
-                            // Speed-aware duration per spec: T = clamp(T_base × (v / v_ref), T_min, T_max)
-                            // Higher speed → longer duration (harder to change lanes at speed).
-                            // The autopilot's requests take its own calmer time near the
-                            // speed its tyres can hold (T_max, so a worn car never squeals)
-                            float duration = requested
-                                ? AutopilotLogic.LaneChangeDuration(mySpeed, GameFlowLogic.SuspendedRunHoldSpeed(
-                                    VehicleDynamics.GripShare(
-                                        health.Tires, failures.HasFailed(ComponentFailures.Tires),
-                                        health.Suspension, failures.HasFailed(ComponentFailures.Suspension))))
-                                : HazardPlacement.LaneChangeDuration(mySpeed,
-                                    VehicleDynamics.SteerQuickness(input.ValueRO.SteerSensitivity));
+                            steeringState.ValueRW.ChangingLanes = true;
+                            steeringState.ValueRW.Steered = false;
+                            steeringState.ValueRW.LaneChangeAborting = false;
+                            steeringState.ValueRW.LaneChangeTimer = 0f;
+                            steeringState.ValueRW.LaneChangeDuration = duration;
+                            steeringState.ValueRW.LaneChangeDir = direction;
 
-                            // Check if lane is blocked
-                            bool isBlocked = IsLaneBlocked(myZ, mySpeed, duration, targetLane, ref blockers);
-
-                            if (!isBlocked)
-                            {
-                                // Start lane change
-                                steeringState.ValueRW.ChangingLanes = true;
-                                steeringState.ValueRW.LaneChangeAborting = false;
-                                steeringState.ValueRW.LaneChangeTimer = 0f;
-                                steeringState.ValueRW.LaneChangeDuration = duration;
-                                steeringState.ValueRW.LaneChangeDir = direction;
-
-                                laneFollower.ValueRW.TargetLane = targetLane;
-                            }
-                            // If blocked, steering input is ignored for lane change
-                            // Player can still steer within current lane
+                            laneFollower.ValueRW.TargetLane = targetLane;
                         }
                     }
                 }
 
                 // =============================================================
-                // Steering Attenuation During Lane Change
+                // Steering Attenuation During A Timed Lane Change
                 // =============================================================
 
-                if (steeringState.ValueRO.ChangingLanes)
+                if (steeringState.ValueRO.ChangingLanes && !steeringState.ValueRO.Steered)
                 {
                     // s_effective = s × (1 - λ)
                     // Reduce steering influence during transition
@@ -279,7 +281,7 @@ namespace Nightflow.Systems
             // TrafficMovementSystem alone (advancing them here as well ran
             // every traffic lane change at double speed)
 
-            blockers.Dispose();
+            others.Dispose();
         }
 
         /// <summary>
@@ -288,14 +290,16 @@ namespace Nightflow.Systems
         /// number of seconds it never refuses a change because of something far
         /// down the road.
         /// </summary>
-        private bool IsLaneBlocked(float myZ, float mySpeed, float laneChangeDuration, int targetLane,
-                                   ref NativeList<BlockerInfo> blockers)
+        private static bool IsLaneBlocked(float myZ, float mySpeed, float laneChangeDuration, int targetLane,
+                                          in NativeList<RoadUser> others)
         {
-            for (int i = 0; i < blockers.Length; i++)
+            for (int i = 0; i < others.Length; i++)
             {
-                var b = blockers[i];
-                if (b.Lane == targetLane &&
-                    WayThrough.BlocksChange(b.Z - myZ, mySpeed - b.Speed, laneChangeDuration))
+                RoadUser other = others[i];
+
+                // A car changing lanes takes up both of them
+                if ((other.Lane == targetLane || other.TargetLane == targetLane) &&
+                    WayThrough.BlocksChange(other.Z - myZ, mySpeed - other.Speed, laneChangeDuration))
                 {
                     return true;
                 }
@@ -303,11 +307,13 @@ namespace Nightflow.Systems
             return false;
         }
 
-        private struct BlockerInfo
+        private struct RoadUser
         {
             public float Z;
-            public int Lane;
             public float Speed;
+            public int Lane;
+            public int TargetLane;
+            public SideObstacle Body;
         }
     }
 }

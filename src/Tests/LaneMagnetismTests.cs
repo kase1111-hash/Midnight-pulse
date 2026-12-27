@@ -9,13 +9,15 @@ namespace Nightflow.Tests
 {
     /// <summary>
     /// Tests the lane magnetism spring model: a_lat = m * (-omega^2 * x - 2*omega*dx)
-    /// and modulation factor calculations.
+    /// and modulation factor calculations. The spring moves the car while the
+    /// autopilot drives and in a slide; how the driver's hands move it is tested
+    /// in PlayerSteeringTests.
     /// </summary>
     [TestFixture]
     public class LaneMagnetismTests
     {
         // Magnetism parameters (mirrors LaneMagnetismSystem)
-        private const float BaseOmega = 8.0f;
+        private const float BaseOmega = VehicleDynamics.LaneOmega;
         private const float ReferenceSpeed = 40f;
         private const float MaxLateralSpeed = VehicleDynamics.MaxGripLateralSpeed;
         private const float SoftZoneRatio = VehicleDynamics.EdgeSoftZoneRatio;
@@ -114,10 +116,8 @@ namespace Nightflow.Tests
             return math.clamp(math.sqrt(v / ReferenceSpeed), 0.75f, 1.25f);
         }
 
-        // Steering no longer weakens the lane spring (m_input = 1 - |s| turned
-        // the spring off at full steer, so a held key never moved the car).
         // Analog steering below the lane-change threshold leans the car inside
-        // its lane instead, and a stronger steer starts a lane change.
+        // its lane; a stronger steer is a press (PlayerSteering).
 
         [Test]
         public void InLaneLean_NoSteering_StaysCentred()

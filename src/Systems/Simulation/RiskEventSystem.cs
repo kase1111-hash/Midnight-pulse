@@ -39,6 +39,9 @@ namespace Nightflow.Systems
         private const float ClosePassZoneEnd = -5f;       // Stop tracking when this far behind
         private const float ClosePassLateralMax = 6f;     // Maximum lateral distance to track
 
+        // Up to here the cars are still side by side
+        private const float ClosePassLength = VehicleContact.PlayerHalfLength + VehicleContact.TrafficHalfLength;
+
         // Tiered bonuses based on minimum clearance during pass
         private const float ClosePassTier1Distance = 3.5f;  // Barely close
         private const float ClosePassTier2Distance = 2.5f;  // Very close
@@ -85,8 +88,9 @@ namespace Nightflow.Systems
         private const float DriftRecoveryYaw = 0.5f;      // radians - significant drift
         private const float DriftRecoveryRiskBonus = 0.25f;
 
-        // Slide save: the tyres went past the limit and the driver caught it
-        private const float SlideSaveMinTime = 0.25f;     // seconds past the limit
+        // Slide save: the tyres went past the limit and the driver caught it.
+        // The short slide of a quick lane change is none
+        private const float SlideSaveMinTime = 0.4f;      // seconds past the limit
         private const float SlideSaveRiskBonus = 0.3f;    // scaled up by how far past the limit
 
         // Full spin detection
@@ -358,8 +362,11 @@ namespace Nightflow.Systems
 
                     if (trackedIndex >= 0)
                     {
-                        // Update minimum distance
-                        currentMinDist = math.min(_trackedPassMinDistance[trackedIndex], lateralDist);
+                        // Update minimum distance: how close it was side by side,
+                        // not how close in front of it the player pulls in
+                        currentMinDist = _trackedPassMinDistance[trackedIndex];
+                        if (forwardDist > -ClosePassLength)
+                            currentMinDist = math.min(currentMinDist, lateralDist);
                     }
 
                     // Add to still-tracked list

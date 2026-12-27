@@ -52,7 +52,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - **MOTION BLUR** - A blur of its own that works without depth, also in browsers: the road streaks past and the car stays sharp (`MotionBlurPass`)
 - **QUALITY** - Low to Ultra change resolution, line smoothing and effects (`GraphicsQuality`). High looks as before
 - **VIBRATION** - Gamepads vibrate on hits, in crashes, in drifts and near the grip limit, in browsers and on Windows (`GamepadRumble`)
-- **STEERING SENSITIVITY** above 1.0 makes a difference on a keyboard: lane changes are quicker. Below 0.7 a lane change can be taken back again
+- **STEERING SENSITIVITY** above 1.0 makes a difference on a keyboard: lane changes are quicker
 - Gamepad triggers work in browsers, where Unity does not report them
 - **SHOW TUTORIALS** - Driving hints for new players, one at a time, with their own key bindings. Each goes away once the player has done what it says (`TutorialGuide`)
 - V-SYNC is not shown in browsers, which always wait for the screen
@@ -66,7 +66,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - Running into the back of one is like running into any other car, but does not push it ahead
 - Traffic makes room for every emergency vehicle: a car in the way changes lanes, or hurries on until it can. Before, it slowed down right in front of the siren
 - No car pulls out, or appears, right in front of an emergency vehicle
-- A lane change into an emergency vehicle is refused, as it is next to any other car. The autopilot no longer cuts in on one
+- Steering towards an emergency vehicle alongside takes the car as close to it as it can go, as it does next to any other car. The autopilot no longer cuts in on one
 - The EMERGENCY VEHICLE warning and the car's easing aside go by when the emergency vehicle will really arrive, not by the speed it would like to go. The warning does not flicker when the vehicle is held up on the way
 - Letting an emergency vehicle past pays its risk bonus once for each one, and not for one that dropped back or hit the player
 
@@ -160,7 +160,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 
 #### Smooth Play
 - Lane changes crawled: the lateral position step was multiplied by `dt` twice (~0.03 at 60 fps), so a lane change took ~18 s and depended on the frame rate. Lateral motion now integrates properly in fixed sub-steps (identical at 30/60/144 fps) and the lane spring tracks the lane-change blend's velocity, so the car follows it without lag
-- Holding a steering key never moved the car: `m_input = 1 − |steer|` switched the lane spring off at full steer. Steering now leans the car inside its lane instead (up to 0.9 m, holding there when the lane change is blocked or at the road edge; smoothed, so it hands over to a lane change without a jump)
+- Holding a steering key never moved the car: `m_input = 1 − |steer|` switched the lane spring off at full steer. Steering now moves the car
 - The car stayed permanently crooked after every lane change: yaw integrated steering with nothing pulling it back. The tyres now align the nose with the direction of travel; yaw is wrapped, so a full spin settles facing forward
 - The attract-mode autopilot weaved between the two centre lanes forever (it steered against the road centre, past the lane-change threshold). Lane magnetism centres it now; it only leans below the threshold and changes lanes by request
 - Taking the wheel from a fast player, the autopilot stood on the brakes toward its 35 m/s cruise; it now eases down at 4 m/s² from the handed-over speed, looks hazards up 2.5 s ahead instead of a fixed 80 m, and drives with 2x grip so attract mode never slides
@@ -169,7 +169,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - Overpasses launched the car skyward: OverpassSystem added the elevation offset to the car's height every frame (the road surface isn't raised there). It no longer moves the car, and the camera's overpass lift eases to a target instead of drifting up forever
 - The car could drift off the road surface on pitched segments; it now settles onto the road at ride height. A sliding wreck stops at the barrier instead of sliding off the road
 - Chase camera: smoothed its world position, so it fell further behind the faster the car went (16 m extra at 80 m/s) and swooped in under braking; it now smooths its offset and follows the direction of travel (no orbiting during spins), all damping is exponential (frame-rate independent), and it cuts to the chase position when the car is reset under the crash fade instead of swooping during the fade-in. CameraSyncBridge no longer double-smooths the FOV
-- Lane changes were refused far too often at speed: the blocked-lane window grew to 1.5 s of closing speed (170 m at 100 m/s) for anything in the target lane; it now covers only the road closed during the change (the same window hazard fairness keeps clear)
+- The autopilot was refused lane changes far too often at speed: the blocked-lane window grew to 1.5 s of closing speed (170 m at 100 m/s) for anything in the target lane; it now covers only the road closed during the change (the same window hazard fairness keeps clear)
 - Traffic and hazards spawned at fixed distances and would pop in under the car's nose at speed; they now spawn at least 1.6 s / 2 s of travel ahead
 - The engine never revved on throttle and the tyres never squealed: nothing wrote `EngineAudio.ThrottleInput` or `TireAudio.SlipRatio`
 - The drift-recovery bonus could never fire (it read the yaw on the drift's last frame, already under the exit threshold); it now uses the drift's peak angle
@@ -231,6 +231,21 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - **Always Included Shaders registration** - Setup wizard and play-mode auto-setup register all runtime-found Nightflow shaders in GraphicsSettings so player builds don't strip them
 
 ### Changed
+
+#### Loose Steering
+The car sat in its lane as if on rails. A lane change was a fixed move of up to a second, which was refused whenever anything was in the next lane within a second or so of driving: in dense traffic, two presses out of three did nothing. So cones in plain sight could not be dodged. Now the driver's hands move the car (`PlayerSteering`):
+- Nothing refuses a press. The car moves at once and is out of the way of a cone after a quarter of a second, up to 60 m/s. At 45 m/s, steering 10 m before the cone is enough
+- A tap is worth one lane, a second tap another one, and the other key takes the car back at any time. Held on, the car keeps going across the road; each lane catches it only a little
+- Where somebody is in the way, the car goes over as far as it can without touching them, waits there and goes on as soon as there is room. Before, it leaned 0.9 m and stayed
+- What is in the car's own path never holds it. Trapped between something right ahead and a car beside it, it squeezes past the car and they rub doors, instead of hitting what is ahead
+- In dense traffic at 60 m/s this halves the number of hits, and there are four times fewer cones, tires and debris among them
+- The other steering key counts at once, even while the first one is still held (`SteeringKeys`)
+- A handbrake pulled during a dodge no longer keeps the car in front of what it is dodging
+- The camera follows a lane change a moment later, so the car is seen to move
+- A close pass is judged while the cars are side by side, not by how close in front of the other one the player pulls in. The short slide of a quick lane change is no slide save
+- When the autopilot takes over in the middle of a lane change, it brings the car home without a jolt
+- The autopilot, traffic and emergency vehicles change lanes as before
+- `PlayerSteeringTests`, `SteeringSystemTests`, `SteeringKeysTests`
 
 #### Clean Wireframes
 - The road is a violet grid of lane-wide squares, lined up with the lanes, instead of rows of triangles (`RoadGrid`). Its lines only run along and across the road, so they stay clean at speed. Lane dashes, barrier posts, tunnel ribs and overpass posts share its rhythm, and it carries on unbroken from one road segment to the next

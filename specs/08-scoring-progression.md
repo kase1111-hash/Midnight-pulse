@@ -31,9 +31,11 @@ Risk events spike temporary `riskMultiplier`:
 | Hazard dodges | Spike risk multiplier |
 | Emergency clears | Spike risk multiplier |
 | Drift recoveries | Spike risk multiplier |
-| Slide saves (tyres past the limit for 0.25 s+, caught without crashing) | Spike risk multiplier, more the further past the limit |
+| Slide saves (tyres past the limit for 0.4 s+, caught without crashing; the short slide of a quick lane change is none) | Spike risk multiplier, more the further past the limit |
 | Perfect segments (200 m without damage, at 25 m/s or more) | One-time bonus |
 | Full spins | One-time bonus |
+
+How close a pass was counts while the cars are side by side, not how close in front of the other one the player pulls in.
 
 An emergency vehicle counts as cleared once it has been within 15 m of the player and is then more than 30 m ahead, without having hit the player. Each one pays once.
 

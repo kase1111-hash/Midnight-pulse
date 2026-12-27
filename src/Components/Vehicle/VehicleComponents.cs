@@ -137,11 +137,42 @@ namespace Nightflow.Components
         public int LaneChangeDirection;
 
         /// <summary>
-        /// True while an aborted lane change runs its blend back to CurrentLane.
-        /// An abort never changes CurrentLane/TargetLane, so lane-based logic
-        /// (risk events, traffic, forks) never sees a lane the car didn't reach.
+        /// True while the car is on its way back to CurrentLane, because the
+        /// driver has steered the other way. That alone never changes
+        /// CurrentLane/TargetLane, so lane-based logic (risk events, traffic,
+        /// forks) never sees a lane the car didn't reach.
         /// </summary>
         public bool LaneChangeAborting;
+
+        /// <summary>
+        /// The player steers this lane change (PlayerSteering): the wheel moves
+        /// the car, not LaneChangeTimer and LaneChangeDuration.
+        /// </summary>
+        public bool Steered;
+
+        /// <summary>Lane a steered change ends in; may be further on than TargetLane.</summary>
+        public int GoalLane;
+
+        /// <summary>Way the player holds the wheel past the lane-change threshold: -1, 0, +1.</summary>
+        public int WheelDirection;
+
+        /// <summary>
+        /// Way the player wants to go while no lane change is under way: held on,
+        /// or waiting for room. -1, 0, +1.
+        /// </summary>
+        public int WishDirection;
+
+        /// <summary>How much longer the player's last press waits for its lane change (s).</summary>
+        public float PressLeft;
+
+        /// <summary>Furthest the wheel was turned in that press (0 to 1).</summary>
+        public float PressStrength;
+
+        /// <summary>
+        /// How much of the road on the left and on the right others take up (m,
+        /// from PlayerSteering.MaxRoadOffset inwards). The car stops short of it.
+        /// </summary>
+        public float2 Taken;
     }
 
     /// <summary>

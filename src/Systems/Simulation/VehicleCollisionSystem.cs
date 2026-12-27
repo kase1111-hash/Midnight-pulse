@@ -319,8 +319,8 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Forces the player into the next lane, as quick as a lane change gets
-        /// at this speed. Without room on either side the player keeps the lane.
+        /// Forces the player into the next lane, as if they had steered there.
+        /// Without room on either side the player keeps the lane.
         /// </summary>
         private void ShoveAside(ref SystemState state, Entity player, float playerZ, float speed,
             float hitSide, int busyLanes, float shoveSeconds)
@@ -346,12 +346,7 @@ namespace Nightflow.Systems
             if (direction == 0)
                 return;
 
-            steering.ValueRW.ChangingLanes = true;
-            steering.ValueRW.LaneChangeAborting = false;
-            steering.ValueRW.LaneChangeTimer = 0f;
-            steering.ValueRW.LaneChangeDuration = HazardPlacement.LaneChangeDuration(speed);
-            steering.ValueRW.LaneChangeDir = direction;
-            laneFollower.ValueRW.TargetLane = lane + direction;
+            PlayerSteering.Push(ref steering.ValueRW, ref laneFollower.ValueRW, direction);
         }
 
         /// <summary>

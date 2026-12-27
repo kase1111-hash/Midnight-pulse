@@ -30,6 +30,7 @@ namespace Nightflow.Input
         private InputBindingPreset keyboardBindings;
         private InputBindingPreset gamepadBindings;
         private ControlSettings controlSettings;
+        private SteeringKeys steeringKeys;
 
         // Rebinding state
         private bool isRebinding;
@@ -273,8 +274,10 @@ namespace Nightflow.Input
             }
         }
 
-        // Keys a browser cannot identify arrive as None, so None never counts
-        private static bool IsHeld(KeyCode key) => key != KeyCode.None && UnityEngine.Input.GetKey(key);
+        // Keys a browser cannot identify arrive as None, so None never counts. A
+        // tap that is over within one frame counts for that frame
+        private static bool IsHeld(KeyCode key) =>
+            key != KeyCode.None && (UnityEngine.Input.GetKey(key) || UnityEngine.Input.GetKeyDown(key));
 
         private static bool WentDown(KeyCode key) => key != KeyCode.None && UnityEngine.Input.GetKeyDown(key);
 
@@ -320,7 +323,7 @@ namespace Nightflow.Input
                 catch { }
             }
 
-            float digital = right - left;
+            float digital = steeringKeys.Axis(left, right);
             return Mathf.Abs(analogSteer) > Mathf.Abs(digital) ? analogSteer : digital;
         }
 

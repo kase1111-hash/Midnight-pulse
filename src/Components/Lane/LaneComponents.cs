@@ -18,7 +18,7 @@ namespace Nightflow.Components
         /// <summary>Base magnetism strength (ω). Typically 6-12.</summary>
         public float MagnetStrength;
 
-        /// <summary>Current lateral offset from lane center (m). Positive = right.</summary>
+        /// <summary>Where the vehicle is across the road (m from the road's centre line, + = right).</summary>
         public float LateralOffset;
 
         /// <summary>Current parameter t along the lane spline [0, 1].</summary>
@@ -27,10 +27,17 @@ namespace Nightflow.Components
         /// <summary>Current lane index (for multi-lane roads). Deprecated, use CurrentLane.</summary>
         public int LaneIndex;
 
-        /// <summary>Current lane index (0-based from left).</summary>
+        /// <summary>
+        /// Current lane index (0-based from left). During a lane change it is the
+        /// lane the vehicle leaves.
+        /// </summary>
         public int CurrentLane;
 
-        /// <summary>Target lane during lane change.</summary>
+        /// <summary>
+        /// The lane next to it that the vehicle changes to; CurrentLane when it is
+        /// not changing lanes. The player's car can be on its way further than
+        /// that, see SteeringState.GoalLane.
+        /// </summary>
         public int TargetLane;
 
         /// <summary>Total number of lanes on current segment.</summary>

@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Lane Blocking System
-// Checks if lanes are blocked before allowing lane changes
+// Checks if the lanes beside a car are blocked
 // ============================================================================
 
 using Unity.Entities;
@@ -15,8 +15,9 @@ namespace Nightflow.Systems
 {
     /// <summary>
     /// Checks lane availability for safe lane changes.
-    /// Updates LaneFollower.LaneBlocked flags for each adjacent lane.
-    /// Used by SteeringSystem to prevent lane changes into occupied lanes.
+    /// Nothing uses what it finds: SteeringSystem works out the room for the
+    /// player (PlayerSteering.KeepClear) and for the autopilot itself, and
+    /// TrafficAISystem scores the lanes for traffic.
     ///
     /// A lane is blocked if:
     /// - Traffic vehicle is within blocking distance in that lane
@@ -108,12 +109,7 @@ namespace Nightflow.Systems
                 bool leftBlocked = IsLaneBlocked(myPos, mySpeed, myLane - 1, ref blockers);
                 bool rightBlocked = IsLaneBlocked(myPos, mySpeed, myLane + 1, ref blockers);
 
-                // Store in extended lane follower state
-                // Note: Using TargetLane temporarily to indicate blocked state
-                // In full implementation, add LeftBlocked/RightBlocked fields
-
-                // For now, we prevent lane change initiation in SteeringSystem
-                // by checking blockers again there
+                // Not stored: SteeringSystem checks for itself
             }
 
             // =============================================================

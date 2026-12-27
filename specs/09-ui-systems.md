@@ -109,7 +109,7 @@ No loading screens.
 - Lane-following with magnetism
 - Cruises at 20-35 m/s in attract mode; holds a suspended run's own speed (up to 85 m/s, times the square root of the car's grip share) under the pause menu or after an idle handoff
 - Avoids hazards: changes lanes for a serious threat anywhere in range, and for anything at all (loose tyres and cones too) it would reach within 1.6 s, toward any neighbour with under half the threat; a lane the steering system finds blocked (traffic alongside) is asked for again every frame, trying the other side in turn; at most one change every 1.6 s; leans inside its lane toward the clearer side as a serious threat closes in (also while it waits for a gap); slows for hazards close ahead
-- Calm lane changes: as quick as the player's well below its hold speed (attract mode), the full second near it, up to two and a half seconds above it (a run paused faster than that slows down first), so even a worn car's dodges stay below the tyre squeal
+- Calm lane changes: 0.45 s and up by its speed well below its hold speed (attract mode), the full second near it, up to two and a half seconds above it (a run paused faster than that slows down first), so even a worn car's dodges stay below the tyre squeal
 - Maintains visual flow
 - Menu overlay stays active
 
@@ -299,7 +299,7 @@ Changes count from APPLY on; volumes can be heard while the slider moves. Key bi
 |------|-----------|
 | Change lane | Steering into a lane change |
 | Speed up | 1.5 s on the throttle |
-| Pass other cars closely | A close pass. Staying in the next lane is not quite close enough (3.5 m, lanes are 3.6 m wide), so the hint advises to steer towards a car alongside: that lane is taken, and the car leans 0.9 m that way |
+| Pass other cars closely | A close pass. Staying in the next lane is not quite close enough (3.5 m, lanes are 3.6 m wide), so the hint advises to steer towards a car alongside: the car goes over as far as it can without touching it |
 | Brake (costs half of the risk bonus) | Braking |
 | Drift | A handbrake drift. Shown below 130 km/h and taken back at 137: faster, the handbrake can lose the car |
 | Siren behind you: hold your lane, it goes around the car by itself | An emergency vehicle that has gone past. Takes precedence while one approaches |

@@ -39,8 +39,8 @@ namespace Nightflow.Systems
         public const float LaneChangeCooldown = LeaveLaneSeconds;
 
         /// <summary>
-        /// Below this share of its hold speed the autopilot changes lanes as
-        /// quickly as the player: the lane spring barely loads the tyres there.
+        /// Below this share of its hold speed the autopilot takes no extra time
+        /// for a lane change: the lane spring barely loads the tyres there.
         /// </summary>
         public const float QuickChangeShare = 0.6f;
 
@@ -144,10 +144,10 @@ namespace Nightflow.Systems
         /// Seconds a lane change the autopilot asks for takes (SteeringSystem
         /// uses this for requested changes), set by how close the car is to
         /// <paramref name="holdSpeed"/>, the most its tyres let it hold. Well
-        /// below it, as quick as the player's (HazardPlacement.LaneChangeDuration).
-        /// From CalmChangeShare of it, the full HazardPlacement.LaneChangeMaxDuration:
-        /// the player's quicker change there asks for more lateral speed than
-        /// the tyres give while gripping, the lane spring winds up, and a
+        /// below it, HazardPlacement.LaneChangeDuration. From CalmChangeShare of
+        /// it, the full HazardPlacement.LaneChangeMaxDuration: a quicker change
+        /// there asks for more lateral speed than the lane spring may give while
+        /// the tyres grip (MaxGripLateralSpeed), the spring winds up, and a
         /// damaged car held at ~50 m/s would squeal. Above it, longer in step
         /// with the speed: a run paused at 170 m/s takes ten seconds to slow
         /// down, and a one-second change up there spins the car.

@@ -39,6 +39,8 @@ namespace Nightflow.Systems.Audio
         // A critical car is announced at once, then only reminded of now and then (s)
         private const float WarningInterval = 6f;
 
+        private const float LaneChangeMinInterval = 0.25f; // s
+
         private MenuState _menu;
         private CrashFlowPhase _crashPhase;
         private int _menuItem;
@@ -52,6 +54,7 @@ namespace Nightflow.Systems.Audio
         private bool _newHighScore;
         private bool _critical;
         private bool _changingLanes;
+        private int _targetLane;
         private bool _started;
         private float _playTime;
         private float _sinceScoreTick;
@@ -59,6 +62,7 @@ namespace Nightflow.Systems.Audio
         private float _sinceWarning;
         private float _sinceMultiplier;
         private float _sinceMultiplierLost;
+        private float _sinceLaneChange;
 
         public void OnCreate(ref SystemState state)
         {
@@ -75,6 +79,7 @@ namespace Nightflow.Systems.Audio
             _sinceNearMiss += deltaTime;
             _sinceWarning += deltaTime;
             _sinceMultiplierLost += deltaTime;
+            _sinceLaneChange += deltaTime;
 
             var requests = SystemAPI.GetSingletonBuffer<OneShotAudioRequest>();
             GameState gameState = SystemAPI.GetSingleton<GameState>();
@@ -119,9 +124,9 @@ namespace Nightflow.Systems.Audio
             // The Drive
             // =============================================================
 
-            foreach (var (session, summary, steering, failures, collision) in
+            foreach (var (session, summary, steering, laneFollower, failures, collision) in
                 SystemAPI.Query<RefRO<ScoreSession>, RefRO<ScoreSummary>, RefRO<SteeringState>,
-                                RefRO<ComponentFailureState>, RefRO<CollisionEvent>>()
+                                RefRO<LaneFollower>, RefRO<ComponentFailureState>, RefRO<CollisionEvent>>()
                     .WithAll<PlayerVehicleTag>())
             {
                 // Only the player's own driving is commented on; a run that is
@@ -185,10 +190,17 @@ namespace Nightflow.Systems.Audio
                 _critical = critical;
                 _failures = failureCount;
 
+                // Once for each lane: a held key crosses several in one go
                 bool changingLanes = steering.ValueRO.ChangingLanes;
-                if (_started && changingLanes && !_changingLanes)
+                int targetLane = laneFollower.ValueRO.TargetLane;
+                if (_started && changingLanes && (!_changingLanes || targetLane != _targetLane) &&
+                    _sinceLaneChange >= LaneChangeMinInterval)
+                {
                     Play(ref requests, SoundEffect.LaneChange, uiState.AutopilotActive ? 0.35f : 0.6f, 1f);
+                    _sinceLaneChange = 0f;
+                }
                 _changingLanes = changingLanes;
+                _targetLane = targetLane;
                 break;
             }
 

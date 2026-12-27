@@ -326,7 +326,9 @@ namespace Nightflow.Systems
                 Severity = severity,
                 MassFactor = massFactor,
                 Hit = false,
-                Lane = lane
+                Lane = lane,
+                LateralOffset = laneOffset + lateralVariance,
+                HalfSize = VehicleContact.YawedHalfSize(hazardSize.xz, yaw)
             });
 
             ecb.AddComponent(hazard, new CollisionShape

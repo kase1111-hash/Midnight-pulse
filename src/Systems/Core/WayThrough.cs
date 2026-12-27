@@ -70,9 +70,10 @@ namespace Nightflow.Systems
     /// Traffic moves at its own speeds, so now and then cars line up across all
     /// lanes. HazardPlacement keeps rows of hazards passable when it places
     /// them; for moving cars it takes a look ahead: hold the player's speed,
-    /// assume everybody else holds theirs, and try every sequence of lane
-    /// changes that SteeringSystem would allow. Emergency vehicles find their
-    /// way through traffic by the same look ahead.
+    /// assume everybody else holds theirs, and try every sequence of timed lane
+    /// changes there is room for. A driver steering by hand needs no more time
+    /// and less room (PlayerSteering). Emergency vehicles find their way through
+    /// traffic by the same look ahead.
     /// </summary>
     public static class WayThrough
     {
@@ -105,7 +106,7 @@ namespace Nightflow.Systems
         /// <summary>
         /// True if somebody in the new lane leaves too little room for a lane
         /// change: the window ahead is the road closed on them while the change
-        /// is under way. SteeringSystem refuses such a change.
+        /// is under way. SteeringSystem refuses the autopilot such a change.
         /// </summary>
         /// <param name="dz">Their position ahead of the car changing lanes (m).</param>
         /// <param name="closing">Speed at which it closes on them (m/s); negative if they are faster.</param>

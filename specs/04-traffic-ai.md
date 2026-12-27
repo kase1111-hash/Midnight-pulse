@@ -134,7 +134,7 @@ Otherwise:
 
 Emergency vehicles should feel invincible, not lethal.
 
-As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Of its rams, only one from behind can wreck the player. The forced lane change takes as long as the player's own at that speed (0.45 to 1 s) and only goes into a lane with room for it plus 1.25 s to react to a slower car or a hazard ahead. Without such a lane the player keeps the lane: the emergency vehicle stays behind the bumper and changes lanes itself. One that touches the player's doors drives on past. A paused or idle run keeps its risk multiplier.
+As built (`VehicleContact`, `VehicleCollisionSystem`): "braking" is the brake pedal, the speed threshold is 20 m/s and "already damaged" is more than 60% of the crash threshold. Of its rams, only one from behind can wreck the player. The forced lane change is as quick as one the player steers (spec 02) and only goes into a lane with room for a timed one (0.45 to 1 s) plus 1.25 s to react to a slower car or a hazard ahead. Without such a lane the player keeps the lane: the emergency vehicle stays behind the bumper and changes lanes itself. One that touches the player's doors drives on past. A paused or idle run keeps its risk multiplier.
 
 One that is held up can be slower than the player. Running into the back of it is like running into any other car (see "Traffic Collisions"), except that it is not pushed ahead (the player drops back to its speed) and that it costs the risk multiplier.
 
@@ -173,7 +173,7 @@ A fast player leaves the traffic behind, and an emergency vehicle has to come th
 
 ### Leaving a way through
 
-Hazard rows are placed so that a lane stays open (spec 05), but moving cars line up on their own. Five times a second `WayThrough` looks 6 s ahead and tries every sequence of lane changes the steering allows. If none gets the player through, the car whose absence would open a way hurries on (up to 1.6 times its cruise speed) or changes lanes.
+Hazard rows are placed so that a lane stays open (spec 05), but moving cars line up on their own. Five times a second `WayThrough` looks 6 s ahead and tries every sequence of timed lane changes there is room for. The player, steering by hand, needs no more time than that and less room. If none gets the player through, the car whose absence would open a way hurries on (up to 1.6 times its cruise speed) or changes lanes.
 
 Traffic also keeps its distance to the car ahead, the player included, and only changes into a lane with room for it. The player coming up from behind counts from 2.5 s away. It moves over for a hazard in its lane and for a siren behind it, for a siren never into the lane of a player coming up from behind. If it cannot get out of the lane of a wreck or barrier, it stops in front of it until there is room to pull out.
 

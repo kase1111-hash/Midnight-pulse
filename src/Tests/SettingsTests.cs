@@ -157,23 +157,10 @@ namespace Nightflow.Tests
         [TestCase(0.7f)]
         [TestCase(1f)]
         [TestCase(2f)]
-        public void LaneChange_CanBeTakenBackAtEverySensitivity(float sensitivity)
+        public void Steer_KeyIsAPress_AtEverySensitivity(float sensitivity)
         {
             float full = InputSystem.ShapeSteer(1f, 0.1f, 1.5f, sensitivity);
-            Assert.Greater(full, VehicleDynamics.LaneChangeSteerThreshold);
-            Assert.Greater(full, VehicleDynamics.AbortThreshold(sensitivity) + 0.1f);
-            Assert.AreEqual(VehicleDynamics.AbortSteerThreshold, VehicleDynamics.AbortThreshold(0f), "0 means never set");
-        }
-
-        [Test]
-        public void LaneChange_QuickSteeringShortensItWhereTheTyresAllow()
-        {
-            Assert.AreEqual(HazardPlacement.LaneChangeDuration(60f), HazardPlacement.LaneChangeDuration(60f, 0f), 1e-6f);
-            Assert.AreEqual(HazardPlacement.LaneChangeDuration(60f) * 0.85f, HazardPlacement.LaneChangeDuration(60f, 1f), 1e-5f);
-
-            // The shortest one stays, and at top speed there is nothing to gain
-            Assert.AreEqual(HazardPlacement.LaneChangeMinDuration, HazardPlacement.LaneChangeDuration(25f, 1f), 1e-6f);
-            Assert.AreEqual(HazardPlacement.LaneChangeDuration(95f), HazardPlacement.LaneChangeDuration(95f, 1f), 1e-6f);
+            Assert.Greater(full, VehicleDynamics.LaneChangeSteerThreshold + 0.1f);
         }
 
         #endregion

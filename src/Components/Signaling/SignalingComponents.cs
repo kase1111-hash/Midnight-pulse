@@ -192,6 +192,12 @@ namespace Nightflow.Components
         /// road curves away from world x, so it can't be recovered from position.
         /// </summary>
         public int Lane;
+
+        /// <summary>Where it lies across the road (m from the centre line, + = right).</summary>
+        public float LateralOffset;
+
+        /// <summary>Half the room it takes up across and along the road, the way it lies (m).</summary>
+        public float2 HalfSize;
     }
 
     /// <summary>
