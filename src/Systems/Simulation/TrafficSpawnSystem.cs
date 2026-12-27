@@ -69,8 +69,12 @@ namespace Nightflow.Systems
                 playerPos = transform.ValueRO.Position;
                 playerZ = playerPos.z;
                 playerSpeed = math.max(velocity.ValueRO.Forward, 0f);
-                distanceTraveled = scoreSession.ValueRO.Distance;
-                timeSurvived = summary.ValueRO.TimeSurvived;
+                if (scoreSession.ValueRO.Active)
+                {
+                    // After a run its numbers stay until the next one starts
+                    distanceTraveled = scoreSession.ValueRO.Distance;
+                    timeSurvived = summary.ValueRO.TimeSurvived;
+                }
                 playerLane = laneFollower.ValueRO.CurrentLane;
                 break;
             }
@@ -169,6 +173,7 @@ namespace Nightflow.Systems
 
                     // Find track segment for proper positioning
                     float3 candidatePos = float3.zero;
+                    quaternion candidateRot = quaternion.identity;
                     bool foundSegment = false;
 
                     foreach (var (segment, segSpline) in
@@ -184,6 +189,7 @@ namespace Nightflow.Systems
                                 out float3 splinePos, out float3 forward, out float3 right, out float3 up);
 
                             candidatePos = splinePos + right * ((spawnLane - 1.5f) * GameConstants.LaneWidth) + up * 0.5f;
+                            candidateRot = quaternion.LookRotation(forward, up);
                             foundSegment = true;
                             break;
                         }
@@ -222,7 +228,7 @@ namespace Nightflow.Systems
                         continue;
 
                     // Spawn traffic vehicle with adaptive difficulty
-                    SpawnTrafficVehicle(ref ecb, candidatePos, spawnLane, levels.TrafficSpeedBonus, adaptiveDifficulty);
+                    SpawnTrafficVehicle(ref ecb, candidatePos, candidateRot, spawnLane, levels.TrafficSpeedBonus, adaptiveDifficulty);
                     trafficPositions.Add(candidatePos);
                     currentCount++;
                 }
@@ -237,7 +243,7 @@ namespace Nightflow.Systems
             }
         }
 
-        private void SpawnTrafficVehicle(ref EntityCommandBuffer ecb, float3 position, int lane, float speedBonus, float adaptiveDifficulty)
+        private void SpawnTrafficVehicle(ref EntityCommandBuffer ecb, float3 position, quaternion rotation, int lane, float speedBonus, float adaptiveDifficulty)
         {
             Entity entity = ecb.CreateEntity();
             _spawnCounter++;
@@ -262,7 +268,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(entity, new WorldTransform
             {
                 Position = position,
-                Rotation = quaternion.identity
+                Rotation = rotation
             });
 
             ecb.AddComponent(entity, new Velocity
@@ -275,7 +281,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(entity, new PreviousTransform
             {
                 Position = position,
-                Rotation = quaternion.identity
+                Rotation = rotation
             });
 
             // AI components

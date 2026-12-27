@@ -45,9 +45,12 @@
   #start[hidden] { display: none; }
   :focus-visible { outline: 3px solid var(--lane); outline-offset: 3px; }
 
-  #fullscreen { position: fixed; top: 12px; right: 12px; padding: 9px 12px; border: 1px solid var(--haze); border-radius: 4px; background: rgb(14 13 31 / .7); color: var(--text); font-size: 15px; font-weight: 400; opacity: 0; transition: opacity .25s; }
+  /* The game shows nothing in this corner. At the top the button covered the distance */
+  #fullscreen { position: fixed; bottom: 12px; right: 12px; padding: 9px 12px; border: 1px solid var(--haze); border-radius: 4px; background: rgb(14 13 31 / .7); color: var(--text); font-size: 15px; font-weight: 400; opacity: 0; transition: opacity .25s; }
   body.pointer #fullscreen, #fullscreen:focus-visible { opacity: 1; }
   body:not(.playing) #fullscreen, :fullscreen #fullscreen { display: none; }
+  /* In a narrow window the lines at the bottom of the game reach into the corner */
+  @media (max-aspect-ratio: 6/5) { #fullscreen { bottom: 17vh; } }
 
   #touch { display: none; color: var(--sodium); flex-basis: 100%; }
   @media (hover: none) and (pointer: coarse) { #touch { display: block; } }

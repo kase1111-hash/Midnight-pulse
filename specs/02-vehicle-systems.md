@@ -32,7 +32,7 @@ So every run keeps getting faster (~195 km/h at 2 min, ~340 km/h at 4 min, ~505 
 
 ```
 grip(v) = 32 x tyres x suspension / (1 + (v/140)^2)       (m/s^2)
-load    = v^2 x curvature + LaneLoad(v) x a_lane
+load    = v^2 x curvature / 3 + LaneLoad(v) x a_lane      (the road leans into its bends and takes the rest)
 LaneLoad(v) = 0.5 x max(0, v - 20) / 40
 usage   = |load| / grip      (smoothed, 12/s)
 ```
@@ -42,7 +42,7 @@ The car goes light as it gets faster (no downforce holds it down) while corners 
 - the alignment that keeps the nose in line fades: `1 / (1 + 4 x excess)`
 - the rear steps out toward the load: `6 x excess x v/40` rad/s^2
 
-Brake, counter-steer or stop asking for more and the tyres bite again (a **slide save** pays a risk bonus). Let the slip angle pass the survivable limit (unlimited below 35 m/s, easing to 0.85 rad at 75 m/s and above) and the run ends: `LOST CONTROL`. The generated road's tightest bends (R = 300 m only for a metre or two at segment joins) start to slide at ~97 m/s and spin out without a correction at ~120 m/s; lane changes on a straight slide from ~108 m/s and spin out at ~140 m/s; handbrake drifts are survivable up to ~55 m/s. The HUD warns `TRACTION LIMIT` / `LOSING GRIP`, the tyres squeal, the camera shakes and the image fringes as usage nears 1.
+Brake, counter-steer or stop asking for more and the tyres bite again (a **slide save** pays a risk bonus). Let the slip angle pass the survivable limit (unlimited below 35 m/s, easing to 0.85 rad at 75 m/s and above) and the run ends: `LOST CONTROL`. Just holding the lane takes about half the grip, up to three quarters for a player who suddenly stays on the gas, because bends are built for the speed the car will have there (03-track-generation). After a hit they are built for the grip that is left as well; only on the next kilometre, which is there already, a car with failed tyres may have to lift off. Lane changes slide from ~80 m/s in the sharpest bends and from ~108 m/s on a straight, and spin out from ~110 and ~140 m/s; handbrake drifts are survivable up to ~55 m/s. The HUD warns `TRACTION LIMIT` / `LOSING GRIP`, the tyres squeal, the camera shakes and the image fringes as usage nears 1.
 
 ### Speed Tiers
 
@@ -287,7 +287,7 @@ Only the pad last touched, and only while the player is driving with it: the aut
 - Full rebinding support via InputBindingManager
 - Configurable deadzones
 - Analog sensitivity curves: `steer = |input|^1.5 x sensitivity`, limited to 1
-- A sensitivity above 1 also makes lane changes quicker, since a key is always at full lock: at 2, the car goes sideways at up to 8 m/s instead of 6 (`VehicleDynamics.QuickLateralSpeed`) and the change takes 15% less time (`HazardPlacement.LaneChangeMaxQuickening`, never below 0.45 s). Half a lane takes 12 to 20% less time up to 60 m/s; from 65 to 85 m/s the gain fades out, because the tyres have nothing to spare there. On a straight the tyres work no harder than the warning allows; in bends they are up to 0.15 closer to their limit, but it never takes a car past it that would have held
+- A sensitivity above 1 also makes lane changes quicker, since a key is always at full lock: at 2, the car goes sideways at up to 8 m/s instead of 6 (`VehicleDynamics.QuickLateralSpeed`) and the change takes 15% less time (`HazardPlacement.LaneChangeMaxQuickening`, never below 0.45 s). Half a lane takes 12 to 20% less time up to 60 m/s; from 65 to 85 m/s the gain fades out, because the tyres have nothing to spare there. On a straight the tyres work no harder than the warning allows; in bends they are up to 0.18 closer to their limit, but up to 70 m/s it takes no car past it
 - A sensitivity below 1 lowers the counter-steer that takes a lane change back (0.7 at 1) by the same share, so it stays within reach
 
 ---

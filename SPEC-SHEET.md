@@ -178,7 +178,7 @@ brake floor = 0.7 x pace
 ### Grip and Loss of Control
 ```
 grip(v) = 32 x tyres x suspension / (1 + (v/140)^2)
-usage   = |v^2 x curvature + LaneLoad(v) x a_lane| / grip
+usage   = |v^2 x curvature / 3 + LaneLoad(v) x a_lane| / grip
 LOST CONTROL when |slip| > limit(v)  (unlimited below 35 m/s, 0.85 rad at 75+ m/s)
 ```
 
@@ -198,9 +198,9 @@ Failure when Health < 0.1
 | `MinForwardSpeed` | 8 m/s | Never stalls (critical rule) |
 | `MaxForwardSpeed` | 80 m/s | Reference speed (no cap: momentum builds until you lose control) |
 | `MaxDamage` | 100 | Crash threshold |
-| `SegmentLength` | 200 m | Track segment length |
-| `SegmentsAhead` | 5 | Lookahead buffer |
-| `SegmentsBehind` | 2 | Segments kept behind |
+| `SegmentLength` | 200 m | Unit of the next two, and the length of a perfect segment; the pieces of the road are 43-194 m long |
+| `SegmentsAhead` | 5 | Road ahead of the car (1 km) |
+| `SegmentsBehind` | 2 | Road kept behind the car (400 m) |
 | `DefaultNumLanes` | 4 | Lanes per road |
 
 ---

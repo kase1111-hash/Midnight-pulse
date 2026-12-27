@@ -31,6 +31,9 @@ namespace Nightflow.Utilities
 
         private const float CellLength = GameConstants.LaneWidth;
 
+        /// <summary>From one lane dash to the next (m).</summary>
+        public const float DashSpacing = CellsPerDash * CellLength;
+
         // The line down the middle of a lane is fainter than its edges
         private const float LaneMiddleFade = 0.65f;
 
@@ -41,7 +44,7 @@ namespace Nightflow.Utilities
         /// </summary>
         public static int GetCellCount(float roadLength)
         {
-            return CellsPerDash * math.max(1, (int)math.round(roadLength / (CellsPerDash * CellLength)));
+            return CellsPerDash * math.max(1, (int)math.round(roadLength / DashSpacing));
         }
 
         /// <summary>

@@ -151,7 +151,7 @@ CityLightingState { WindowLightDensity: float, NeonIntensity: float }
 `PostProcessingSyncSystem` is the only one that writes motion blur, chromatic aberration and vignette.
 
 ### Motion Blur
-URP's motion blur reads depth, and the wireframe world has none: it is drawn as transparent. `MotionBlurPass` works the distances out from the shape of the road instead: a flat road below the camera, walls at its edges, 8.7 m from the middle (outside only as high as the barriers), a ceiling in tunnels. With the car's velocity that gives each pixel its own motion, fast close to the car and none at the horizon. The skyline, moon and stars above it stay sharp.
+URP's motion blur reads depth, and the wireframe world has none: it is drawn as transparent. `MotionBlurPass` works the distances out from the shape of the road instead: a flat road below the camera, walls at its edges, 8.7 m from the middle (outside only as high as the barriers), a ceiling in tunnels. With the car's velocity that gives each pixel its own motion, fast close to the car and none at the horizon. Bends and hills are left out: they only show further ahead, where the motion is small. The skyline, moon and stars above it stay sharp.
 
 - The player's car moves with the camera and stays sharp
 - It runs before bloom, so bright lines streak and then glow
@@ -189,6 +189,7 @@ Everything solid is built from dark panels with glowing outlines. A panel is one
 - Panels hide what is behind them, so the lines of near and far things do not mix. Only the ghost can be seen through
 - `ProceduralMeshRenderer` sets the look of each material: panel color, line width, brightness and glow
 - The road has no end, so the shaders of wireframes and lamps place their meshes relative to the camera (`CameraRelative.hlsl`). With absolute positions, lane markings would sink into the road and lamps into the cars tens of kilometers from the start
+- What is more than about 400 m away has gone in the haze altogether (`ProceduralMeshRenderer.HazeDepth`) and is not drawn. The road reaches 1 km ahead, with everything on it, so that saves about half of the drawing
 
 ### Road Mesh
 - Procedural generation from spline data

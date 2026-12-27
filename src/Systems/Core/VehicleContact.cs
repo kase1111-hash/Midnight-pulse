@@ -139,11 +139,15 @@ namespace Nightflow.Systems
         public static bool BoxesTouch(float3 offset, quaternion rotationA, float3 halfA,
             quaternion rotationB, float3 halfB)
         {
+            // As seen from a: the road under both of them climbs and leans
+            quaternion toA = math.conjugate(rotationA);
+            offset = math.rotate(toA, offset);
+
             if (math.abs(offset.y) > halfA.y + halfB.y)
                 return false;
 
-            float2 forwardA = math.normalizesafe(math.forward(rotationA).xz, new float2(0f, 1f));
-            float2 forwardB = math.normalizesafe(math.forward(rotationB).xz, new float2(0f, 1f));
+            float2 forwardA = new float2(0f, 1f);
+            float2 forwardB = math.normalizesafe(math.forward(math.mul(toA, rotationB)).xz, forwardA);
 
             // They are apart if there is a gap across any of their sides
             return !GapAlong(forwardA) && !GapAlong(Across(forwardA)) &&

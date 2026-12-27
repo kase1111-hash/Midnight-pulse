@@ -27,6 +27,8 @@
 - Pop-ups (`NotificationController`) stay for 2 s, up to three different ones at once. A message that is still on screen takes the new value and stays for another 2 s instead of getting a second pop-up
 - So far there is one, `MULTIPLIER UP!`, when the rounded multiplier jumps up; at high speed that happens every few seconds. It comes without the number: the live one is right above it
 - Below the multiplier there is always room for one pop-up, so the driving hint does not move when one comes or goes
+- When the rounded multiplier goes up, its number turns white and grows by a fifth for 0.35 s. A hit turns the damage box red with a white frame for 0.3 s, then it fades back. Both are a `flash` class that the controller sets for that long; the sheet does the rest with transitions, because Unity ignores `@keyframes`
+- The web page's *Full screen* button is in the bottom right corner, where the HUD shows nothing. In narrow windows the lines at the bottom reach into it, so it sits above them there
 
 ---
 
@@ -107,7 +109,7 @@ No loading screens.
 - Lane-following with magnetism
 - Cruises at 20-35 m/s in attract mode; holds a suspended run's own speed (up to 85 m/s, times the square root of the car's grip share) under the pause menu or after an idle handoff
 - Avoids hazards: changes lanes for a serious threat anywhere in range, and for anything at all (loose tyres and cones too) it would reach within 1.6 s, toward any neighbour with under half the threat; a lane the steering system finds blocked (traffic alongside) is asked for again every frame, trying the other side in turn; at most one change every 1.6 s; leans inside its lane toward the clearer side as a serious threat closes in (also while it waits for a gap); slows for hazards close ahead
-- Calm lane changes: as quick as the player's well below its hold speed (attract mode), the full second near it, so even a worn car's dodges stay below the tyre squeal
+- Calm lane changes: as quick as the player's well below its hold speed (attract mode), the full second near it, up to two and a half seconds above it (a run paused faster than that slows down first), so even a worn car's dodges stay below the tyre squeal
 - Maintains visual flow
 - Menu overlay stays active
 

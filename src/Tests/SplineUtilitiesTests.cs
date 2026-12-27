@@ -1,6 +1,7 @@
 // Nightflow - Spline Utilities Tests
-// Validates finding the spline parameter for a place on the road, which every
-// car needs to sit on the road surface instead of riding above or sinking into it
+// Validates finding the spline parameter for a place on the road, and which way
+// the road goes and leans there: every car needs both to sit on its surface
+// instead of riding above or sinking into it
 
 using NUnit.Framework;
 using Unity.Collections;
@@ -11,14 +12,12 @@ using Nightflow.Utilities;
 namespace Nightflow.Tests
 {
     /// <summary>
-    /// Tests SplineUtilities on segments shaped like the ones TrackGenerationSystem
-    /// builds (tangents half as long as the segment).
+    /// Tests SplineUtilities on segments shaped like the ones RoadPlan makes
+    /// (tangents as long as the segment).
     /// </summary>
     [TestFixture]
     public class SplineUtilitiesTests
     {
-        private const float TangentAlpha = 0.5f; // mirrors TrackGenerationSystem
-
         private struct Segment
         {
             public float3 P0;
@@ -33,7 +32,7 @@ namespace Nightflow.Tests
 
         /// <summary>Segment starting at a heading and slope, bending by yaw and pitch (radians).</summary>
         private static Segment Road(float startZ = 0f, float heading = 0f, float slope = 0f,
-            float yaw = 0f, float pitch = 0f)
+            float yaw = 0f, float pitch = 0f, float tangents = 1f)
         {
             float3 start = math.mul(quaternion.RotateY(heading), math.normalize(new float3(0, slope, 1)));
             float3 end = math.mul(math.mul(quaternion.RotateY(yaw), quaternion.RotateX(pitch)), start);
@@ -43,9 +42,9 @@ namespace Nightflow.Tests
             return new Segment
             {
                 P0 = p0,
-                T0 = start * length * TangentAlpha,
+                T0 = start * length * tangents,
                 P1 = p0 + math.normalize(start + end) * length,
-                T1 = end * length * TangentAlpha
+                T1 = end * length * tangents
             };
         }
 
@@ -71,9 +70,9 @@ namespace Nightflow.Tests
         [Test]
         public void ParameterAtZ_CorrectsTheZFraction()
         {
-            // The mistake it exists for: on a plain straight the z fraction
-            // names a point almost 10 m away, 0.5 m too high on a 5% slope
-            Segment road = Road(slope: 0.05f);
+            // The mistake it exists for: in a bend the z fraction names a point
+            // more than 5 m away, 0.5 m too high on a 10% slope
+            Segment road = Road(slope: 0.1f, yaw: 0.8f);
             float worst = 0f;
 
             for (int i = 0; i <= 50; i++)
@@ -152,6 +151,113 @@ namespace Nightflow.Tests
             }
         }
 
+        // ----- The road's frame: it leans into its bends -----
+
+        private static void Frame(Segment road, float t, out float3 position, out float3 forward, out float3 right, out float3 up)
+        {
+            SplineUtilities.BuildFrameAtT(road.P0, road.T0, road.P1, road.T1, t, out position, out forward, out right, out up);
+        }
+
+        [TestCase(0f, 0f)]
+        [TestCase(1f / 400f, 0.065f)]
+        [TestCase(-1f / 400f, -0.065f)]
+        [TestCase(1f / 50f, 0.2f)]      // never by more than ~11 degrees
+        [TestCase(-1f / 50f, -0.2f)]
+        public void BankAngle_GrowsWithTheCurvature_UpToALimit(float curvature, float angle)
+        {
+            Assert.AreEqual(angle, SplineUtilities.BankAngle(curvature), 1e-5f);
+        }
+
+        [Test]
+        public void Frame_IsLevelOnAStraight_EvenOnASlope()
+        {
+            Frame(Road(heading: 0.3f, slope: 0.1f), 0.5f, out _, out float3 forward, out float3 right, out float3 up);
+
+            Assert.AreEqual(0f, right.y, 1e-5f);
+            Assert.Greater(up.y, 0.99f);
+            Assert.Greater(forward.y, 0.09f);
+        }
+
+        [TestCase(0.4f)]     // to the right
+        [TestCase(-0.4f)]    // to the left
+        public void Frame_LeansIntoTheBend(float yaw)
+        {
+            Segment road = Road(heading: 0.2f, slope: 0.05f, yaw: yaw);
+            for (float t = 0.1f; t < 1f; t += 0.2f)
+            {
+                Frame(road, t, out _, out float3 forward, out float3 right, out float3 up);
+
+                // The inner side is lower, by the lean that belongs to the bend
+                float lean = SplineUtilities.BankAngle(
+                    SplineUtilities.EvaluateSignedCurvature(road.P0, road.T0, road.P1, road.T1, t));
+                Assert.Greater(lean * yaw, 0f);
+                Assert.AreEqual(-math.sin(lean) * math.sqrt(1f - forward.y * forward.y), right.y, 1e-4f);
+
+                // Still a frame, and still along the road
+                Assert.Less(math.distance(math.cross(forward, right), up), 1e-4f);
+                Assert.AreEqual(1f, math.length(up), 1e-4f);
+                Assert.Less(math.distance(forward, math.normalize(
+                    SplineUtilities.EvaluateTangent(road.P0, road.T0, road.P1, road.T1, t))), 1e-4f);
+            }
+        }
+
+        [Test]
+        public void HeightOverRoad_FollowsTheSlopeAndTheLean()
+        {
+            Frame(Road(heading: 0.4f, slope: 0.1f, yaw: 0.4f), 0.5f,
+                out float3 middle, out float3 forward, out float3 right, out float3 up);
+
+            foreach (float side in new[] { -5.4f, 0f, 5.4f })
+            foreach (float along in new[] { -3f, 0f, 3f })
+            {
+                float3 car = middle + right * side + forward * along + up * 0.5f;
+                Assert.AreEqual(car.y, SplineUtilities.HeightOverRoad(car, middle, up, 0.5f), 1e-3f);
+
+                // Its own height does not matter, only where it is
+                Assert.AreEqual(car.y, SplineUtilities.HeightOverRoad(car + new float3(0f, 7f, 0f), middle, up, 0.5f), 1e-3f);
+            }
+        }
+
+        [TestCase(0.5f, 5.4f, 1f / 150f)]
+        [TestCase(0.5f, -5.4f, 1f / 150f)]
+        [TestCase(-0.5f, 5.4f, 1f / 300f)]
+        [TestCase(0.3f, 1.8f, -1f / 200f)]
+        [TestCase(0f, 5.4f, 1f / 150f)]
+        public void SidewaysDrift_IsHowFastACarLeavesItsLane_KeepingToTheRoadsDirection(
+            float heading, float offset, float curvature)
+        {
+            // A road that is a circle. The car beside it goes where the road goes at the same z
+            const float speed = 60f, dt = 1e-3f;
+            double radius = 1.0 / curvature;
+
+            void RoadAt(double z, out double x, out double direction)
+            {
+                direction = System.Math.Asin(System.Math.Sin(heading) + z / radius);
+                x = radius * (System.Math.Cos(heading) - System.Math.Cos(direction));
+            }
+
+            double OffsetAt(double carX, double carZ)
+            {
+                RoadAt(carZ, out double x, out double direction);
+                return (carX - x) * System.Math.Cos(direction);
+            }
+
+            // At the car, its offset is measured across the road at its own z
+            double px = offset / System.Math.Cos(heading), pz = 0.0;
+            double before = OffsetAt(px, pz);
+            for (int i = 0; i < 10; i++)
+            {
+                RoadAt(pz, out _, out double direction);
+                px += System.Math.Sin(direction) * speed * dt;
+                pz += System.Math.Cos(direction) * speed * dt;
+            }
+
+            Assert.AreEqual(offset, before, 1e-6);
+            float drift = SplineUtilities.SidewaysDrift(
+                new float3(math.sin(heading), 0f, math.cos(heading)), offset, speed, curvature);
+            Assert.AreEqual(drift, (OffsetAt(px, pz) - before) / (10 * dt), 0.02f + 0.03f * math.abs(drift));
+        }
+
         // ----- EvenlySpacedParameters: the rows of the road's grid -----
 
         private static float[] EvenlySpaced(Segment road, int count)
@@ -201,8 +307,8 @@ namespace Nightflow.Tests
         [Test]
         public void EvenlySpacedParameters_CorrectsEvenSteps()
         {
-            // Even steps in t make cells of all lengths
-            Segment road = Road();
+            // With short tangents, even steps in t make cells of all lengths
+            Segment road = Road(tangents: 0.5f);
             Assert.Greater(Distance(road, 28f / 57f, 29f / 57f), 2f * Distance(road, 0f, 1f / 57f));
 
             float[] rows = EvenlySpaced(road, 58);

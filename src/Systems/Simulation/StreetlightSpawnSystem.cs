@@ -34,13 +34,13 @@ namespace Nightflow.Systems
     public partial struct StreetlightSpawnSystem : ISystem
     {
         // Streetlight placement
-        private const float StreetlightSpacing = 40f;      // matches LightingConfig default
+        private const int DashesPerStreetlight = 4;        // 43 m, on alternating sides
         private const float RoadsideOffset = 1.2f;         // beyond road edge (m)
         private const float PoleHeight = 8f;
         private const float ArmLength = 2.5f;
 
         // Tunnel light placement
-        private const float TunnelLightSpacing = 20f;
+        private const int DashesPerTunnelLight = 2;        // 22 m
         private const float TunnelCeilingHeight = 6f;      // matches TrackGenerationSystem.TunnelHeight
         private const float TunnelLightDrop = 0.3f;        // below ceiling
 
@@ -83,7 +83,7 @@ namespace Nightflow.Systems
 
                     if (isTunnel)
                     {
-                        SpawnTunnelLights(ref ecb, spline.ValueRO, segment.ValueRO.Length);
+                        SpawnTunnelLights(ref ecb, spline.ValueRO, segment.ValueRO);
                     }
                     else
                     {
@@ -123,29 +123,30 @@ namespace Nightflow.Systems
         /// </summary>
         private void SpawnStreetlights(ref EntityCommandBuffer ecb, in HermiteSpline spline, in TrackSegment segment)
         {
-            // Always an even number, so the sides go on alternating in the next segment
-            float length = math.max(segment.Length, 1f);
-            int lightCount = 2 * (int)math.round(length / (2f * StreetlightSpacing));
             float sideOffset = GameConstants.RoadWidth * 0.5f + RoadsideOffset;
-            NativeArray<float> steps = GetHalfSteps(spline, lightCount);
+            int dashes = GetDashCount(segment);
 
-            for (int i = 0; i < lightCount; i++)
+            for (int i = 0; i < dashes; i++)
             {
-                float t = steps[2 * i + 1];
+                // Counted from the start of the road, so that spacing and sides
+                // carry on where the next segment starts
+                int dash = segment.FirstDash + i;
+                if (dash % DashesPerStreetlight != 0)
+                    continue;
 
                 SplineUtilities.BuildFrameAtT(
-                    spline.P0, spline.T0, spline.P1, spline.T1, t,
-                    out float3 position, out float3 forward, out float3 right, out float3 up);
+                    spline.P0, spline.T0, spline.P1, spline.T1, (i + 0.5f) / dashes,
+                    out float3 position, out float3 forward, out float3 right, out _);
 
-                bool leftSide = (i & 1) == 0;
+                bool leftSide = dash / DashesPerStreetlight % 2 == 0;
                 float side = leftSide ? -1f : 1f;
                 float3 basePos = position + right * (side * sideOffset);
 
                 // Streetlight mesh extends its arm along local +X; aim +X at
-                // the road: left poles face forward, right poles face back
-                quaternion rotation = leftSide
-                    ? quaternion.LookRotationSafe(forward, up)
-                    : quaternion.LookRotationSafe(-forward, up);
+                // the road: left poles face forward, right poles face back.
+                // They stand upright, however the road climbs and leans
+                var level = new float3(forward.x, 0f, forward.z);
+                quaternion rotation = quaternion.LookRotationSafe(leftSide ? level : -level, math.up());
 
                 Entity fixture = CreateFixture(ref ecb, basePos, rotation,
                     fixtureType: 0, SodiumColor, intensity: 2f, radius: 25f);
@@ -160,25 +161,22 @@ namespace Nightflow.Systems
                     Side = leftSide ? -1 : 1
                 });
             }
-
-            steps.Dispose();
         }
 
         /// <summary>
         /// Fluorescent strips along the tunnel ceiling.
         /// </summary>
-        private void SpawnTunnelLights(ref EntityCommandBuffer ecb, in HermiteSpline spline, float segmentLength)
+        private void SpawnTunnelLights(ref EntityCommandBuffer ecb, in HermiteSpline spline, in TrackSegment segment)
         {
-            float length = math.max(segmentLength, 1f);
-            int lightCount = (int)(length / TunnelLightSpacing);
-            NativeArray<float> steps = GetHalfSteps(spline, lightCount);
+            int dashes = GetDashCount(segment);
 
-            for (int i = 0; i < lightCount; i++)
+            for (int i = 0; i < dashes; i++)
             {
-                float t = steps[2 * i + 1];
+                if ((segment.FirstDash + i) % DashesPerTunnelLight != 0)
+                    continue;
 
                 SplineUtilities.BuildFrameAtT(
-                    spline.P0, spline.T0, spline.P1, spline.T1, t,
+                    spline.P0, spline.T0, spline.P1, spline.T1, (i + 0.5f) / dashes,
                     out float3 position, out float3 forward, out float3 right, out float3 up);
 
                 float3 lightPos = position + up * (TunnelCeilingHeight - TunnelLightDrop);
@@ -187,20 +185,11 @@ namespace Nightflow.Systems
                 CreateFixture(ref ecb, lightPos, rotation,
                     fixtureType: 1, FluorescentColor, intensity: 1.5f, radius: 15f);
             }
-
-            steps.Dispose();
         }
 
-        /// <summary>
-        /// Parameters of points half a light's spacing apart, from the start of the
-        /// segment to its end. Every second one, starting with the second, takes a
-        /// light, so the spacing carries on where the next segment starts.
-        /// </summary>
-        private static NativeArray<float> GetHalfSteps(in HermiteSpline spline, int lightCount)
+        private static int GetDashCount(in TrackSegment segment)
         {
-            var steps = new NativeArray<float>(2 * lightCount + 1, Allocator.Temp);
-            SplineUtilities.EvenlySpacedParameters(spline.P0, spline.T0, spline.P1, spline.T1, steps);
-            return steps;
+            return math.max(1, (int)math.round(segment.Length / RoadGrid.DashSpacing));
         }
 
         private Entity CreateFixture(ref EntityCommandBuffer ecb, float3 position, quaternion rotation,

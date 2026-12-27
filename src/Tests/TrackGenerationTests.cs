@@ -1,10 +1,10 @@
 // Nightflow - Track Generation Tests
-// Validates deterministic seeding, spline math, and segment management
+// Validates deterministic seeding, spline math, and segment constants. The road
+// itself is in RoadPlanTests and RoadSystemsTests
 
 using NUnit.Framework;
 using Unity.Mathematics;
 using Nightflow.Config;
-using Nightflow.Systems;
 
 namespace Nightflow.Tests
 {
@@ -88,100 +88,6 @@ namespace Nightflow.Tests
         public void SegmentsBehind_AllowsCleanup()
         {
             Assert.Greater(GameConstants.SegmentsBehind, 0);
-        }
-
-        #endregion
-
-        #region Pitch Recentering
-
-        // A positive pitch change tips the road downhill
-        private const float MaxPitchChange = 0.02f; // mirrors TrackGenerationSystem
-
-        private static readonly float3 Level = new float3(0, 0, 1);
-
-        /// <summary>Unit tangent climbing at the given slope (negative = falling).</summary>
-        private static float3 Slope(float slope)
-        {
-            return math.normalize(new float3(0, slope, 1));
-        }
-
-        [Test]
-        public void CenteredPitchChange_LevelRoadAtZeroHeight_NoCorrection()
-        {
-            Assert.AreEqual(0f, TrackGenerationSystem.CenteredPitchChange(0f, float3.zero, Level), 1e-6f);
-        }
-
-        [Test]
-        public void CenteredPitchChange_LevelRoadAtZeroHeight_KeepsRandomPitch()
-        {
-            Assert.AreEqual(0.01f, TrackGenerationSystem.CenteredPitchChange(0.01f, float3.zero, Level), 1e-6f);
-            Assert.AreEqual(-0.01f, TrackGenerationSystem.CenteredPitchChange(-0.01f, float3.zero, Level), 1e-6f);
-        }
-
-        [TestCase(0.02f, 1f)]
-        [TestCase(-0.02f, -1f)]
-        public void CenteredPitchChange_CorrectsAgainstSlope(float slope, float expectedSign)
-        {
-            float pitch = TrackGenerationSystem.CenteredPitchChange(0f, float3.zero, Slope(slope));
-            Assert.Greater(pitch * expectedSign, 0f, "Climbing must tip downhill, falling uphill");
-            Assert.Less(math.abs(pitch), math.abs(slope), "The slope eases off, it never flips over");
-        }
-
-        [TestCase(20f, 1f)]
-        [TestCase(-20f, -1f)]
-        public void CenteredPitchChange_CorrectsTowardZeroHeight(float height, float expectedSign)
-        {
-            float pitch = TrackGenerationSystem.CenteredPitchChange(0f, new float3(0, height, 0), Level);
-            Assert.Greater(pitch * expectedSign, 0f, "Above y = 0 must tip downhill, below uphill");
-        }
-
-        [Test]
-        public void CenteredPitchChange_IgnoresHeadingAndSidewaysDrift()
-        {
-            float3 position = new float3(300, 5, 40000);
-            float straight = TrackGenerationSystem.CenteredPitchChange(0f, position, Slope(0.03f));
-            float turned = TrackGenerationSystem.CenteredPitchChange(0f, position,
-                math.mul(quaternion.RotateY(0.4f), Slope(0.03f)));
-
-            Assert.AreEqual(straight, turned, 1e-5f);
-        }
-
-        [Test]
-        public void CenteredPitchChange_NeverExceedsLimit()
-        {
-            for (float height = -500f; height <= 500f; height += 50f)
-            {
-                for (float slope = -0.5f; slope <= 0.5f; slope += 0.05f)
-                {
-                    for (int random = -1; random <= 1; random++)
-                    {
-                        float pitch = TrackGenerationSystem.CenteredPitchChange(
-                            random * MaxPitchChange, new float3(0, height, 0), Slope(slope));
-                        Assert.LessOrEqual(math.abs(pitch), MaxPitchChange,
-                            $"Over the limit at height {height}, slope {slope}, random {random}");
-                    }
-                }
-            }
-        }
-
-        [TestCase(1f)]
-        [TestCase(-1f)]
-        public void CenteredPitchChange_WorstRandomPitch_StaysNearZeroHeight(float direction)
-        {
-            // Every segment draws the full random pitch the same way: the road
-            // must still level off instead of climbing or sinking for good
-            float y = 0f;
-            float3 tangent = Level;
-            for (int i = 0; i < 2000; i++)
-            {
-                float pitch = TrackGenerationSystem.CenteredPitchChange(
-                    direction * MaxPitchChange, new float3(0, y, 0), tangent);
-                float3 end = math.normalize(math.mul(quaternion.RotateX(pitch), tangent));
-                y += math.normalize(tangent + end).y * GameConstants.SegmentLength;
-                tangent = end;
-
-                Assert.Less(math.abs(y), 100f, $"Road drifted away at segment {i}");
-            }
         }
 
         #endregion

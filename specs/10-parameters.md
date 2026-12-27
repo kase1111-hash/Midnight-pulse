@@ -18,9 +18,9 @@ Complete reference of all tuning values and defaults. Source files are noted for
 | MaxForwardSpeed | 80 m/s | Reference "fast" speed (not a cap: there is no top speed) |
 | MaxPlausibleSpeed | 400 m/s | Save-data sanity bound for recorded speeds |
 | MaxDamage | 100 | Crash threshold |
-| SegmentLength | 200 m | Track segment length |
-| SegmentsAhead | 5 | Lookahead buffer |
-| SegmentsBehind | 2 | Segments kept behind before culling |
+| SegmentLength | 200 m | Unit of the next two, and the length of a perfect segment (spec 08); the pieces of the road are 43-194 m long |
+| SegmentsAhead | 5 | Road ahead of the car (1 km) |
+| SegmentsBehind | 2 | Road kept behind the car (400 m) |
 
 ---
 
@@ -49,7 +49,7 @@ Cruising at the pace: ~195 km/h after 2 min, ~265 km/h after 3 min, ~340 km/h af
 
 > **Source:** `src/Systems/Core/VehicleDynamics.cs`, `src/Systems/Simulation/LaneMagnetismSystem.cs`, `src/Systems/Simulation/CrashSystem.cs`
 
-`grip(v) = 32 × tyres × suspension / (1 + (v / 140)²)` m/s², `load = v² × curvature + LaneLoad(v) × lane-spring acceleration`, `LaneLoad(v) = 0.5 × max(0, v − 20) / 40`. Usage = load / grip (smoothed at 12/s). Past usage 1 the tyre force is scaled back by the usage (the car runs wide), the alignment torque fades (`1 / (1 + 4 × excess)`) and an oversteer torque (`6 × excess × v / 40`) steps the rear out. The run ends (`LOST CONTROL`) when the slip angle passes the limit for the speed.
+`grip(v) = 32 × tyres × suspension / (1 + (v / 140)²)` m/s², `load = v² × curvature / 3 + LaneLoad(v) × lane-spring acceleration` (the road leans into its bends and takes the other two thirds), `LaneLoad(v) = 0.5 × max(0, v − 20) / 40`. Usage = load / grip (smoothed at 12/s). Past usage 1 the tyre force is scaled back by the usage (the car runs wide), the alignment torque fades (`1 / (1 + 4 × excess)`) and an oversteer torque (`6 × excess × v / 40`) steps the rear out. The run ends (`LOST CONTROL`) when the slip angle passes the limit for the speed.
 
 | Parameter | Value |
 |-----------|-------|
@@ -60,11 +60,11 @@ Cruising at the pace: ~195 km/h after 2 min, ~265 km/h after 3 min, ~340 km/h af
 | Handbrake grip | 35% |
 | Autopilot grip | 200% of the car's own (with the hold speed below and its calm lane changes, its dodges stay below the tyre squeal) |
 | Suspended-run hold speed | 85 m/s × √(grip share) (~63 m/s on failed tyres), never below 35 m/s; a run paused faster is brought down at 8 m/s² (the comfort rate below it is 4 m/s²) |
-| Autopilot lane change | the player's duration below 60% of the hold speed, easing to 1 s by 75% of it; asked again every frame while the lane is blocked; cooldown 1.6 s from the start of a change |
+| Autopilot lane change | the player's duration below 60% of the hold speed, easing to 1 s by 75% of it; above the hold speed longer in step with the speed, up to 2.5 s; asked again every frame while the lane is blocked; cooldown 1.6 s from the start of a change |
 | Traction warning | usage 0.85 (off below 0.75) |
 | Survivable slip | any below 35 m/s, easing to 0.85 rad (~49°) at 75 m/s and above |
 
-Where it bites: the generated road's tightest bends (the generator caps the curvature at R = 300 m, but only reaches it for a metre or two at each segment join; segment middles are ~R 7.5 km) start to slide at ~97 m/s and spin out without a correction at ~120 m/s; lane changes on a straight start to slide at ~108 m/s and spin out at ~140 m/s; handbrake drifts are survivable up to ~55 m/s. (A sustained R = 300 m arc, which the generator never builds, would slide at ~85 m/s.)
+Where it bites: just holding the lane takes about half the grip, up to three quarters for a player who suddenly stays on the gas, because bends are built for the speed the car will have there (spec 03). Lane changes start to slide at ~80 m/s in the sharpest bends and at ~108 m/s on a straight, and to spin out at ~110 and ~140 m/s; handbrake drifts are survivable up to ~55 m/s.
 
 ---
 
@@ -311,6 +311,7 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Near miss points | 500 |
 | Perfect dodge distance | 1 m |
 | Perfect dodge points | 1000 |
+| Perfect segment | 200 m without damage, at 25 m/s or more |
 | Kilometer bonus | 1000 points |
 | Minute bonus | 500 points |
 
@@ -318,13 +319,29 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 
 ## Procedural Generation
 
-> **Source:** `src/Systems/Simulation/TrackGenerationSystem.cs`, `src/Utilities/SplineUtilities.cs`
+> **Source:** `src/Systems/Core/RoadPlan.cs`, `src/Systems/Simulation/TrackGenerationSystem.cs`, `src/Utilities/SplineUtilities.cs`. How the values work together: spec 03
+
+| Parameter | Start of a run | From run progress 0.6 on |
+|-----------|----------------|--------------------------|
+| Straight stretch | 4-7 s | 3-5.5 s |
+| Sharpest bend (radius) | 350 m | 150 m |
+| Turn of one bend | 0.45 rad | 1 rad |
+| Bends in a row | 1 | 5 |
+| Steepest slope | 5 % | 11 % |
 
 | Parameter | Value |
 |-----------|-------|
-| Segment min length | 160 m |
-| Segment max length | 240 m |
-| Tangent alpha | 0.4-0.6 |
+| Grip a bend may take | 50 % up to 80 m/s, then 0.5 % less per m/s, down to 30 % |
+| Into a bend, out of it | at least 1.1 s and 60 m each |
+| Heading limit | 0.56 rad (32°) from +Z |
+| Sight over a crest | 2.2 s |
+| Dips | 9 m/s² at most, radius at least 400 m |
+| Lean in bends | 26 rad × curvature (1/m), 0.2 rad at most |
+| Segment length | 43-194 m (4 to 18 lane dashes) |
+| Road ahead / behind | 1 km / 400 m |
+| Start of a new road | 250 m behind the car, straight and level for 500 m ahead |
+| Street lamps | every 43.2 m (4 lane dashes), on alternating sides |
+| Tunnel lights | every 21.6 m (2 lane dashes) |
 | Arc-length samples | 256 (for evenly spaced rows) |
 
 ---

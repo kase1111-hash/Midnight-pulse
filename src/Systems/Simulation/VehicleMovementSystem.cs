@@ -56,6 +56,7 @@ namespace Nightflow.Systems
         // its lane before it is brought back to speed (s)
         private const float ResumeHazardSeconds = 3f;
         private const float CrashRotationResponse = 5f;
+        private const float WreckRideHeight = 0.5f;       // m, as the live car's
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -73,10 +74,8 @@ namespace Nightflow.Systems
 
             // Mode momentum rules: Redline builds harder, Freeflow lets the
             // driver choose the speed (no climb, no floor); none of them cap it
-            float paceGrowth = currentMode == GameMode.Redline ? VehicleDynamics.RedlinePaceScale
-                : currentMode == GameMode.Freeflow ? 0f
-                : 1f;
-            float boostScale = currentMode == GameMode.Redline ? VehicleDynamics.RedlineBoostScale : 1f;
+            float paceGrowth = VehicleDynamics.PaceGrowth(currentMode);
+            float boostScale = VehicleDynamics.BoostScale(currentMode);
             bool useFloor = currentMode != GameMode.Freeflow;
 
             foreach (var (velocity, input, driftState, damage, transform, entity) in
@@ -273,7 +272,22 @@ namespace Nightflow.Systems
                     vel.Lateral = 0f;
                 }
 
-                transform.ValueRW.Position += (forward * vel.Forward + right * vel.Lateral) * deltaTime;
+                float3 position = transform.ValueRO.Position
+                    + (forward * vel.Forward + right * vel.Lateral) * deltaTime;
+
+                // It stays on the road as well when that bends, climbs or sinks
+                FindTrackFrame(ref state, position.z,
+                    out forward, out right, out up, out roadCentre, out halfRoadWidth);
+                if (halfRoadWidth > 0f)
+                {
+                    float edge = halfRoadWidth - WreckBarrierInset;
+                    float offset = math.dot(position - roadCentre, right);
+                    roadOffset = math.clamp(offset, -edge, edge);
+                    position += right * (roadOffset - offset);
+                    position.y = SplineUtilities.HeightOverRoad(position, roadCentre, up, WreckRideHeight);
+                }
+
+                transform.ValueRW.Position = position;
 
                 // Other cars pass it by the lane it slides into, not by the one
                 // it crashed in or was changing to

@@ -223,12 +223,13 @@ namespace Nightflow.Systems
             // Process Each Traffic Vehicle
             // =============================================================
 
-            foreach (var (trafficAI, laneScore, velocity, transform, laneFollower, steeringState, contactState) in
+            foreach (var (trafficAI, laneScore, velocity, transform, laneFollower, steeringState, contactState, self) in
                 SystemAPI.Query<RefRW<TrafficAI>, RefRW<LaneScoreCache>,
                                RefRW<Velocity>, RefRO<WorldTransform>,
                                RefRW<LaneFollower>, RefRW<SteeringState>,
                                RefRO<VehicleContactState>>()
-                    .WithAll<TrafficVehicleTag>())
+                    .WithAll<TrafficVehicleTag>()
+                    .WithEntityAccess())
             {
                 float3 myPos = transform.ValueRO.Position;
                 int currentLane = laneFollower.ValueRO.CurrentLane;
@@ -327,11 +328,18 @@ namespace Nightflow.Systems
                     // who is yielding to it as well
                     bool towardsPlayer = playerLane == currentLane - away && playerPos.z < myPos.z;
 
+                    int lane = currentLane;
                     if (HasRoom(currentLane + away, myPos, speed, ref trafficData, ref hazardData))
-                        StartLaneChange(ref trafficAI.ValueRW, ref steeringState.ValueRW, ref laneFollower.ValueRW, currentLane + away);
+                        lane = currentLane + away;
                     else if ((mustMove || !towardsPlayer) &&
                              HasRoom(currentLane - away, myPos, speed, ref trafficData, ref hazardData))
-                        StartLaneChange(ref trafficAI.ValueRW, ref steeringState.ValueRW, ref laneFollower.ValueRW, currentLane - away);
+                        lane = currentLane - away;
+
+                    if (lane != currentLane)
+                    {
+                        StartLaneChange(ref trafficAI.ValueRW, ref steeringState.ValueRW, ref laneFollower.ValueRW, lane);
+                        TakeLane(ref trafficData, self, lane);
+                    }
                 }
 
                 // Decision timer
@@ -391,6 +399,7 @@ namespace Nightflow.Systems
                     HasRoom(bestLane, myPos, velocity.ValueRO.Forward, ref trafficData, ref hazardData))
                 {
                     StartLaneChange(ref trafficAI.ValueRW, ref steeringState.ValueRW, ref laneFollower.ValueRW, bestLane);
+                    TakeLane(ref trafficData, self, bestLane);
                 }
             }
 
@@ -467,6 +476,24 @@ namespace Nightflow.Systems
             // Commitment lock
             ai.LaneChangeLock = true;
             ai.LaneChangeTimer = CommitmentLock;
+        }
+
+        /// <summary>
+        /// Tells the cars still to decide in this frame that a lane is taken, or
+        /// one on the other side of it could pull into the same place.
+        /// </summary>
+        private static void TakeLane(ref NativeList<TrafficPositionData> trafficData, Entity car, int lane)
+        {
+            for (int i = 0; i < trafficData.Length; i++)
+            {
+                TrafficPositionData data = trafficData[i];
+                if (!data.IsTraffic || data.Entity != car)
+                    continue;
+
+                data.TargetLane = lane;
+                trafficData[i] = data;
+                return;
+            }
         }
 
         /// <summary>

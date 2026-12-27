@@ -21,16 +21,18 @@
 // Grip - why it ends:
 //
 //   grip(v) = GripBase * tyres * suspension / (1 + (v / LiftSpeed)^2)
-//   load    = v^2 * curvature + LaneLoadFactor(v) * lane-spring acceleration
+//   load    = CurveLoadShare * v^2 * curvature
+//           + LaneLoadFactor(v) * lane-spring acceleration
 //
 //   The car goes light as it gets faster while corners and lane changes ask
 //   for more. Past usage 1 the tyres let go: the car runs wide, the rear steps
 //   out and the nose stops following the road. Catch it (brake, counter-steer,
 //   stop asking for more) and the tyres bite again; let the slip angle pass
-//   LostControlSlip(v) and the run is over. The generated road's tightest
-//   bends (R = 300 m for only a metre or two at segment joins) start to slide
-//   at ~97 m/s and spin out at ~120 m/s; lane changes on a straight slide from
-//   ~108 m/s and spin out at ~140 m/s (see the GeneratedBend_* tests).
+//   LostControlSlip(v) and the run is over. The road is banked in its bends
+//   and built for the speed the car will have there (RoadPlan): holding the
+//   lane takes about half the grip, up to three quarters for a driver who
+//   suddenly stays on the gas. Lane changes on a straight slide from ~108 m/s
+//   and spin out at ~140 m/s (see VehicleDynamicsTests).
 //
 // Every integrator here is frame-rate independent: callers split a frame into
 // SubSteps() of at most MaxSubStep, and damping uses exact exponentials. A
@@ -57,7 +59,7 @@ namespace Nightflow.Systems
         /// <summary>Lane magnetism modulation (autopilot, speed, handbrake, drift, damage).</summary>
         public float Magnetism;
 
-        /// <summary>Acceleration needed to follow the road's curve (v^2 * curvature, + = right).</summary>
+        /// <summary>What following the road's curve asks of the tyres (m/s^2, + = right), see CurveAcceleration.</summary>
         public float CurveAccel;
 
         /// <summary>Current grip limit (m/s^2), see GripLimit.</summary>
@@ -207,13 +209,17 @@ namespace Nightflow.Systems
         /// The autopilot's grip on top of the car's own (damage still applies).
         /// With its speed held to GameFlowLogic.SuspendedRunHoldSpeed and its
         /// own calm lane changes (AutopilotLogic.LaneChangeDuration), even a
-        /// dodge in the tightest generated bend stays clear of the squeal, at
-        /// any held speed and any damage a running car can have. A run paused
-        /// faster than that is shed at AutopilotLogic.SettleDecel; until then a
-        /// dodge in a tight bend can briefly chirp the tyres (running over the
-        /// hazard instead would cost far more).
+        /// dodge in the sharpest bend stays clear of the squeal, at any held
+        /// speed and any damage a running car can have. So it does while a run
+        /// that was paused faster is brought down at AutopilotLogic.SettleDecel.
         /// </summary>
         public const float AutopilotGripFactor = 2f;
+
+        /// <summary>
+        /// Share of a bend's sideways pull that the tyres have to hold: the road
+        /// leans into its bends (SplineUtilities.BankAngle) and takes the rest.
+        /// </summary>
+        public const float CurveLoadShare = 1f / 3f;
 
         /// <summary>Share of the lane spring's acceleration counted as tyre load at speed.</summary>
         public const float LaneLoadScale = 0.5f;
@@ -411,6 +417,23 @@ namespace Nightflow.Systems
             return PaceStart + math.max(growthScale, 0f) * climb;
         }
 
+        /// <summary>
+        /// Mode scale on the climb of the pace: Redline builds harder, in Freeflow
+        /// the driver chooses the speed.
+        /// </summary>
+        public static float PaceGrowth(GameMode mode)
+        {
+            return mode == GameMode.Redline ? RedlinePaceScale
+                : mode == GameMode.Freeflow ? 0f
+                : 1f;
+        }
+
+        /// <summary>Mode scale on the throttle boost.</summary>
+        public static float BoostScale(GameMode mode)
+        {
+            return mode == GameMode.Redline ? RedlineBoostScale : 1f;
+        }
+
         /// <summary>Lowest speed the brake can trim the car to at this pace (m/s).</summary>
         public static float MomentumFloor(float pace)
         {
@@ -553,10 +576,13 @@ namespace Nightflow.Systems
             return tyres * suspension;
         }
 
-        /// <summary>Acceleration needed to follow a curve (m/s^2, sign of the curvature).</summary>
+        /// <summary>
+        /// What following a bend of the road asks of the tyres (m/s^2, sign of
+        /// the curvature).
+        /// </summary>
         public static float CurveAcceleration(float speed, float signedCurvature)
         {
-            return speed * speed * signedCurvature;
+            return CurveLoadShare * speed * speed * signedCurvature;
         }
 
         /// <summary>Share of the lane spring's acceleration that loads the tyres at this speed.</summary>

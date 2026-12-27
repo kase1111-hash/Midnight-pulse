@@ -135,6 +135,15 @@ Shader "Nightflow/NeonWireframe"
                 // Fade into atmospheric fog so distant wireframes dissolve into haze
                 color = MixFog(color / max(alpha, 1e-3), input.shadeAndFog.y) * alpha;
 
+                // What the haze has swallowed goes altogether. The horizon glows
+                // brighter than the fog, so on a hill the far end of the road
+                // would stand against it as a dark strip
+            #if defined(FOG_LINEAR) || defined(FOG_EXP) || defined(FOG_EXP2)
+                float seen = saturate(ComputeFogIntensity(input.shadeAndFog.y) * 50.0);
+                color *= seen;
+                alpha *= seen;
+            #endif
+
                 return half4(color, alpha);
             }
 

@@ -58,9 +58,8 @@ namespace Nightflow.Systems
         private const float HandbrakeMultiplier = 0.25f;
         private const float DriftMultiplier = 0.3f;
 
-        // Ride height above the road surface and how quickly the car settles onto it
+        // Ride height above the road surface
         private const float RideHeight = 0.5f;            // m
-        private const float RideHeightResponse = 10f;     // 1/s
 
         // Drift slip degradation (rear damage, tyres, suspension)
         private const float RearSlipPenalty = 0.6f;
@@ -242,6 +241,12 @@ namespace Nightflow.Systems
                     targetVelocityFeed += fadeVelocity;
                 }
 
+                // Outside the lane's own motion: what keeps the car in it where
+                // a bend heads away from +Z
+                targetVelocityFeed -= SplineUtilities.SidewaysDrift(forward,
+                    math.dot(transform.ValueRO.Position - splinePos, right),
+                    math.max(velocity.ValueRO.Forward, 0f), curvature);
+
                 // =============================================================
                 // Magnetism modulation
                 // =============================================================
@@ -342,10 +347,9 @@ namespace Nightflow.Systems
 
                 float3 position = vehiclePos + right * (lateral.Offset - currentLateral);
 
-                // Settle onto the road surface (the spline pitches; the car
+                // Keep to the road surface (it climbs, sinks and leans; the car
                 // advances along its tangent and would otherwise drift off it)
-                float roadHeight = (splinePos + right * lateral.Offset + up * RideHeight).y;
-                position.y = math.lerp(position.y, roadHeight, VehicleDynamics.Damp(RideHeightResponse, deltaTime));
+                position.y = SplineUtilities.HeightOverRoad(position, splinePos, up, RideHeight);
 
                 transform.ValueRW.Position = position;
                 velocity.ValueRW.Lateral = lateral.Velocity;

@@ -16,174 +16,152 @@ using Nightflow.Config;
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Generates procedural freeway segments using Hermite splines.
-    /// Maintains buffer of segments ahead of player, culls behind.
+    /// Builds the freeway ahead of the player from Hermite splines and removes it
+    /// behind them. RoadPlan decides how the road winds; this system tells it how
+    /// the run is going and turns its segments into entities.
+    ///
+    /// Every run starts on a calm road: while the screen is black between two
+    /// runs, the winding road of the last one makes way for a new one.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     public partial struct TrackGenerationSystem : ISystem
     {
-        // Generation parameters - using centralized GameConstants
-        // SegmentLength, SegmentsAhead, SegmentsBehind, LaneWidth, NumLanes are in GameConstants
+        // How much road there is: GameConstants.SegmentLength, SegmentsAhead and
+        // SegmentsBehind. How it winds: RoadPlan
 
-        // Curvature limits
-        private const float MinCurveRadius = 300f;        // minimum turn radius
-        private const float MaxYawChange = 0.15f;         // max yaw per segment (radians)
-        private const float MaxPitchChange = 0.02f;       // max pitch change
-        private const float HeadingRecenterGain = 0.25f;  // fraction of heading undone per segment
-        private const float LateralRecenterGain = 0.5f;   // radians per km of lateral drift
-        private const float SlopeRecenterGain = 0.25f;    // fraction of slope undone per segment
-        private const float HeightRecenterGain = 0.5f;    // radians per km of height
+        /// <summary>
+        /// A new road starts this far behind the car (m): the emergency vehicles
+        /// come up from there.
+        /// </summary>
+        public const float RoadBehindStart = 250f;
 
-        // Spline parameters
-        private const float TangentAlpha = 0.5f;          // Hermite tangent scale
+        /// <summary>It is straight and level at least this far ahead of the car (m).</summary>
+        public const float StraightAheadOfStart = 500f;
+
         private const int SamplesPerSegment = 20;         // spline resolution
-
-        // Difficulty scaling
-        private const float BaseDifficulty = 0.3f;
-        private const float DifficultyPerKm = 0.1f;
-
-        // Special segment spawn chances (increase with difficulty)
-        private const float TunnelBaseChance = 0.05f;
-        private const float TunnelMaxChance = 0.15f;
-        private const float OverpassBaseChance = 0.03f;
-        private const float OverpassMaxChance = 0.12f;
-        private const float ForkBaseChance = 0.02f;
-        private const float ForkMaxChance = 0.08f;
 
         // Tunnel parameters
         private const float TunnelHeight = 6f;
         private const float TunnelWidth = 16f;
-        private const float TunnelLightSpacing = 20f;
 
         // Overpass parameters
         private const float OverpassElevation = 8f;
 
         // Fork parameters
         private const float ForkAngle = 0.1f;            // radians
-        private const float ForkSeparationDist = 50f;
+        private const float ForkStart = 0.3f;            // share of the segment
 
-        // Cooldowns (segments since last special)
-        private int _segmentsSinceTunnel;
-        private int _segmentsSinceOverpass;
-        private int _segmentsSinceFork;
-        private bool _inTunnel;
-        private int _tunnelRemaining;
-        private int _tunnelTotal;
+        // Without a session (tests)
+        private const uint DefaultSeed = 12345u;
 
-        // TODO: Seed should be derived from session ID or user-configurable for shareable runs
-        private uint _globalSeed;
+        // The end of the road and what comes next
+        private RoadPlanState _plan;
         private int _nextSegmentIndex;
+        private int _nextDash;
 
-        [BurstCompile]
-        public void OnCreate(ref SystemState state)
-        {
-            _globalSeed = 12345u;
-            _nextSegmentIndex = 0;
-            _segmentsSinceTunnel = 10;
-            _segmentsSinceOverpass = 10;
-            _segmentsSinceFork = 10;
-            _inTunnel = false;
-            _tunnelRemaining = 0;
-        }
+        // How many roads there were so far: each is different
+        private uint _roads;
+
+        // A new road is due in the frame after the screen turned black
+        private bool _wasBlack;
+        private bool _replaceRoad;
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            // Get player position for generation decisions
-            float playerZ = 0f;
-            foreach (var transform in SystemAPI.Query<RefRO<WorldTransform>>().WithAll<PlayerVehicleTag>())
+            // =============================================================
+            // Where the Car Is and How the Run Is Going
+            // =============================================================
+
+            float3 playerPosition = float3.zero;
+            bool running = false;
+            float runDistance = 0f;
+            float runTime = 0f;
+            float speed = 0f;
+            float gripShare = 1f;
+
+            foreach (var (transform, velocity, session, summary, autopilot, entity) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<Velocity>, RefRO<ScoreSession>,
+                                RefRO<ScoreSummary>, RefRO<Autopilot>>()
+                    .WithAll<PlayerVehicleTag>()
+                    .WithEntityAccess())
             {
-                playerZ = transform.ValueRO.Position.z;
+                playerPosition = transform.ValueRO.Position;
+
+                // After a run its numbers stay until the next one starts
+                running = session.ValueRO.Active;
+                if (running)
+                {
+                    runDistance = session.ValueRO.Distance;
+                    runTime = summary.ValueRO.TimeSurvived;
+
+                    // While the run is paused the autopilot drives more slowly,
+                    // and the speed comes back afterwards
+                    speed = math.max(velocity.ValueRO.Forward, autopilot.ValueRO.Enabled
+                        ? autopilot.ValueRO.TargetSpeed
+                        : autopilot.ValueRO.ResumeSpeed);
+
+                    // One hit can cost the tires half their grip for the rest of
+                    // the run: from then on the bends are built for such a car
+                    if (SystemAPI.HasComponent<ComponentHealth>(entity) &&
+                        SystemAPI.HasComponent<ComponentFailureState>(entity))
+                    {
+                        var health = SystemAPI.GetComponent<ComponentHealth>(entity);
+                        var failures = SystemAPI.GetComponent<ComponentFailureState>(entity);
+                        gripShare = VehicleDynamics.GripShare(
+                            health.Tires, failures.HasFailed(ComponentFailures.Tires),
+                            health.Suspension, failures.HasFailed(ComponentFailures.Suspension));
+                    }
+                }
                 break;
             }
 
+            GameMode mode = SystemAPI.TryGetSingleton<GameModeState>(out var modeState)
+                ? modeState.CurrentMode
+                : GameMode.Nightflow;
+
             // =============================================================
-            // Find Current Track State
+            // Time for a New Road?
             // =============================================================
 
-            float furthestZ = 0f;
-            Entity furthestSegment = Entity.Null;
-            HermiteSpline furthestSpline = default;
-            int highestIndex = -1;
+            // The black picture shows a frame after the screen is said to be black.
+            // By then the run is over as well, whichever way it ended
+            bool isBlack = SystemAPI.TryGetSingleton<GameState>(out var flow)
+                && flow.CrashPhase != CrashFlowPhase.None
+                && flow.FadeAlpha >= 1f;
+            bool replaceRoad = _replaceRoad;
+            _replaceRoad = isBlack && !_wasBlack;
+            _wasBlack = isBlack;
 
-            foreach (var (segment, spline, entity) in
-                SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
-                    .WithAll<TrackSegmentTag>()
-                    .WithEntityAccess())
+            bool newRoad = replaceRoad || _roads == 0;
+            if (newRoad)
             {
-                if (segment.ValueRO.Index > highestIndex)
-                {
-                    highestIndex = segment.ValueRO.Index;
-                    furthestZ = segment.ValueRO.EndZ;
-                    furthestSegment = entity;
-                    furthestSpline = spline.ValueRO;
-                }
+                uint seed = SystemAPI.TryGetSingleton<ReplaySystemState>(out var replay)
+                    ? replay.CurrentSeed
+                    : DefaultSeed;
+
+                float3 roadCenter = FindRoadCenter(ref state, playerPosition);
+                _plan = RoadPlan.Start(
+                    roadCenter - new float3(0f, 0f, RoadBehindStart), 0f,
+                    RoadBehindStart + StraightAheadOfStart,
+                    SplineUtilities.Hash(seed, _roads));
+                _nextDash = 0;
+                _roads++;
             }
 
-            // Update next segment index
-            if (highestIndex >= _nextSegmentIndex)
-            {
-                _nextSegmentIndex = highestIndex + 1;
-            }
-
-            // =============================================================
-            // Generate New Segments Ahead
-            // =============================================================
-
-            float targetZ = playerZ + GameConstants.SegmentsAhead * GameConstants.SegmentLength;
             var ecb = new EntityCommandBuffer(Allocator.Temp);
 
             try
             {
-                // Handle initial segment creation when no segments exist
-                if (furthestSegment == Entity.Null)
-                {
-                    // Create the first segment with a valid initial spline
-                    float3 initialPos = new float3(0f, 0f, 0f);
-                    float3 initialTangent = new float3(0f, 0f, 1f); // Forward along Z-axis
-
-                    furthestSpline = GenerateSegment(
-                        ref ecb,
-                        _nextSegmentIndex,
-                        initialPos,
-                        initialTangent,
-                        0f
-                    );
-
-                    furthestZ = GameConstants.SegmentLength;
-                    _nextSegmentIndex++;
-                    furthestSegment = Entity.Null; // Still null but we'll continue generating
-                }
-
-                // Continue generating segments until we reach target
-                while (furthestZ < targetZ)
-                {
-                    // Get end state of furthest segment
-                    float3 startPos = furthestSpline.P1;
-                    float3 startTangent = SplineUtilities.EvaluateTangent(
-                        furthestSpline.P0, furthestSpline.T0,
-                        furthestSpline.P1, furthestSpline.T1, 1f);
-                    startTangent = math.normalizesafe(startTangent);
-
-                    // Generate new segment
-                    furthestSpline = GenerateSegment(
-                        ref ecb,
-                        _nextSegmentIndex,
-                        startPos,
-                        startTangent,
-                        furthestZ
-                    );
-
-                    furthestZ += GameConstants.SegmentLength;
-                    _nextSegmentIndex++;
-                }
-
-                // =============================================================
+                // =========================================================
                 // Cull Segments Behind Player
-                // =============================================================
+                // =========================================================
 
-                float cullZ = playerZ - GameConstants.SegmentsBehind * GameConstants.SegmentLength;
+                // Before the new ones come in, which only exist after the playback
+                float cullZ = newRoad
+                    ? float.PositiveInfinity
+                    : playerPosition.z - GameConstants.SegmentsBehind * GameConstants.SegmentLength;
 
                 foreach (var (segment, entity) in
                     SystemAPI.Query<RefRO<TrackSegment>>()
@@ -227,6 +205,41 @@ namespace Nightflow.Systems
                     }
                 }
 
+                if (newRoad)
+                {
+                    // What stood and drove on the old road goes with it
+                    foreach (var (_, entity) in
+                        SystemAPI.Query<RefRO<WorldTransform>>()
+                            .WithAny<LightSourceTag, HazardTag>()
+                            .WithEntityAccess())
+                    {
+                        ecb.DestroyEntity(entity);
+                    }
+
+                    foreach (var (_, entity) in
+                        SystemAPI.Query<RefRO<WorldTransform>>()
+                            .WithAny<TrafficVehicleTag, EmergencyVehicleTag>()
+                            .WithEntityAccess())
+                    {
+                        ecb.DestroyEntity(entity);
+                    }
+                }
+
+                // =========================================================
+                // Generate New Segments Ahead
+                // =========================================================
+
+                float targetZ = playerPosition.z + GameConstants.SegmentsAhead * GameConstants.SegmentLength;
+
+                while (_plan.Position.z < targetZ)
+                {
+                    float ahead = running ? _plan.Position.z - playerPosition.z : 0f;
+                    RoadPlan.Outlook(runDistance, runTime, speed, ahead, mode,
+                        out float level, out float speedThere);
+
+                    CreateSegment(ref ecb, RoadPlan.Next(ref _plan, level, speedThere, gripShare), level);
+                }
+
                 ecb.Playback(state.EntityManager);
             }
             finally
@@ -245,202 +258,45 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Adds a gentle restoring turn toward heading +Z and lateral x = 0.
-        /// Curves stay (|heading| stays within ~25 degrees), the road just
-        /// never drifts away for good.
+        /// Middle of the road beside a point: a new road takes the place of the
+        /// old one, so the car does not have to move. Without a road yet it is
+        /// the middle of the world, at this z.
         /// </summary>
-        public static float CenteredYawChange(float randomYaw, float3 startPos, float3 startTangent)
+        private float3 FindRoadCenter(ref SystemState state, float3 place)
         {
-            float heading = math.atan2(startTangent.x, startTangent.z);
-            float restore = -HeadingRecenterGain * heading - LateralRecenterGain * (startPos.x / 1000f);
-            return math.clamp(randomYaw + restore, -MaxYawChange, MaxYawChange);
+            foreach (var (segment, spline) in
+                SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
+                    .WithAll<TrackSegmentTag>())
+            {
+                if (place.z < segment.ValueRO.StartZ || place.z > segment.ValueRO.EndZ)
+                    continue;
+
+                HermiteSpline s = spline.ValueRO;
+                float t = SplineUtilities.ParameterAtZ(s.P0, s.T0, s.P1, s.T1, place.z);
+                return SplineUtilities.EvaluatePosition(s.P0, s.T0, s.P1, s.T1, t);
+            }
+
+            return new float3(0f, 0f, place.z);
         }
 
-        /// <summary>
-        /// Adds a gentle restoring pitch toward level road and height y = 0.
-        /// Hills stay (slopes up to a few percent), the road just never climbs
-        /// or sinks for good. A positive pitch change tips the road downhill.
-        /// </summary>
-        public static float CenteredPitchChange(float randomPitch, float3 startPos, float3 startTangent)
+        private void CreateSegment(ref EntityCommandBuffer ecb, RoadPiece piece, float level)
         {
-            float slope = math.atan2(startTangent.y, math.length(startTangent.xz));
-            float restore = SlopeRecenterGain * slope + HeightRecenterGain * (startPos.y / 1000f);
-            return math.clamp(randomPitch + restore, -MaxPitchChange, MaxPitchChange);
-        }
-
-        private HermiteSpline GenerateSegment(
-            ref EntityCommandBuffer ecb,
-            int segmentIndex,
-            float3 startPos,
-            float3 startTangent,
-            float currentZ)
-        {
-            // =============================================================
-            // Deterministic Random Generation
-            // =============================================================
-
-            uint segHash = SplineUtilities.Hash(_globalSeed, (uint)segmentIndex);
-
-            // Calculate difficulty based on distance
-            float distanceKm = currentZ / 1000f;
-            float difficulty = math.saturate(BaseDifficulty + DifficultyPerKm * distanceKm);
-
-            // =============================================================
-            // Generate Curve Parameters
-            // =============================================================
-
-            // Yaw change (horizontal curve)
-            float yawChange = SplineUtilities.HashToFloatRange(
-                SplineUtilities.Hash(segHash, 1),
-                -MaxYawChange * difficulty,
-                MaxYawChange * difficulty
-            );
-
-            // Steer back toward +Z: a pure random walk lets the heading wander
-            // until the road runs sideways or backwards on long runs, and
-            // everything that spawns/despawns by world Z breaks at the top end
-            yawChange = CenteredYawChange(yawChange, startPos, startTangent);
-
-            // Pitch change (vertical curve) - less common
-            float pitchChange = 0f;
-            if (SplineUtilities.HashToFloat(SplineUtilities.Hash(segHash, 2)) > 0.7f)
-            {
-                pitchChange = SplineUtilities.HashToFloatRange(
-                    SplineUtilities.Hash(segHash, 3),
-                    -MaxPitchChange,
-                    MaxPitchChange
-                );
-            }
-
-            // Ease back toward level: unchecked, the slopes add up until the road
-            // is hundreds of meters away from the skyline, fog and buildings
-            pitchChange = CenteredPitchChange(pitchChange, startPos, startTangent);
-
-            // Segment length variation
-            float lengthVariation = SplineUtilities.HashToFloatRange(
-                SplineUtilities.Hash(segHash, 4),
-                0.8f, 1.2f
-            );
-            float length = GameConstants.SegmentLength * lengthVariation;
-
-            // =============================================================
-            // Calculate Spline Points
-            // =============================================================
-
-            // Apply rotation to get end tangent direction
-            quaternion yawRot = quaternion.RotateY(yawChange);
-            quaternion pitchRot = quaternion.RotateX(pitchChange);
-            quaternion totalRot = math.mul(yawRot, pitchRot);
-
-            float3 endTangentDir = math.mul(totalRot, startTangent);
-
-            // Calculate end position
-            // Use average of start and end directions for smooth curves
-            float3 avgDir = math.normalize(startTangent + endTangentDir);
-            float3 endPos = startPos + avgDir * length;
-
-            // Scale tangents for Hermite spline
-            float3 t0 = startTangent * length * TangentAlpha;
-            float3 t1 = endTangentDir * length * TangentAlpha;
-
-            // =============================================================
-            // Validate Curvature
-            // =============================================================
-
-            float maxCurvature = 0f;
-            for (int i = 0; i <= 10; i++)
-            {
-                float t = i / 10f;
-                float curvature = SplineUtilities.EvaluateCurvature(startPos, t0, endPos, t1, t);
-                maxCurvature = math.max(maxCurvature, curvature);
-            }
-
-            // If curvature too high, reduce the turn
-            if (maxCurvature > 1f / MinCurveRadius)
-            {
-                float reductionFactor = (1f / MinCurveRadius) / maxCurvature;
-                yawChange *= reductionFactor;
-
-                // Recalculate
-                yawRot = quaternion.RotateY(yawChange);
-                totalRot = math.mul(yawRot, pitchRot);
-                endTangentDir = math.mul(totalRot, startTangent);
-                avgDir = math.normalize(startTangent + endTangentDir);
-                endPos = startPos + avgDir * length;
-                t0 = startTangent * length * TangentAlpha;
-                t1 = endTangentDir * length * TangentAlpha;
-            }
-
-            // =============================================================
-            // Determine Segment Type
-            // =============================================================
-
-            int segmentType = 0; // Default: Straight
-            if (math.abs(yawChange) > 0.05f) segmentType = 1; // Curve
-
-            // Check for special segment spawns (with cooldowns)
-            float typeRoll = SplineUtilities.HashToFloat(SplineUtilities.Hash(segHash, 10));
-            float tunnelChance = math.lerp(TunnelBaseChance, TunnelMaxChance, difficulty);
-            float overpassChance = math.lerp(OverpassBaseChance, OverpassMaxChance, difficulty);
-            float forkChance = math.lerp(ForkBaseChance, ForkMaxChance, difficulty);
-
-            // Continue tunnel if in progress
-            if (_inTunnel && _tunnelRemaining > 0)
-            {
-                segmentType = 2; // Tunnel
-                _tunnelRemaining--;
-                if (_tunnelRemaining == 0) _inTunnel = false;
-            }
-            // Check for new tunnel (min 5 segments since last)
-            else if (_segmentsSinceTunnel >= 5 && typeRoll < tunnelChance)
-            {
-                segmentType = 2; // Tunnel
-                _inTunnel = true;
-                // Tunnel length: 2-4 segments (this first segment counts as one)
-                int totalTunnelLength = 2 + (int)(SplineUtilities.HashToFloat(
-                    SplineUtilities.Hash(segHash, 11)) * 3);
-                _tunnelTotal = totalTunnelLength;
-                _tunnelRemaining = totalTunnelLength - 1; // minus this segment
-                _segmentsSinceTunnel = 0;
-                if (_tunnelRemaining == 0) _inTunnel = false;
-            }
-            // Check for overpass (min 8 segments since last, not in tunnel)
-            else if (_segmentsSinceOverpass >= 8 && !_inTunnel &&
-                     typeRoll >= tunnelChance && typeRoll < tunnelChance + overpassChance)
-            {
-                segmentType = 3; // Overpass
-                _segmentsSinceOverpass = 0;
-            }
-            // Check for fork (min 12 segments since last, not in tunnel)
-            else if (_segmentsSinceFork >= 12 && !_inTunnel &&
-                     typeRoll >= tunnelChance + overpassChance &&
-                     typeRoll < tunnelChance + overpassChance + forkChance)
-            {
-                segmentType = 4; // Fork
-                _segmentsSinceFork = 0;
-            }
-
-            // Update cooldowns
-            _segmentsSinceTunnel++;
-            _segmentsSinceOverpass++;
-            _segmentsSinceFork++;
-
-            // =============================================================
-            // Create Segment Entity
-            // =============================================================
-
             Entity segmentEntity = ecb.CreateEntity();
 
             ecb.AddComponent(segmentEntity, new TrackSegment
             {
-                Index = segmentIndex,
-                Type = segmentType,
-                StartZ = startPos.z,
-                EndZ = endPos.z,
-                Length = length,
+                Index = _nextSegmentIndex,
+                Type = (int)piece.Type,
+                StartZ = piece.P0.z,
+                EndZ = piece.P1.z,
+                Length = piece.Length,
+                FirstDash = _nextDash,
                 NumLanes = GameConstants.DefaultNumLanes,
-                Difficulty = difficulty
+                Difficulty = level
             });
+
+            _nextSegmentIndex++;
+            _nextDash += (int)math.round(piece.Length / RoadPlan.Dash);
 
             // Initialize procedural mesh data (will be generated by ProceduralRoadMeshSystem)
             ecb.AddComponent(segmentEntity, new ProceduralMeshData
@@ -454,19 +310,18 @@ namespace Nightflow.Systems
                 LODLevel = 0
             });
 
-            var spline = new HermiteSpline
+            ecb.AddComponent(segmentEntity, new HermiteSpline
             {
-                P0 = startPos,
-                P1 = endPos,
-                T0 = t0,
-                T1 = t1
-            };
-            ecb.AddComponent(segmentEntity, spline);
+                P0 = piece.P0,
+                P1 = piece.P1,
+                T0 = piece.T0,
+                T1 = piece.T1
+            });
 
             ecb.AddComponent(segmentEntity, new WorldTransform
             {
-                Position = startPos,
-                Rotation = quaternion.LookRotation(startTangent, new float3(0, 1, 0))
+                Position = piece.P0,
+                Rotation = quaternion.LookRotationSafe(piece.T0, math.up())
             });
 
             // =============================================================
@@ -490,18 +345,16 @@ namespace Nightflow.Systems
             {
                 float t = i / (float)SamplesPerSegment;
 
-                SplineUtilities.BuildFrameAtT(startPos, t0, endPos, t1, t,
+                SplineUtilities.BuildFrameAtT(piece.P0, piece.T0, piece.P1, piece.T1, t,
                     out float3 position, out float3 forward, out float3 right, out float3 up);
 
-                // Calculate arc length (approximate using segment fraction)
-                float arcLength = t * length;
-
+                // The spline covers a segment evenly: its length grows with t
                 buffer.Add(new SplineSample
                 {
                     Position = position,
                     Forward = forward,
                     Right = right,
-                    ArcLength = arcLength,
+                    ArcLength = t * piece.Length,
                     Parameter = t
                 });
             }
@@ -512,22 +365,21 @@ namespace Nightflow.Systems
             // Add Special Segment Components & Tags
             // =============================================================
 
-            switch (segmentType)
+            switch (piece.Type)
             {
-                case 2: // Tunnel
+                case TrackSegmentType.Tunnel:
                     ecb.AddComponent<TunnelTag>(segmentEntity);
                     ecb.AddComponent(segmentEntity, new TunnelData
                     {
                         Height = TunnelHeight,
                         Width = TunnelWidth,
-                        LightSpacing = TunnelLightSpacing,
                         LightReduction = 0.3f,
-                        IsEntry = _tunnelRemaining == _tunnelTotal - 1 || _tunnelTotal == 1,
-                        IsExit = _tunnelRemaining == 0
+                        IsEntry = piece.IsEntry,
+                        IsExit = piece.IsExit
                     });
                     break;
 
-                case 3: // Overpass
+                case TrackSegmentType.Overpass:
                     ecb.AddComponent<OverpassTag>(segmentEntity);
                     ecb.AddComponent(segmentEntity, new OverpassData
                     {
@@ -538,21 +390,19 @@ namespace Nightflow.Systems
                     });
                     break;
 
-                case 4: // Fork
+                case TrackSegmentType.Fork:
                     ecb.AddComponent<ForkSegmentTag>(segmentEntity);
                     ecb.AddComponent(segmentEntity, new ForkData
                     {
                         LeftBranch = Entity.Null,
                         RightBranch = Entity.Null,
                         ForkAngle = ForkAngle,
-                        ForkStartDistance = length * 0.3f,
+                        ForkStartDistance = piece.Length * ForkStart,
                         Committed = false,
                         ChosenBranch = 0
                     });
                     break;
             }
-
-            return spline;
         }
     }
 }

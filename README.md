@@ -152,9 +152,9 @@ build/                  Build system and scripts
 | `MinForwardSpeed` | 8 m/s | Minimum speed (spins never stall) |
 | `MaxForwardSpeed` | 80 m/s | Reference speed (no cap: momentum builds until you lose control) |
 | `MaxDamage` | 100 | Crash threshold |
-| `SegmentLength` | 200 m | Track segment length |
-| `SegmentsAhead` | 5 | Lookahead buffer |
-| `SegmentsBehind` | 2 | Segments kept behind before culling |
+| `SegmentLength` | 200 m | Unit of the next two, and the length of a perfect segment; the pieces of the road are 43-194 m long |
+| `SegmentsAhead` | 5 | Road ahead of the car (1 km) |
+| `SegmentsBehind` | 2 | Road kept behind the car (400 m) |
 
 ---
 

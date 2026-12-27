@@ -78,19 +78,63 @@ namespace Nightflow.Tests
             }
         }
 
-        // A segment as TrackGenerationSystem makes them, bending to the right and uphill
-        private static HermiteSpline Bend()
+        /// <summary>
+        /// What the road can ask of a mesh at its hardest. Each names the segment
+        /// that has the most of it, out of many a run could have late on.
+        /// </summary>
+        public enum Stretch { SharpestBend, HardestTurnIn, SteepestHill, TightestCrest }
+
+        private static readonly HermiteSpline[] Hardest = FindHardestStretches();
+
+        private static HermiteSpline[] FindHardestStretches()
         {
-            const float length = 200f;
-            float3 start = math.normalize(new float3(0f, 0.02f, 1f));
-            float3 end = math.normalize(new float3(0.1f, 0.03f, 1f));
-            return new HermiteSpline
+            var hardest = new HermiteSpline[4];
+            var most = new float[4];
+            for (uint seed = 1; seed <= 10; seed++)
             {
-                P0 = new float3(0f, 0f, 400f),
-                T0 = start * length * 0.5f,
-                P1 = new float3(0f, 0f, 400f) + math.normalize(start + end) * length,
-                T1 = end * length * 0.5f
-            };
+                foreach (HermiteSpline spline in WindingRoad(seed, 200))
+                {
+                    float3 start = math.normalize(spline.T0), end = math.normalize(spline.T1);
+                    float before = CurvatureAt(spline, 0f), after = CurvatureAt(spline, 1f), length = LengthOf(spline);
+                    var has = new float[4];
+                    has[(int)Stretch.SharpestBend] = math.min(math.abs(before), math.abs(after));
+                    has[(int)Stretch.HardestTurnIn] = math.abs(after - before) / length;
+                    has[(int)Stretch.SteepestHill] = math.min(math.abs(start.y), math.abs(end.y));
+                    has[(int)Stretch.TightestCrest] = (start.y - end.y) / length;
+
+                    for (int i = 0; i < has.Length; i++)
+                    {
+                        if (has[i] <= most[i])
+                            continue;
+                        most[i] = has[i];
+                        hardest[i] = spline;
+                    }
+                }
+            }
+            return hardest;
+        }
+
+        /// <summary>Segments in a row, winding as much as the road ever does.</summary>
+        private static HermiteSpline[] WindingRoad(uint seed, int count)
+        {
+            RoadPlanState state = RoadPlan.Start(new float3(0f, 0f, 400f), 0f, 0f, seed);
+            var road = new HermiteSpline[count];
+            for (int i = 0; i < count; i++)
+            {
+                RoadPiece piece = RoadPlan.Next(ref state, 1f, 60f);
+                road[i] = new HermiteSpline { P0 = piece.P0, T0 = piece.T0, P1 = piece.P1, T1 = piece.T1 };
+            }
+            return road;
+        }
+
+        private static float CurvatureAt(HermiteSpline spline, float t)
+        {
+            return SplineUtilities.EvaluateSignedCurvature(spline.P0, spline.T0, spline.P1, spline.T1, t);
+        }
+
+        private static float LengthOf(HermiteSpline spline)
+        {
+            return SplineUtilities.ApproximateArcLength(spline.P0, spline.T0, spline.P1, spline.T1, 64);
         }
 
         private static Built Road(HermiteSpline spline)
@@ -100,7 +144,7 @@ namespace Nightflow.Tests
                 ProceduralMeshData meshData = default;
                 MeshBounds bounds = default;
                 ProceduralRoadMeshSystem.GenerateRoad(vertices, triangles, subMeshes, spline,
-                    new TrackSegment { Length = 200f }, ref meshData, ref bounds);
+                    new TrackSegment { Length = LengthOf(spline) }, ref meshData, ref bounds);
             });
         }
 
@@ -184,13 +228,27 @@ namespace Nightflow.Tests
             Streetlight, TunnelLight, OverpassLight
         }
 
+        /// <summary>The road and what follows it once for every kind of stretch, the rest once.</summary>
+        private static IEnumerable<Built> BuildAll(Kind kind)
+        {
+            if (kind > Kind.OverpassBarriers)
+            {
+                yield return Build(kind);
+                yield break;
+            }
+
+            foreach (HermiteSpline spline in Hardest)
+            {
+                yield return kind == Kind.Road ? Road(spline)
+                    : kind == Kind.Tunnel ? Tunnel(spline)
+                    : OverpassBarriers(spline);
+            }
+        }
+
         private static Built Build(Kind kind)
         {
             switch (kind)
             {
-                case Kind.Road: return Road(Bend());
-                case Kind.Tunnel: return Tunnel(Bend());
-                case Kind.OverpassBarriers: return OverpassBarriers(Bend());
                 case Kind.OverpassPillar: return OverpassPillar();
                 case Kind.Cone: return Hazard(HazardType.Cone);
                 case Kind.LooseTire: return Hazard(HazardType.LooseTire);
@@ -214,41 +272,45 @@ namespace Nightflow.Tests
         public void Panels_FaceTheWayTheyAreLit([Values] Kind kind)
         {
             // The shaders leave out panels seen from behind
-            Built mesh = Build(kind);
-            Assert.Greater(mesh.Triangles.Length, 0);
-
-            for (int i = 0; i < mesh.Triangles.Length; i += 3)
+            foreach (Built mesh in BuildAll(kind))
             {
-                MeshVertex a = mesh.Corner(i), b = mesh.Corner(i + 1), c = mesh.Corner(i + 2);
-                float3 facing = math.cross(b.Position - a.Position, c.Position - a.Position);
-                if (math.length(facing) < 1e-7f)
-                    continue;
+                Assert.Greater(mesh.Triangles.Length, 0);
 
-                // The narrow top of a barrier shares the corners of its sides, whose
-                // normals cancel out: it has to face up
-                facing = math.normalize(facing);
-                float toLight = math.dot(facing, a.Normal + b.Normal + c.Normal);
-                if (math.abs(toLight) < 0.01f)
-                    toLight = facing.y;
+                for (int i = 0; i < mesh.Triangles.Length; i += 3)
+                {
+                    MeshVertex a = mesh.Corner(i), b = mesh.Corner(i + 1), c = mesh.Corner(i + 2);
+                    float3 facing = math.cross(b.Position - a.Position, c.Position - a.Position);
+                    if (math.length(facing) < 1e-7f)
+                        continue;
 
-                Assert.Greater(toLight, 0f, $"panel at {a.Position}, {b.Position}, {c.Position}");
+                    // The narrow top of a barrier shares the corners of its sides, whose
+                    // normals cancel out: it has to face up
+                    facing = math.normalize(facing);
+                    float toLight = math.dot(facing, a.Normal + b.Normal + c.Normal);
+                    if (math.abs(toLight) < 0.05f)
+                        toLight = facing.y;
+
+                    Assert.Greater(toLight, 0f, $"panel at {a.Position}, {b.Position}, {c.Position}");
+                }
             }
         }
 
         [Test]
         public void Ranges_HoldEveryTriangleOnce([Values] Kind kind)
         {
-            Built mesh = Build(kind);
-            int next = 0;
-            foreach (SubMeshRange range in mesh.Ranges)
+            foreach (Built mesh in BuildAll(kind))
             {
-                Assert.AreEqual(next, range.StartIndex);
-                Assert.Greater(range.IndexCount, 0);
-                Assert.AreEqual(0, range.IndexCount % 3);
-                next += range.IndexCount;
-            }
+                int next = 0;
+                foreach (SubMeshRange range in mesh.Ranges)
+                {
+                    Assert.AreEqual(next, range.StartIndex);
+                    Assert.Greater(range.IndexCount, 0);
+                    Assert.AreEqual(0, range.IndexCount % 3);
+                    next += range.IndexCount;
+                }
 
-            Assert.AreEqual(mesh.Triangles.Length, next);
+                Assert.AreEqual(mesh.Triangles.Length, next);
+            }
         }
 
         // ----- The road's grid -----
@@ -256,11 +318,13 @@ namespace Nightflow.Tests
         /// <summary>Rows of the grid, both ends included.</summary>
         private static int RowCount(HermiteSpline spline) => Rows(spline).Length;
 
-        /// <summary>
-        /// The cross lines of the grid: a point in the middle of the road, and the
-        /// direction across it.
-        /// </summary>
-        private static (float3 Middle, float3 Across)[] Rows(HermiteSpline spline)
+        /// <summary>A cross line of the grid: its middle, and which ways are right, up and along there.</summary>
+        private struct Row
+        {
+            public float3 Middle, Across, Up, Along;
+        }
+
+        private static Row[] Rows(HermiteSpline spline)
         {
             Built road = Road(spline);
             SubMeshRange surface = road.Range(RoadSurface);
@@ -269,12 +333,18 @@ namespace Nightflow.Tests
                 vertexCount = math.max(vertexCount, road.Triangles[i].Index + 1);
 
             int perRow = RoadGrid.Columns + 1;
-            var rows = new (float3 Middle, float3 Across)[vertexCount / perRow];
+            var rows = new Row[vertexCount / perRow];
             for (int row = 0; row < rows.Length; row++)
             {
-                float3 left = road.Vertices[row * perRow].Position;
-                float3 right = road.Vertices[row * perRow + perRow - 1].Position;
-                rows[row] = ((left + right) / 2f, math.normalize(right - left));
+                MeshVertex left = road.Vertices[row * perRow], right = road.Vertices[row * perRow + perRow - 1];
+                float3 across = math.normalize(right.Position - left.Position);
+                rows[row] = new Row
+                {
+                    Middle = (left.Position + right.Position) / 2f,
+                    Across = across,
+                    Up = left.Normal,
+                    Along = math.cross(across, left.Normal)
+                };
             }
             return rows;
         }
@@ -282,22 +352,36 @@ namespace Nightflow.Tests
         /// <summary>
         /// The row whose cross line runs right below a point, -1 if there is none.
         /// </summary>
-        private static int RowBelow((float3 Middle, float3 Across)[] rows, float3 point)
+        private static int RowBelow(Row[] rows, float3 point)
         {
             for (int row = 0; row < rows.Length; row++)
             {
-                float3 along = math.normalize(math.cross(rows[row].Across, math.up()));
                 float3 from = point - rows[row].Middle;
-                if (math.abs(math.dot(from, along)) < 0.2f && math.length(from) < 12f)
+                if (math.abs(math.dot(from, rows[row].Along)) < 0.2f && math.length(from) < 12f)
                     return row;
             }
             return -1;
         }
 
         [Test]
-        public void Road_HasTheLinesOfTheGrid()
+        public void Road_RowsStandSquareToTheRoad([Values] Stretch stretch)
         {
-            HermiteSpline spline = Bend();
+            Row[] rows = Rows(Hardest[(int)stretch]);
+            for (int row = 0; row < rows.Length; row++)
+            {
+                Assert.AreEqual(1f, math.length(rows[row].Along), 1e-4f, "up is at right angles to the cross line");
+                if (row == 0 || row == rows.Length - 1)
+                    continue;
+
+                float3 ahead = math.normalize(rows[row + 1].Middle - rows[row - 1].Middle);
+                Assert.Less(math.distance(ahead, rows[row].Along), 0.001f, $"row {row}");
+            }
+        }
+
+        [Test]
+        public void Road_HasTheLinesOfTheGrid([Values] Stretch stretch)
+        {
+            HermiteSpline spline = Hardest[(int)stretch];
             Built road = Road(spline);
             var rows = Rows(spline);
             var alongTheRoad = new float[RoadGrid.Columns + 1];
@@ -341,24 +425,26 @@ namespace Nightflow.Tests
         [Test]
         public void Road_SegmentsJoinWithoutAGap()
         {
-            HermiteSpline first = Bend();
-            float3 direction = math.normalize(first.T1);
-            var second = new HermiteSpline
+            // At the edges too: both lean the same there
+            HermiteSpline[] road = WindingRoad(3u, 40);
+            Row[] before = Rows(road[0]);
+            for (int i = 1; i < road.Length; i++)
             {
-                P0 = first.P1, T0 = first.T1, P1 = first.P1 + direction * 200f, T1 = direction * 100f
-            };
-            var end = Rows(first);
-            var start = Rows(second);
+                Row[] after = Rows(road[i]);
+                Row end = before[before.Length - 1], start = after[0];
+                float3 edge = 0.5f * RoadGrid.Width;
 
-            Assert.Less(math.distance(end[end.Length - 1].Middle, start[0].Middle), 0.001f);
-            Assert.Less(math.distance(end[end.Length - 1].Across, start[0].Across), 0.0001f);
+                Assert.Less(math.distance(end.Middle, start.Middle), 0.001f, $"segment {i}");
+                Assert.Less(math.distance(end.Across * edge, start.Across * edge), 0.05f, $"segment {i}");
+                before = after;
+            }
         }
 
         [Test]
-        public void LaneMarkings_LightUpTheGrid()
+        public void LaneMarkings_LightUpTheGrid([Values] Stretch stretch)
         {
             // Dashes on the three lines between the lanes, solid lines at the outer edges
-            HermiteSpline spline = Bend();
+            HermiteSpline spline = Hardest[(int)stretch];
             Built road = Road(spline);
             var rows = Rows(spline);
             SubMeshRange markings = road.Range(LaneMarking);
@@ -377,7 +463,7 @@ namespace Nightflow.Tests
                 float lanes = offset / GameConstants.LaneWidth;
                 Assert.AreEqual(math.round(lanes), lanes, 0.01f, "it runs between two lanes");
 
-                float height = math.dot(start - rows[row].Middle, math.up());
+                float height = math.dot(start - rows[row].Middle, rows[row].Up);
                 Assert.That(height, Is.InRange(0.01f, 0.05f), "it lies on the road, not in it");
 
                 if (math.abs(math.round(lanes)) < 2f)
@@ -402,9 +488,9 @@ namespace Nightflow.Tests
         }
 
         [Test]
-        public void Posts_StandOnTheCrossLines([Values] bool overpass)
+        public void Posts_StandOnTheCrossLines([Values] bool overpass, [Values] Stretch stretch)
         {
-            HermiteSpline spline = Bend();
+            HermiteSpline spline = Hardest[(int)stretch];
             var rows = Rows(spline);
             Built mesh = overpass ? OverpassBarriers(spline) : Road(spline);
             SubMeshRange range = overpass ? mesh.Ranges[0] : mesh.Range(Barrier);
@@ -412,12 +498,12 @@ namespace Nightflow.Tests
             int posts = 0;
             foreach (var (from, to, width) in mesh.Lines(range))
             {
-                if (math.abs(to.y - from.y) < 0.5f)
+                int row = RowBelow(rows, from);
+                Assert.GreaterOrEqual(row, 0, $"line at {from}");
+                if (math.dot(to - from, rows[row].Up) < 0.5f && math.dot(from - to, rows[row].Up) < 0.5f)
                     continue;
 
                 posts++;
-                int row = RowBelow(rows, from);
-                Assert.GreaterOrEqual(row, 0, $"post at {from}");
 
                 // The barriers of an overpass end with it: nothing draws the other half
                 bool isEnd = overpass && (row == 0 || row == rows.Length - 1);
@@ -431,7 +517,7 @@ namespace Nightflow.Tests
         [Test]
         public void TunnelRibs_StandOnTheCrossLines([Values] bool isEntry, [Values] bool isExit)
         {
-            HermiteSpline spline = Bend();
+            HermiteSpline spline = Hardest[(int)Stretch.SharpestBend];
             var rows = Rows(spline);
             Built tunnel = Tunnel(spline, isEntry, isExit);
             var ribs = new List<float>[rows.Length];
@@ -581,19 +667,20 @@ namespace Nightflow.Tests
         {
             using (var world = new World("Street lamps"))
             {
-                // Five segments in a row, from the shortest the game builds to the longest
-                float start = 0f;
-                for (float length = 160f; length <= 240f; length += 20f)
+                // Segments of all lengths in a row, from the shortest the game builds to the longest
+                int dashes = 0;
+                for (int count = RoadPlan.ShortestPiece; count <= RoadPlan.LongestPiece; count++)
                 {
+                    float start = dashes * RoadPlan.Dash, length = count * RoadPlan.Dash;
                     Entity segment = world.EntityManager.CreateEntity(
                         typeof(TrackSegmentTag), typeof(TrackSegment), typeof(HermiteSpline));
-                    world.EntityManager.SetComponentData(segment, new TrackSegment { Length = length });
+                    world.EntityManager.SetComponentData(segment, new TrackSegment { Length = length, FirstDash = dashes });
                     world.EntityManager.SetComponentData(segment, new HermiteSpline
                     {
-                        P0 = new float3(0f, 0f, start), T0 = new float3(0f, 0f, 0.5f * length),
-                        P1 = new float3(0f, 0f, start + length), T1 = new float3(0f, 0f, 0.5f * length)
+                        P0 = new float3(0f, 0f, start), T0 = new float3(0f, 0f, length),
+                        P1 = new float3(0f, 0f, start + length), T1 = new float3(0f, 0f, length)
                     });
-                    start += length;
+                    dashes += count;
                 }
 
                 world.CreateSystem<StreetlightSpawnSystem>().Update(world.Unmanaged);
@@ -608,11 +695,11 @@ namespace Nightflow.Tests
                 }
 
                 lamps.Sort();
-                Assert.Greater(lamps.Count, 20);
+                Assert.AreEqual(dashes / 4f, lamps.Count, 1f);
                 for (int i = 1; i < lamps.Count; i++)
                 {
                     Assert.AreEqual(-lamps[i - 1].Side, lamps[i].Side, $"at {lamps[i].Z}");
-                    Assert.That(lamps[i].Z - lamps[i - 1].Z, Is.InRange(30f, 52f), $"at {lamps[i].Z}");
+                    Assert.AreEqual(4f * RoadPlan.Dash, lamps[i].Z - lamps[i - 1].Z, 0.05f, $"at {lamps[i].Z}");
                 }
             }
         }

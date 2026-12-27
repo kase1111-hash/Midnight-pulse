@@ -210,14 +210,17 @@ namespace Nightflow.Tests
             Assert.AreEqual(HazardPlacement.LaneChangeDuration(hold * AutopilotLogic.QuickChangeShare),
                 AutopilotLogic.LaneChangeDuration(hold * AutopilotLogic.QuickChangeShare, hold), 1e-5f);
 
-            // Near it and above, the full second. Regression: a car on failed
+            // Near it, the full second. Regression: a car on failed
             // tyres (hold ~63 m/s) held at 50 m/s dodged with the player's
             // 0.75 s change and squealed
             Assert.AreEqual(full, AutopilotLogic.LaneChangeDuration(hold * AutopilotLogic.CalmChangeShare, hold), 1e-6f);
             Assert.AreEqual(full, AutopilotLogic.LaneChangeDuration(hold, hold), 1e-6f);
-            Assert.AreEqual(full, AutopilotLogic.LaneChangeDuration(hold * 1.5f, hold), 1e-6f);
             float failedTyresHold = GameFlowLogic.SuspendedRunHoldSpeed(VehicleDynamics.GripShare(1f, true, 1f, false));
             Assert.AreEqual(full, AutopilotLogic.LaneChangeDuration(50f, failedTyresHold), 1e-6f);
+
+            // Above it, longer in step with the speed: a dodge right after a run
+            // was paused at 170 m/s turned the car sideways
+            Assert.AreEqual(1.5f * full, AutopilotLogic.LaneChangeDuration(hold * 1.5f, hold), 1e-5f);
 
             // Never shorter at a higher speed
             float previous = 0f;
@@ -233,7 +236,7 @@ namespace Nightflow.Tests
                                         AutopilotLogic.LaneChangeDuration(100f, float.NaN) })
             {
                 Assert.GreaterOrEqual(d, HazardPlacement.LaneChangeMinDuration);
-                Assert.LessOrEqual(d, full);
+                Assert.LessOrEqual(d, 2.5f * full);
             }
         }
 

@@ -35,7 +35,7 @@ namespace Nightflow.Rendering
         [Tooltip("Height of the city's streets relative to the camera, about where the road is")]
         [SerializeField] private float streetLevel = -3f;
 
-        [Tooltip("How far the buildings reach below street level, so a road running downhill never shows their feet")]
+        [Tooltip("How far the buildings reach below street level, dissolving into the glow there, so a road running downhill never shows their feet")]
         [SerializeField] private float foundationDepth = 60f;
 
         [Header("Window Colors")]
@@ -47,6 +47,9 @@ namespace Nightflow.Rendering
 
         [Tooltip("Horizon haze the lower floors dissolve into; close to the sky just above the horizon")]
         [SerializeField] private Color hazeColor = new Color(0.09f, 0.055f, 0.14f, 1f);
+
+        [Tooltip("What the foundations dissolve into; close to the sky just below the horizon")]
+        [SerializeField] private Color groundGlowColor = new Color(0.165f, 0.082f, 0.22f, 1f);
 
         [Header("Animation")]
         // TODO: Window toggle should synchronize with music beat when BPM detection is available
@@ -229,14 +232,15 @@ namespace Nightflow.Rendering
 
         private void BuildSilhouettes()
         {
-            var vertices = new List<Vector3>(_buildings.Length * 4);
-            var colors = new List<Color>(_buildings.Length * 4);
-            var triangles = new List<int>(_buildings.Length * 6);
+            var vertices = new List<Vector3>(_buildings.Length * 8);
+            var colors = new List<Color>(_buildings.Length * 8);
+            var triangles = new List<int>(_buildings.Length * 12);
 
             // Unity converts material colors to linear space, but not vertex colors
             bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
             Color wall = linear ? silhouetteColor.linear : silhouetteColor;
             Color haze = linear ? hazeColor.linear : hazeColor;
+            Color ground = linear ? groundGlowColor.linear : groundGlowColor;
 
             for (int b = 0; b < _buildings.Length; b++)
             {
@@ -245,20 +249,26 @@ namespace Nightflow.Rendering
                 float endAngle = building.Angle + building.WidthAngle;
                 float height = GetBuildingHeight(building);
 
-                int baseVert = vertices.Count;
-                vertices.Add(GetRingPosition(startAngle, skylineDistance, -foundationDepth));
-                vertices.Add(GetRingPosition(endAngle, skylineDistance, -foundationDepth));
-                vertices.Add(GetRingPosition(endAngle, skylineDistance, height));
-                vertices.Add(GetRingPosition(startAngle, skylineDistance, height));
-
                 // The haze lies low: taller buildings rise further out of it
                 Color top = Color.Lerp(haze, wall, height / maxBuildingHeight + 0.5f);
-                colors.Add(haze);
-                colors.Add(haze);
-                colors.Add(top);
-                colors.Add(top);
+                AddWall(-foundationDepth, 0f, ground, haze);
+                AddWall(0f, height, haze, top);
 
-                AddQuad(triangles, baseVert);
+                void AddWall(float from, float to, Color fromColor, Color toColor)
+                {
+                    int baseVert = vertices.Count;
+                    vertices.Add(GetRingPosition(startAngle, skylineDistance, from));
+                    vertices.Add(GetRingPosition(endAngle, skylineDistance, from));
+                    vertices.Add(GetRingPosition(endAngle, skylineDistance, to));
+                    vertices.Add(GetRingPosition(startAngle, skylineDistance, to));
+
+                    colors.Add(fromColor);
+                    colors.Add(fromColor);
+                    colors.Add(toColor);
+                    colors.Add(toColor);
+
+                    AddQuad(triangles, baseVert);
+                }
             }
 
             PrepareMesh(ref _silhouetteMesh, "SkylineSilhouette");

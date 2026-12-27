@@ -16,6 +16,9 @@ namespace Nightflow.UI
     /// </summary>
     public class HUDController
     {
+        // The multiplier jumps up, stays there for a moment and goes back (s)
+        private const float MultiplierFlashDuration = 0.35f;
+
         // Configuration (set from UIController SerializeFields)
         private float scoreAnimationSpeed;
         private float damageFlashDuration;
@@ -57,6 +60,7 @@ namespace Nightflow.UI
         // Animation state
         private float displayedScore;
         private float damageFlashTimer;
+        private float multiplierFlashTimer;
 
         // Cached state
         private float lastDamage;
@@ -132,6 +136,10 @@ namespace Nightflow.UI
 
         public void Update(UIState state, float deltaTime)
         {
+            // First, so that a flash that starts below is on screen for one frame
+            // at least, however long that frame takes
+            UpdateAnimations(deltaTime);
+
             ApplyDisplaySettings();
             UpdateScore(state, deltaTime);
             UpdateMultiplier(state);
@@ -146,8 +154,6 @@ namespace Nightflow.UI
             // Emergency vehicles only ever come from behind (angle 0)
             UpdateEmergencyWarnings(new float2(1, 0), canAct ? state.EmergencyDistance : float.MaxValue);
             UpdateWarningIndicator(state, canAct);
-
-            UpdateAnimations(deltaTime);
         }
 
         /// <summary>
@@ -186,7 +192,9 @@ namespace Nightflow.UI
         {
             if (multiplierValue != null)
             {
-                int currentMult = Mathf.RoundToInt(state.Multiplier);
+                // Halves count up: Mathf.RoundToInt makes both x1.5 and x2.5 a 2,
+                // the steps from one speed tier to the next
+                int currentMult = Mathf.FloorToInt(state.Multiplier + 0.5f);
                 int tenths = Mathf.RoundToInt(state.Multiplier * 10f);
                 if (tenths != lastMultiplierTenths)
                 {
@@ -196,16 +204,12 @@ namespace Nightflow.UI
 
                 if (currentMult > lastMultiplier && lastMultiplier > 0)
                 {
-                    multiplierValue.AddToClassList("flash");
+                    StartFlash(multiplierValue, ref multiplierFlashTimer, MultiplierFlashDuration);
                     if (state.MultiplierFlash)
                     {
                         // Without the number: the live one is right above the pop-up
                         onShowNotification?.Invoke("MULTIPLIER UP!", null, "bonus");
                     }
-                }
-                else
-                {
-                    multiplierValue.RemoveFromClassList("flash");
                 }
                 lastMultiplier = currentMult;
             }
@@ -307,17 +311,12 @@ namespace Nightflow.UI
                 // so only touch the ones that change
                 damageBarFill.EnableInClassList("critical", damagePercent > 0.75f);
                 damageBarFill.EnableInClassList("warning", damagePercent > 0.5f && damagePercent <= 0.75f);
-
-                if (damagePercent > lastDamage + 0.01f)
-                {
-                    damageFlashTimer = damageFlashDuration;
-                    if (damageIndicator != null)
-                    {
-                        damageIndicator.AddToClassList("flash");
-                    }
-                }
-                lastDamage = damagePercent;
             }
+
+            // Only hits add damage: even a light one, that hardly moves the bar, shows
+            if (damagePercent > lastDamage)
+                StartFlash(damageIndicator, ref damageFlashTimer, damageFlashDuration);
+            lastDamage = damagePercent;
 
             for (int i = 0; i < damageZones.Count && i < 8; i++)
             {
@@ -485,14 +484,30 @@ namespace Nightflow.UI
 
         private void UpdateAnimations(float deltaTime)
         {
-            if (damageFlashTimer > 0f)
-            {
-                damageFlashTimer -= deltaTime;
-                if (damageFlashTimer <= 0f && damageIndicator != null)
-                {
-                    damageIndicator.RemoveFromClassList("flash");
-                }
-            }
+            UpdateFlash(damageIndicator, ref damageFlashTimer, deltaTime);
+            UpdateFlash(multiplierValue, ref multiplierFlashTimer, deltaTime);
+        }
+
+        /// <summary>
+        /// Gives the element its "flash" style for this long. The sheet says what
+        /// that looks like and how it goes back to normal: Unity knows transitions,
+        /// but no @keyframes.
+        /// </summary>
+        private static void StartFlash(VisualElement element, ref float timer, float duration)
+        {
+            if (element == null) return;
+
+            element.AddToClassList("flash");
+            timer = duration;
+        }
+
+        private static void UpdateFlash(VisualElement element, ref float timer, float deltaTime)
+        {
+            if (timer <= 0f) return;
+
+            timer -= deltaTime;
+            if (timer <= 0f)
+                element.RemoveFromClassList("flash");
         }
     }
 

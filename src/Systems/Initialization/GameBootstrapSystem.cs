@@ -9,22 +9,19 @@ using Unity.Collections;
 using Nightflow.Components;
 using Nightflow.Buffers;
 using Nightflow.Tags;
-using Nightflow.Utilities;
 using Nightflow.Config;
 
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Initializes the game world with player vehicle, initial track segments,
-    /// and camera. Runs once in InitializationSystemGroup.
+    /// Initializes the game world with player vehicle and camera. Runs once in
+    /// InitializationSystemGroup; TrackGenerationSystem builds the first stretch
+    /// of road under the car later in the same frame.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     public partial struct GameBootstrapSystem : ISystem
     {
         private bool _initialized;
-
-        // Track parameters - using GameConstants for SegmentLength, NumLanes, GameConstants.LaneWidth
-        private const int InitialSegments = 5;
 
         // Player spawn
         private const float PlayerStartZ = 50f;
@@ -47,31 +44,6 @@ namespace Nightflow.Systems
 
             try
             {
-
-            // =============================================================
-            // Create Initial Track Segments
-            // =============================================================
-
-            uint globalSeed = 12345u;
-            float3 currentPos = float3.zero;
-            float3 currentTangent = new float3(0, 0, 1); // Start heading forward
-
-            for (int seg = 0; seg < InitialSegments; seg++)
-            {
-                Entity segmentEntity = CreateTrackSegment(
-                    ref ecb,
-                    ref state,
-                    seg,
-                    globalSeed,
-                    currentPos,
-                    currentTangent,
-                    out float3 endPos,
-                    out float3 endTangent
-                );
-
-                currentPos = endPos;
-                currentTangent = endTangent;
-            }
 
             // =============================================================
             // Create Player Vehicle
@@ -138,7 +110,7 @@ namespace Nightflow.Systems
                 TargetLane = PlayerStartLane,
                 LateralOffset = 0f,
                 MagnetStrength = GameConstants.DefaultMagnetStrength,
-                SplineParameter = PlayerStartZ / GameConstants.SegmentLength,
+                SplineParameter = 0f,
                 TotalLanes = GameConstants.DefaultNumLanes
             });
 
@@ -608,97 +580,6 @@ namespace Nightflow.Systems
             {
                 ecb.Dispose();
             }
-        }
-
-        private Entity CreateTrackSegment(
-            ref EntityCommandBuffer ecb,
-            ref SystemState state,
-            int segmentIndex,
-            uint globalSeed,
-            float3 startPos,
-            float3 startTangent,
-            out float3 endPos,
-            out float3 endTangent)
-        {
-            // Generate segment parameters deterministically
-            uint segHash = SplineUtilities.Hash(globalSeed, (uint)segmentIndex);
-
-            // For initial segments, keep them straight
-            float yawChange = 0f;
-            if (segmentIndex > 2)
-            {
-                // Add gentle curves after first few segments
-                yawChange = SplineUtilities.HashToFloatRange(
-                    SplineUtilities.Hash(segHash, 0),
-                    -0.1f, 0.1f
-                );
-            }
-
-            // Apply yaw rotation to tangent
-            quaternion yawRot = quaternion.RotateY(yawChange);
-            endTangent = math.mul(yawRot, startTangent);
-
-            // Calculate end position
-            float length = GameConstants.SegmentLength;
-            endPos = startPos + math.normalize(startTangent) * length;
-
-            // Scale tangents for Hermite (alpha = 0.5)
-            float alpha = 0.5f;
-            float3 t0 = startTangent * length * alpha;
-            float3 t1 = endTangent * length * alpha;
-
-            // Create segment entity
-            Entity segmentEntity = ecb.CreateEntity();
-
-            ecb.AddComponent(segmentEntity, new TrackSegment
-            {
-                Index = segmentIndex,
-                Type = 0, // Straight
-                StartZ = startPos.z,
-                EndZ = endPos.z,
-                Length = length,
-                NumLanes = GameConstants.DefaultNumLanes
-            });
-
-            ecb.AddComponent(segmentEntity, new HermiteSpline
-            {
-                P0 = startPos,
-                P1 = endPos,
-                T0 = t0,
-                T1 = t1
-            });
-
-            ecb.AddComponent(segmentEntity, new WorldTransform
-            {
-                Position = startPos,
-                Rotation = quaternion.LookRotation(startTangent, new float3(0, 1, 0))
-            });
-
-            // Add spline sample buffer
-            var buffer = ecb.AddBuffer<SplineSample>(segmentEntity);
-
-            // Pre-sample spline at regular intervals
-            const int samples = 20;
-            for (int i = 0; i <= samples; i++)
-            {
-                float t = i / (float)samples;
-
-                SplineUtilities.BuildFrameAtT(startPos, t0, endPos, t1, t,
-                    out float3 position, out float3 forward, out float3 right, out float3 up);
-
-                buffer.Add(new SplineSample
-                {
-                    Position = position,
-                    Forward = forward,
-                    Right = right,
-                    ArcLength = t * length,
-                    Parameter = t
-                });
-            }
-
-            ecb.AddComponent<TrackSegmentTag>(segmentEntity);
-
-            return segmentEntity;
         }
     }
 }

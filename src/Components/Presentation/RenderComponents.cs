@@ -94,7 +94,6 @@ namespace Nightflow.Components
     {
         public float3 AmbientColor;
         public float AmbientIntensity;
-        public float LightSpacing;
         public float LightIntensity;
         public bool IsInTunnel;
         public float TunnelBlend; // 0 = outside, 1 = fully inside

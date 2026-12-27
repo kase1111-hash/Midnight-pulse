@@ -158,8 +158,8 @@ namespace Nightflow.Systems
                     if (hazard.ValueRO.Hit)
                         continue;
 
-                    // Road heading stays within ~25 deg of +Z, so z is a good
-                    // stand-in for distance along the road
+                    // The road never heads far from +Z, so z is a good stand-in
+                    // for distance along the road
                     float forwardDist = hazardTransform.ValueRO.Position.z - playerPos.z;
                     float threat = AutopilotLogic.HazardThreat(
                         hazard.ValueRO.Severity, forwardDist, detectionRange);

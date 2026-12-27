@@ -100,8 +100,12 @@ namespace Nightflow.Systems
             {
                 playerPos = transform.ValueRO.Position;
                 playerSpeed = velocity.ValueRO.Forward;
-                distanceTraveled = scoreSession.ValueRO.Distance;
-                timeSurvived = summary.ValueRO.TimeSurvived;
+                if (scoreSession.ValueRO.Active)
+                {
+                    // After a run its numbers stay until the next one starts
+                    distanceTraveled = scoreSession.ValueRO.Distance;
+                    timeSurvived = summary.ValueRO.TimeSurvived;
+                }
                 // The world stays alive in every state (menus, autopilot, idle):
                 // only a crashed vehicle (CrashedTag) pauses spawning briefly.
                 playerActive = true;

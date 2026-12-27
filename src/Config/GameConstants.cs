@@ -64,17 +64,19 @@ namespace Nightflow.Config
         #region Track Generation
 
         /// <summary>
-        /// Length of each track segment in meters.
+        /// Unit for stretches of road, in meters: how much of it there is (below)
+        /// and how long a perfect one is. The pieces it is built of are shorter,
+        /// see RoadPlan.
         /// </summary>
         public const float SegmentLength = 200f;
 
         /// <summary>
-        /// Number of track segments to maintain ahead of player.
+        /// Road there always is ahead of the player, in SegmentLength.
         /// </summary>
         public const int SegmentsAhead = 5;
 
         /// <summary>
-        /// Number of track segments to keep behind player before culling.
+        /// Road that is kept behind the player, in SegmentLength.
         /// </summary>
         public const int SegmentsBehind = 2;
 

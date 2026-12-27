@@ -111,14 +111,13 @@ namespace Nightflow.Systems
 
                 bool overlapsPlayer = math.abs(gap) < OverlapLength &&
                                       math.abs(lateral - playerLateral) < OverlapWidth;
-                float ghostZ = playerZ + gap;
 
                 if (overlapsPlayer ||
-                    !FindTrackFrame(ref state, ghostZ, out float3 centre,
+                    !FindTrackFrame(ref state, FindRoadDistance(ref state, playerZ) + gap, out float3 centre,
                         out float3 forward, out float3 right, out float3 up))
                 {
                     // Inside the player's car, or beyond the road that exists
-                    transform.ValueRW.Position = new float3(0f, HiddenHeight, ghostZ);
+                    transform.ValueRW.Position = new float3(0f, HiddenHeight, playerZ + gap);
                     trailBuffer.Clear();
                     continue;
                 }
@@ -158,26 +157,48 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Road centre and direction at the given Z, or false where no track
-        /// segment is loaded.
+        /// Metres along the road, from its start to the given Z (NaN where no
+        /// track segment is loaded). Z itself is shorter wherever the road
+        /// heads away from it.
         /// </summary>
-        private bool FindTrackFrame(ref SystemState state, float z,
+        private float FindRoadDistance(ref SystemState state, float z)
+        {
+            foreach (var (segment, spline) in
+                SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
+                    .WithAll<TrackSegmentTag>())
+            {
+                if (z < segment.ValueRO.StartZ || z > segment.ValueRO.EndZ)
+                    continue;
+
+                // The spline covers a segment evenly
+                return segment.ValueRO.FirstDash * RoadGrid.DashSpacing + segment.ValueRO.Length *
+                    SplineUtilities.ParameterAtZ(
+                        spline.ValueRO.P0, spline.ValueRO.T0,
+                        spline.ValueRO.P1, spline.ValueRO.T1, z);
+            }
+
+            return float.NaN;
+        }
+
+        /// <summary>
+        /// Road centre and direction this many metres along the road, or false
+        /// where no track segment is loaded.
+        /// </summary>
+        private bool FindTrackFrame(ref SystemState state, float roadDistance,
             out float3 centre, out float3 forward, out float3 right, out float3 up)
         {
             foreach (var (segment, spline) in
                 SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
                     .WithAll<TrackSegmentTag>())
             {
-                float length = segment.ValueRO.EndZ - segment.ValueRO.StartZ;
-                if (z < segment.ValueRO.StartZ || z > segment.ValueRO.EndZ || length < 0.001f)
+                float ahead = roadDistance - segment.ValueRO.FirstDash * RoadGrid.DashSpacing;
+                if (!(ahead >= 0f && ahead <= segment.ValueRO.Length) || segment.ValueRO.Length < 0.001f)
                     continue;
 
                 SplineUtilities.BuildFrameAtT(
                     spline.ValueRO.P0, spline.ValueRO.T0,
                     spline.ValueRO.P1, spline.ValueRO.T1,
-                    SplineUtilities.ParameterAtZ(
-                        spline.ValueRO.P0, spline.ValueRO.T0,
-                        spline.ValueRO.P1, spline.ValueRO.T1, z),
+                    ahead / segment.ValueRO.Length,
                     out centre, out forward, out right, out up);
                 return true;
             }

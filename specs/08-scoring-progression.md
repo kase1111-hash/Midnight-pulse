@@ -32,7 +32,7 @@ Risk events spike temporary `riskMultiplier`:
 | Emergency clears | Spike risk multiplier |
 | Drift recoveries | Spike risk multiplier |
 | Slide saves (tyres past the limit for 0.25 s+, caught without crashing) | Spike risk multiplier, more the further past the limit |
-| Perfect segments | One-time bonus |
+| Perfect segments (200 m without damage, at 25 m/s or more) | One-time bonus |
 | Full spins | One-time bonus |
 
 An emergency vehicle counts as cleared once it has been within 15 m of the player and is then more than 30 m ahead, without having hit the player. Each one pays once.
@@ -72,6 +72,7 @@ Natural scaling via endurance (no discrete levels):
 | Factor | Progression |
 |--------|-------------|
 | Base Speed | Increases over time with no ceiling (the run's pace, see 02-vehicle-systems) |
+| Road | Straight and calm at first; bends and hills build up over about two and a half minutes, with straight stretches between them (03-track-generation) |
 | Traffic Density | Increases with distance |
 | Hazard Frequency | Increases with distance |
 | Fork Complexity | More complex choices appear |

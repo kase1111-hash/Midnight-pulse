@@ -10,6 +10,7 @@ using Unity.Collections;
 using Nightflow.Components;
 using Nightflow.Tags;
 using Nightflow.Config;
+using Nightflow.Utilities;
 
 namespace Nightflow.Systems
 {
@@ -67,8 +68,12 @@ namespace Nightflow.Systems
             {
                 playerPos = transform.ValueRO.Position;
                 playerSpeed = velocity.ValueRO.Forward;
-                distanceTraveled = scoreSession.ValueRO.Distance;
-                timeSurvived = summary.ValueRO.TimeSurvived;
+                if (scoreSession.ValueRO.Active)
+                {
+                    // After a run its numbers stay until the next one starts
+                    distanceTraveled = scoreSession.ValueRO.Distance;
+                    timeSurvived = summary.ValueRO.TimeSurvived;
+                }
                 // The world stays alive in every state (menus, autopilot, idle):
                 // only a crashed vehicle (CrashedTag) pauses spawning briefly.
                 playerActive = true;
@@ -127,8 +132,29 @@ namespace Nightflow.Systems
 
                 if (_spawnTimer <= 0 && activeCount < MaxActiveEmergencies && spawnClear)
                 {
-                    SpawnEmergencyVehicle(ref ecb, playerPos, playerSpeed);
-                    _spawnTimer = currentInterval;
+                    // Pick a lane (prefer outside lanes for approach)
+                    int lane = _random.NextBool() ? 0 : 3;
+                    float spawnZ = playerPos.z - SpawnDistanceBehind;
+
+                    foreach (var (segment, spline) in
+                        SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
+                            .WithAll<TrackSegmentTag>())
+                    {
+                        if (spawnZ < segment.ValueRO.StartZ || spawnZ > segment.ValueRO.EndZ)
+                            continue;
+
+                        HermiteSpline road = spline.ValueRO;
+                        float t = SplineUtilities.ParameterAtZ(road.P0, road.T0, road.P1, road.T1, spawnZ);
+                        SplineUtilities.BuildFrameAtT(road.P0, road.T0, road.P1, road.T1, t,
+                            out float3 middle, out float3 forward, out float3 right, out float3 up);
+
+                        float laneOffset = (lane - 1.5f) * GameConstants.LaneWidth;
+                        SpawnEmergencyVehicle(ref ecb,
+                            middle + right * laneOffset + up * EmergencyVehicleSystem.RideHeight,
+                            quaternion.LookRotation(forward, up), lane, laneOffset, playerSpeed);
+                        _spawnTimer = currentInterval;
+                        break;
+                    }
                 }
 
                 ecb.Playback(state.EntityManager);
@@ -139,22 +165,16 @@ namespace Nightflow.Systems
             }
         }
 
-        private void SpawnEmergencyVehicle(ref EntityCommandBuffer ecb, float3 playerPos, float playerSpeed)
+        private void SpawnEmergencyVehicle(ref EntityCommandBuffer ecb, float3 position, quaternion rotation,
+            int lane, float laneOffset, float playerSpeed)
         {
-            // Spawn behind player
-            float spawnZ = playerPos.z - SpawnDistanceBehind;
-
-            // Pick a lane (prefer outside lanes for approach)
-            int lane = _random.NextBool() ? 0 : 3;
-            float laneOffset = (lane - 1.5f) * GameConstants.LaneWidth;
-
             Entity emergency = ecb.CreateEntity();
 
             // Transform
             ecb.AddComponent(emergency, new WorldTransform
             {
-                Position = new float3(laneOffset, 0.5f, spawnZ),
-                Rotation = quaternion.identity
+                Position = position,
+                Rotation = rotation
             });
 
             // Velocity
@@ -171,7 +191,7 @@ namespace Nightflow.Systems
                 CurrentLane = lane,
                 TargetLane = lane,
                 MagnetStrength = 12f,
-                LateralOffset = 0f,
+                LateralOffset = laneOffset,
                 SplineParameter = 0f
             });
 
@@ -230,7 +250,7 @@ namespace Nightflow.Systems
             {
                 IsActive = true,
                 Type = siren,
-                Position = new float3(laneOffset, 0.5f, spawnZ)
+                Position = position
             });
             ecb.AddComponent(emergency, new OffscreenSignal());
 

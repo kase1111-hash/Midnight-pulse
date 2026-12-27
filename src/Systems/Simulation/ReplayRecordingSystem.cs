@@ -16,10 +16,10 @@ namespace Nightflow.Systems
     /// the ghost when the next run starts.
     ///
     /// The path is recorded relative to the road, not as world positions or as
-    /// inputs. The world never resets between runs: a new run starts further
-    /// down the same endless road, so the last run's positions are far behind
-    /// and long since unloaded, and re-driving its inputs on a different piece
-    /// of road, among different traffic, would not repeat the run.
+    /// inputs. The world never resets between runs: a new run starts where the
+    /// last one ended, on a new road that bends and climbs in other places. The
+    /// last run's positions are far behind and off that road, and re-driving
+    /// its inputs on it, among other traffic, would not repeat the run.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]

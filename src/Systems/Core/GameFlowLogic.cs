@@ -164,7 +164,7 @@ namespace Nightflow.Systems
         /// <summary>
         /// Fastest a suspended run is held under the autopilot with a healthy car
         /// (m/s, ~306 km/h): even a hazard-dodging lane change inside the
-        /// tightest generated bend stays below the squeal threshold there.
+        /// sharpest bend stays below the squeal threshold there.
         /// </summary>
         public const float SuspendedRunMaxSpeed = 85f;
 

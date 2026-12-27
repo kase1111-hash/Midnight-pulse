@@ -64,6 +64,15 @@ namespace Nightflow.Systems
             // Process Fork Segments
             // =============================================================
 
+            // Not at a fork unless one is found below: the one the player was on
+            // may be behind them now, or gone together with its road
+            foreach (var envState in SystemAPI.Query<RefRW<EnvironmentState>>().WithAll<PlayerVehicleTag>())
+            {
+                envState.ValueRW.AtFork = false;
+                envState.ValueRW.ForkProgress = 0f;
+                envState.ValueRW.CurrentFork = Entity.Null;
+            }
+
             foreach (var (segment, forkData, entity) in
                 SystemAPI.Query<RefRO<TrackSegment>, RefRW<ForkData>>()
                     .WithAll<ForkSegmentTag>()
@@ -122,20 +131,6 @@ namespace Nightflow.Systems
                         // Despawn unchosen branch (would be linked entities)
                         // Note: Branch entities would be created during fork generation
                         // For now, mark the fork as committed
-                    }
-                }
-                else if (playerZ > segmentEnd && forkData.ValueRO.Committed)
-                {
-                    // Player has passed the fork - clear fork state
-                    foreach (var envState in SystemAPI.Query<RefRW<EnvironmentState>>()
-                        .WithAll<PlayerVehicleTag>())
-                    {
-                        if (envState.ValueRO.CurrentFork == entity)
-                        {
-                            envState.ValueRW.AtFork = false;
-                            envState.ValueRW.ForkProgress = 0f;
-                            envState.ValueRW.CurrentFork = Entity.Null;
-                        }
                     }
                 }
             }

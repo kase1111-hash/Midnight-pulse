@@ -154,7 +154,6 @@ namespace Nightflow.Systems
             {
                 AmbientColor = new float3(0.2f, 0.15f, 0.1f),
                 AmbientIntensity = 1f,
-                LightSpacing = 20f,
                 LightIntensity = 0.8f,
                 IsInTunnel = false,
                 TunnelBlend = 0f

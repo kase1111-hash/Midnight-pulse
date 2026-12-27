@@ -74,10 +74,20 @@ namespace Nightflow.Rendering
         public const float VehicleRideHeight = 0.5f;
         private static readonly Matrix4x4 VehicleMeshOffset = Matrix4x4.Translate(new Vector3(0f, -VehicleRideHeight, 0f));
 
+        // Where the picture is taken from, and how deep into it there is
+        // anything to see (see HazeDepth)
+        private Vector3 _viewPosition;
+        private Vector3 _viewDirection;
+        private float _viewDepth;
+
         private sealed class CachedMesh
         {
             /// <summary>Null when the entity has nothing to draw.</summary>
             public Mesh Mesh;
+
+            /// <summary>Middle and radius of the ball around the mesh.</summary>
+            public Vector3 Centre;
+            public float Radius;
 
             /// <summary>One material per sub-mesh.</summary>
             public Material[] Materials;
@@ -113,6 +123,7 @@ namespace Nightflow.Rendering
             }
 
             _renderedMeshCount = 0;
+            FindView();
 
             // Road segments, tunnels and overpasses
             RenderRoadGeometry();
@@ -513,6 +524,30 @@ namespace Nightflow.Rendering
             EvictUnseen(_lightMeshes);
         }
 
+        private void FindView()
+        {
+            Camera view = Camera.main;
+            _viewDepth = float.MaxValue;
+
+            if (view != null && RenderSettings.fog && RenderSettings.fogMode == FogMode.ExponentialSquared)
+            {
+                _viewPosition = view.transform.position;
+                _viewDirection = view.transform.forward;
+                _viewDepth = HazeDepth(RenderSettings.fogDensity);
+            }
+        }
+
+        /// <summary>
+        /// Depth (m) from which the haze leaves nothing of a thing: the shaders
+        /// fade out what is that far away (the strength of the fog times 50 in
+        /// NeonWireframe). The road reaches more than twice as far, so about
+        /// half of what is on it need not be drawn.
+        /// </summary>
+        public static float HazeDepth(float fogDensity)
+        {
+            return 3.3f / math.max(fogDensity, 1e-4f);
+        }
+
         private Matrix4x4 GetLocalToWorld(Entity entity)
         {
             var transform = _entityManager.GetComponentData<WorldTransform>(entity);
@@ -566,6 +601,8 @@ namespace Nightflow.Rendering
                 vertices.AsNativeArray(),
                 triangles.AsNativeArray(),
                 ranges);
+            cached.Centre = cached.Mesh.bounds.center;
+            cached.Radius = cached.Mesh.bounds.extents.magnitude;
 
             if (ranges.IsCreated && ranges.Length > 0)
             {
@@ -601,6 +638,10 @@ namespace Nightflow.Rendering
         private void DrawCachedMesh(CachedMesh cached, Matrix4x4 matrix)
         {
             if (cached.Mesh == null || cached.Mesh.vertexCount == 0)
+                return;
+
+            float depth = Vector3.Dot(matrix.MultiplyPoint3x4(cached.Centre) - _viewPosition, _viewDirection);
+            if (depth - cached.Radius > _viewDepth)
                 return;
 
             for (int s = 0; s < cached.Materials.Length; s++)

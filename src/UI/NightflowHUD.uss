@@ -130,11 +130,15 @@
     color: var(--color-magenta);
     -unity-font-style: bold;
     text-shadow: var(--glow-magenta);
+    transition-property: scale, color;
+    transition-duration: 0.3s;
 }
 
+/* Just went up: jumps, and settles again more slowly */
 .multiplier-value.flash {
     scale: 1.2 1.2;
-    transition-duration: 0.1s;
+    color: var(--color-white);
+    transition-duration: 0.08s;
 }
 
 .multiplier-bar {
@@ -197,6 +201,15 @@
     border-color: var(--color-cyan);
     border-radius: 8px;
     padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-sm);
+    transition-property: background-color, border-color;
+    transition-duration: 0.4s;
+}
+
+/* Just been hit: red at once, and back to normal more slowly */
+.damage-indicator.flash {
+    background-color: rgb(170, 0, 24);
+    border-color: var(--color-white);
+    transition-duration: 0s;
 }
 
 /* Cuts the filled part off at the edge of the bar: with round ends and only a
@@ -805,18 +818,8 @@
     100% { opacity: 1; scale: 1 1; }
 }
 
-@keyframes flash {
-    0% { opacity: 1; }
-    50% { opacity: 0.3; }
-    100% { opacity: 1; }
-}
-
 .pulse {
     animation: pulse 1s infinite;
-}
-
-.flash {
-    animation: flash 0.5s infinite;
 }
 
 /* ============================================================================

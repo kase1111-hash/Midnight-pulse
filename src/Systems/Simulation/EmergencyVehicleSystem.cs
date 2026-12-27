@@ -40,7 +40,7 @@ namespace Nightflow.Systems
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
     [UpdateAfter(typeof(TrafficMovementSystem))]  // where the other cars are now, not where they were
-    [UpdateAfter(typeof(EmergencySpawnSystem))]  // puts a new vehicle on the road in the frame it appears
+    [UpdateAfter(typeof(EmergencySpawnSystem))]  // a new vehicle drives on in the frame it appears
     public partial struct EmergencyVehicleSystem : ISystem
     {
         // Emergency vehicle parameters
@@ -97,7 +97,7 @@ namespace Nightflow.Systems
         private const float LightIntensityBoost = 3f;
 
         // Road following
-        private const float RideHeight = 0.5f;            // m above the road surface, like all traffic
+        public const float RideHeight = 0.5f;             // m above the road surface, like all traffic
         private const float LateralResponse = 8f;         // 1/s
         private const float MaxLateralSpeed = 8f;         // m/s
 
@@ -258,15 +258,15 @@ namespace Nightflow.Systems
 
                 float3 position = transform.ValueRO.Position;
                 bool onTrack = FindTrackFrame(ref state, position.z, out float splineT,
-                    out float3 splinePos, out float3 forward, out float3 right, out float3 up,
-                    out float halfRoadWidth);
+                    out float3 splinePos, out float3 forward, out float3 right, out float3 up);
 
                 float currentLateral = onTrack
                     ? math.dot(position - splinePos, right)
                     : laneFollower.ValueRO.LateralOffset;
 
-                // d_f = forward distance (positive = player ahead); the road
-                // heading stays within ~25 deg of +Z, so z stands in for it
+                // d_f = forward distance (positive = player ahead); z stands in
+                // for it: the road never heads far from +Z (RoadPlan.MaxHeading),
+                // so at most it is a sixth longer than that
                 float dF = playerPos.z - position.z;
 
                 // d_l = lateral distance (positive = player to the right)
@@ -556,17 +556,9 @@ namespace Nightflow.Systems
 
                 if (onTrack)
                 {
-                    // Spawned beside the road: straight into its lane, 200 m
-                    // behind the player where nobody sees it
-                    if (math.abs(currentLateral) > halfRoadWidth)
-                    {
-                        position = splinePos + right * targetLateral;
-                        currentLateral = targetLateral;
-                    }
-
                     // On the surface here; the step along the tangent below
                     // keeps it there on slopes
-                    position.y = splinePos.y + up.y * RideHeight;
+                    position.y = SplineUtilities.HeightOverRoad(position, splinePos, up, RideHeight);
 
                     laneFollower.ValueRW.SplineParameter = splineT;
                     transform.ValueRW.Rotation = quaternion.LookRotation(forward, up);
@@ -709,12 +701,11 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Road frame at the given Z: the spline point, its axes and half the
-        /// road's width. False, with the world axes, where no segment is loaded.
+        /// Road frame at the given Z: the spline point and its axes. False, with
+        /// the world axes, where no segment is loaded.
         /// </summary>
         private bool FindTrackFrame(ref SystemState state, float z, out float splineT,
-            out float3 splinePos, out float3 forward, out float3 right, out float3 up,
-            out float halfRoadWidth)
+            out float3 splinePos, out float3 forward, out float3 right, out float3 up)
         {
             foreach (var (segment, spline) in
                 SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
@@ -727,7 +718,6 @@ namespace Nightflow.Systems
                 splineT = SplineUtilities.ParameterAtZ(road.P0, road.T0, road.P1, road.T1, z);
                 SplineUtilities.BuildFrameAtT(road.P0, road.T0, road.P1, road.T1, splineT,
                     out splinePos, out forward, out right, out up);
-                halfRoadWidth = segment.ValueRO.NumLanes * GameConstants.LaneWidth * 0.5f;
                 return true;
             }
 
@@ -736,7 +726,6 @@ namespace Nightflow.Systems
             forward = new float3(0, 0, 1);
             right = new float3(1, 0, 0);
             up = new float3(0, 1, 0);
-            halfRoadWidth = 0f;
             return false;
         }
     }

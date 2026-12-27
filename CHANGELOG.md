@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### Winding Road
+- The road has twists and turns, ups and downs. A run starts on a calm road; bends and hills build up slowly over about two and a half minutes, with straight stretches between them. Before, the road was almost straight and flat from beginning to end
+- **RoadPlan** - How the road winds, as pure logic (`RoadPlanTests`): bends from 350 m radius down to 150 m, slopes from 5% up to 11%, straight stretches from 4-7 s down to 3-5.5 s. Every bend, crest and dip is built for the speed the car will have when it gets there: holding the lane takes about half the grip, up to three quarters for a player who suddenly stays on the gas, and a hazard behind a crest or a bend comes into view in time
+- After a hit that ruins the tires, the bends that follow are built for the grip that is left. At high speed they get wider
+- The road leans into its bends, which takes load off the tires and lets the player see further into them
+- Every run gets a new road, calm again at its start. It is built while the screen is black after the last run
+- Tunnels, overpasses and forks stand on straight, level stretches, with open road before and after them. About every 25 seconds there is one, at any speed; before, they came by distance, so a fast car met many more than a slow one
+- Cars, emergency vehicles, hazards, wrecks and the ghost follow the road through bends and over hills, on its surface and in their lanes. `RoadSystemsTests` drives the game's own systems over the road they build
+- What the haze hides altogether is no longer drawn. So the road, whose pieces are shorter now, takes fewer drawing steps than before: about 40 instead of 70 in a picture, with its lamps
+
 #### Detailed Cars
 - Cars show what they are made of: outlined windows, doors with handles, hood and trunk lid, fenders, bumpers, lamps, license plate, mirrors, and wheels with tires and rims. Before, they were boxes covered in triangles
 - They have an interior, with seats, headrests, a dashboard and a steering wheel. It only shows through the windows
@@ -73,8 +83,8 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - A run paused in traffic gets its speed back on resuming (`Autopilot.ResumeSpeed`), now that the autopilot has to queue behind slower cars; it leaves time for a car or hazard ahead, and the brake holds it off
 
 #### Momentum Without Terminal Velocity
-- **VehicleDynamics** - One pure, unit-tested home for how the car builds speed and how it loses control (`VehicleDynamicsTests`, including the tightest bend the track generator can actually build). There is no top speed in any mode: while the player drives, the run carries the car at a pace that keeps climbing (`25 + 0.25·t²/(t + 30) + 0.0012·d` m/s: ~195 km/h at 2 min, ~340 km/h at 4 min, ~505 km/h at 6 min). Throttle boosts above it (shrinking with speed, never zero), the brake trims it but never below 70% of the pace (held, it trails that floor as it rises), and nothing slows the car on its own
-- **Grip and loss of control** - Grip falls with speed (the car goes light: halved at 140 m/s) while corners (`v²·curvature`) and lane changes load the tyres more. Past the limit the car runs wide and the rear steps out; catch it (brake, counter-steer, stop asking) or slide past the survivable slip angle for the speed and the run ends with the new `LOST CONTROL` crash. Slow spins stay survivable; the handbrake gets riskier as the momentum builds. The generated road's tightest bends (it reaches R = 300 m only for a metre or two at segment joins) start to slide at ~97 m/s and spin out without a correction at ~120 m/s; lane changes on a straight slide from ~108 m/s and spin out at ~140 m/s
+- **VehicleDynamics** - One pure, unit-tested home for how the car builds speed and how it loses control (`VehicleDynamicsTests`, including the hardest bends the road plan builds). There is no top speed in any mode: while the player drives, the run carries the car at a pace that keeps climbing (`25 + 0.25·t²/(t + 30) + 0.0012·d` m/s: ~195 km/h at 2 min, ~340 km/h at 4 min, ~505 km/h at 6 min). Throttle boosts above it (shrinking with speed, never zero), the brake trims it but never below 70% of the pace (held, it trails that floor as it rises), and nothing slows the car on its own
+- **Grip and loss of control** - Grip falls with speed (the car goes light: halved at 140 m/s) while corners (`v²·curvature / 3`: the road leans into its bends and takes the rest) and lane changes load the tyres more. Past the limit the car runs wide and the rear steps out; catch it (brake, counter-steer, stop asking) or slide past the survivable slip angle for the speed and the run ends with the new `LOST CONTROL` crash. Slow spins stay survivable; the handbrake gets riskier as the momentum builds. The road is built so that every bend can be held; only right after a hit that ruined the tyres a player may have to lift off. Lane changes slide from ~80 m/s in the sharpest bends and from ~108 m/s on a straight, and spin out from ~110 and ~140 m/s
 - **TractionState** - Tyre load vs grip written by LaneMagnetismSystem and read by movement, crash, camera, audio, post-processing and the HUD
 - **Readable edge** - `TRACTION LIMIT` / `LOSING GRIP` HUD warning (with hysteresis), tyre squeal from tyre load, camera shake and chromatic fringe as usage nears 1; a slide caught without crashing pays a "slide save" risk bonus
 - **Speed keeps building on screen** - FOV, camera pull-back, motion blur, chromatic aberration, speed lines, wind and engine pitch follow one curve (`VehicleDynamics.SpeedFeel`) that keeps rising instead of maxing out at 250 km/h; the engine climbs through a five-ratio gearbox plus an endless top gear; the HUD speed dots span 100-340 km/h
@@ -89,6 +99,16 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - `Hazard.Lane` (lane stored at spawn) and `ScoreSummary.HazardsHit`
 
 ### Fixed
+
+#### Between Two Runs
+- After a run, traffic, hazards and sirens on the road behind the menus stayed as frequent as at the end of that run, and the next run started among them. They thin out as soon as the run is over
+
+#### Bends and Hills
+- Two traffic cars could pull into the same gap from both sides
+- While a very fast run was paused, the autopilot changed lanes too quickly for the speed and turned the car sideways. It takes its time there now
+- The skyline's foundations showed as a dark band where the road ran downhill; they dissolve into the glow at the horizon
+- The glow of the city in the sky had a seam to the left of the road, which bends would have brought into view
+- A steering wheel with force feedback (Windows) pushes from the side that was hit also where the road does not run along the map's axis
 
 #### Damaged Cars
 - What a dent pushes down stops at the road. Before, a badly dented car sank into it
@@ -107,6 +127,8 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - With SHOW FPS on, the statistics covered distance, speed and lane. They are one line at the top edge now, and the displays begin below it (`HUDTests`)
 - The bar under `DAMAGE` was full at the start and got shorter with every hit. It starts empty now and fills up
 - The five marks below the speed, for 100, 160, 220, 280 and 340 km/h, were never visible: they had no size and no color
+- The damage box was meant to flash when the car gets hit, but never did: Unity ignores the kind of animation it used. It turns red at once now and fades back
+- The multiplier was meant to jump up when it rises, but did so for a single frame only. Now it is larger and white for a third of a second, long enough to see
 - In narrow windows, the warning on the left covered cars and wrecks ahead when the HUD size was Large. It ends at about the horizon now, as at the normal size
 
 #### Warnings on the HUD
@@ -124,9 +146,10 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - Bloom washed each car out into a glowing ball; vehicle, lane-marking and hazard glow is lower, and colors brighter than white keep their hue
 - Lane markings, tunnel walls, overpass pillars and barriers faced away from the camera and were invisible; edge lines cut the inside of bends by up to 1.4 m; dashes varied from 0.3 to 4.5 m and are now all about 3.6 m long
 - Tunnel and overpass meshes were never removed and piled up for the whole run; the tunnel ceiling hung 5 m above its lights and let the city shine through
-- The road climbed or sank without limit (hundreds of metres within 10 km); slopes now lean back toward level (`TrackGenerationSystem.CenteredPitchChange`)
+- The road climbed or sank without limit (hundreds of metres within 10 km); it stays within about 50 m now
 - Hazards were solid along the map's axes instead of the way they are drawn: on a bend a hazard passed with up to a metre to spare could count as a hit, and a wreck lying across the road could be driven through at both ends. Boxes now turn with the road and the hazard, and wrecks no longer reach into the next lane
 - Small HUD text was hard to read in a browser window, the credits page was empty, and the moon had a jagged edge
+- The page's *Full screen* button covered the distance for two seconds whenever the mouse moved. It is in the bottom right corner now, where the game shows nothing; in narrow windows it moves up, clear of the lines at the bottom
 - Cars, hazards and lights rode up to 0.45 m above or below the road on slopes, and the ghost up to 11 m from its real place: all of them now use `SplineUtilities.ParameterAtZ`
 - Emergency vehicles drove beside the road instead of in a lane
 - Traffic slowed for a hazard or an emergency vehicle and never sped up again; cars drove through each other; cars that outran a slow player counted toward the traffic limit forever and left the road empty
@@ -182,7 +205,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 #### Late-Run Difficulty
 - Traffic speed grew +2 m/s per km without a cap and overtook the player after ~28 km, emptying the road at the top end; it now follows the curve and is clamped below the player's top speed
 - Emergency vehicles were locked to 45 m/s, so they never caught a fast player and the two that spawned sat behind forever, blocking new spawns; they now overtake at player speed + 12 m/s and despawn if they fall 400 m behind
-- Track heading was an unbounded random walk (median 1.4 km lateral drift by 10 km, road turning past 90° in a third of 40 km runs); segments now steer gently back toward +Z
+- Track heading was an unbounded random walk (median 1.4 km lateral drift by 10 km, road turning past 90° in a third of 40 km runs); the road now never turns further than 32° from +Z
 - Hazards were placed on world-axis lanes at y = 0 and ended up off the road as soon as it curved away; they now sit on the road spline
 - Traffic spacing was checked against world-axis positions instead of the on-road spawn point
 - Hazard layouts could form unavoidable walls: random lanes blocked three or four lanes within one lane change of road in 19 of 30 simulated 3 km runs at the original hazard rate, and in all of them at late-run rates; with the fairness rule, none
@@ -204,7 +227,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - **GroundFog shader** (`Nightflow/GroundFog`) - Animated fbm smoke noise, per-vertex density, neon tint, blends into global fog; now used by GroundFogRenderer
 - **NeonVertexGlow shader** (`Nightflow/NeonVertexGlow`) - Additive vertex-color glow with partial fog influence; used by city skyline windows, star field, and moon halo so distant city lights read as soft halos in the haze
 - **Light fixture rendering** - Streetlight poles, glowing lamp heads, and tunnel lights generated by ProceduralLightMeshSystem are now actually drawn by ProceduralMeshRenderer
-- **StreetlightSpawnSystem** - Spawns sodium streetlights on alternating road sides every 40m and fluorescent ceiling strips in tunnels, culled behind the player with the track; previously no LightSource entities were ever created, leaving the entire light-fixture pipeline dead
+- **StreetlightSpawnSystem** - Spawns sodium streetlights on alternating road sides every 43 m (four lane dashes) and fluorescent ceiling strips in tunnels, culled behind the player with the track; previously no LightSource entities were ever created, leaving the entire light-fixture pipeline dead
 - **Always Included Shaders registration** - Setup wizard and play-mode auto-setup register all runtime-found Nightflow shaders in GraphicsSettings so player builds don't strip them
 
 ### Changed

@@ -8,6 +8,7 @@ using Unity.Burst;
 using Unity.Mathematics;
 using Unity.Collections;
 using Nightflow.Components;
+using Nightflow.Config;
 using Nightflow.Tags;
 
 namespace Nightflow.Systems
@@ -97,6 +98,7 @@ namespace Nightflow.Systems
         private const float EmergencyClearRiskBonus = 0.3f;
 
         // Perfect segment
+        private const float PerfectSegmentMinSpeed = 25f;
         private const float PerfectSegmentRiskBonus = 0.4f;
         private const float PerfectSegmentScoreBonus = 1000f;
 
@@ -118,9 +120,8 @@ namespace Nightflow.Systems
         private FixedList64Bytes<Entity> _closeEmergencies;
 
         // Perfect segment tracking
-        private int _lastSegmentIndex;
-        private float _segmentDamageAccum;
-        private float _segmentStartDamage;
+        private float _perfectMetres;     // driven since the last bonus, hit or start
+        private float _perfectStartDamage;
 
         // Lane weaving tracking (circular buffer for last 8 lane changes)
         private const int LaneChangeHistorySize = 8;
@@ -155,9 +156,8 @@ namespace Nightflow.Systems
             _wasInDrift = false;
             _lastDriftYaw = 0f;
             _closeEmergencies = new FixedList64Bytes<Entity>();
-            _lastSegmentIndex = -1;
-            _segmentDamageAccum = 0f;
-            _segmentStartDamage = 0f;
+            _perfectMetres = 0f;
+            _perfectStartDamage = 0f;
 
             _laneChangeTimes = new FixedList64Bytes<float>();
             _lastLane = -1;
@@ -184,9 +184,8 @@ namespace Nightflow.Systems
             _slidePeakUsage = 0f;
             _slideDuration = 0f;
             _closeEmergencies.Clear();
-            _lastSegmentIndex = -1;
-            _segmentDamageAccum = 0f;
-            _segmentStartDamage = 0f;
+            _perfectMetres = 0f;
+            _perfectStartDamage = 0f;
             _laneChangeTimes.Clear();
             _lastLane = playerLane;
             _comboTimer = 0f;
@@ -645,23 +644,10 @@ namespace Nightflow.Systems
 
             // =============================================================
             // Perfect Segment Detection
-            // Complete a track segment without taking damage
+            // Drive a segment's length without taking damage. Counted in metres:
+            // the road's own segments are shorter in bends than on straights
             // =============================================================
 
-            // Find current segment
-            int currentSegmentIndex = -1;
-            foreach (var segment in
-                SystemAPI.Query<RefRO<TrackSegment>>()
-                    .WithAll<TrackSegmentTag>())
-            {
-                if (playerPos.z >= segment.ValueRO.StartZ && playerPos.z <= segment.ValueRO.EndZ)
-                {
-                    currentSegmentIndex = segment.ValueRO.Index;
-                    break;
-                }
-            }
-
-            // Track damage accumulation for current segment
             float currentDamage = 0f;
             foreach (var damage in SystemAPI.Query<RefRO<DamageState>>().WithAll<PlayerVehicleTag>())
             {
@@ -669,12 +655,21 @@ namespace Nightflow.Systems
                 break;
             }
 
-            if (currentSegmentIndex != _lastSegmentIndex && _lastSegmentIndex >= 0)
+            _perfectMetres += playerSpeed * deltaTime;
+
+            // A hit starts it over, and a wreck does not get there by rolling
+            if (currentDamage - _perfectStartDamage >= 0.01f || playerCrashed)
             {
-                // Crossed into a new segment
-                // Check if we completed the previous segment without taking damage
-                // (a wreck coasting into the next segment has not)
-                if (_segmentDamageAccum < 0.01f && playerSpeed >= 25f && !playerCrashed)
+                _perfectMetres = 0f;
+                _perfectStartDamage = currentDamage;
+            }
+
+            if (_perfectMetres >= GameConstants.SegmentLength)
+            {
+                _perfectMetres -= GameConstants.SegmentLength;
+                _perfectStartDamage = currentDamage;
+
+                if (playerSpeed >= PerfectSegmentMinSpeed)
                 {
                     // Perfect segment! No damage taken and maintaining speed
                     riskBonus += PerfectSegmentRiskBonus;
@@ -687,18 +682,7 @@ namespace Nightflow.Systems
                         session.ValueRW.Score += PerfectSegmentScoreBonus;
                     }
                 }
-
-                // Reset damage tracking for new segment — record total damage at segment start
-                _segmentStartDamage = currentDamage;
-                _segmentDamageAccum = 0f;
             }
-            else if (currentSegmentIndex == _lastSegmentIndex)
-            {
-                // Same segment — track damage delta since segment start
-                _segmentDamageAccum = currentDamage - _segmentStartDamage;
-            }
-
-            _lastSegmentIndex = currentSegmentIndex;
 
             // =============================================================
             // Apply Risk Bonus with Combo Multiplier

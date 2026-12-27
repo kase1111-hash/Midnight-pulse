@@ -9,17 +9,16 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Nightflow.Buffers;
 using Nightflow.Components;
-using Nightflow.Config;
 using Nightflow.Tags;
 
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Spawners and the bootstrap create vehicles, hazards and the first track
-    /// segments without mesh components; the generators (ProceduralVehicleMeshSystem,
-    /// ProceduralHazardMeshSystem, ProceduralRoadMeshSystem) and the renderer only
-    /// match entities that carry them. This system fills the gap once per entity
-    /// so everything on the freeway actually gets a neon wireframe.
+    /// Spawners and the bootstrap create vehicles and hazards without mesh
+    /// components; the generators (ProceduralVehicleMeshSystem,
+    /// ProceduralHazardMeshSystem) and the renderer only match entities that carry
+    /// them. This system fills the gap once per entity so everything on the
+    /// freeway actually gets a neon wireframe. Road segments bring their own.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     [UpdateAfter(typeof(GameBootstrapSystem))]
@@ -68,27 +67,6 @@ namespace Nightflow.Systems
                         TriangleCount = 0,
                         GlowIntensity = 1f
                     });
-                    AddMeshBuffers(ref ecb, entity);
-                }
-
-                // Track segments (the bootstrap's first kilometre)
-                foreach (var (_, entity) in
-                    SystemAPI.Query<RefRO<TrackSegment>>()
-                        .WithAll<TrackSegmentTag>()
-                        .WithNone<ProceduralMeshData>()
-                        .WithEntityAccess())
-                {
-                    ecb.AddComponent(entity, new ProceduralMeshData
-                    {
-                        IsGenerated = false,
-                        VertexCount = 0,
-                        TriangleCount = 0,
-                        RoadWidth = GameConstants.RoadWidth,
-                        LengthSegments = 0,
-                        WidthSegments = 0,
-                        LODLevel = 0
-                    });
-                    ecb.AddComponent(entity, new MeshBounds());
                     AddMeshBuffers(ref ecb, entity);
                 }
 

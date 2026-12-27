@@ -3,7 +3,11 @@
 // every triangle must know its distance to the lines around its panel.
 
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -11,6 +15,7 @@ using Unity.Collections;
 using Unity.Entities;
 using Unity.Mathematics;
 using Nightflow.Buffers;
+using Nightflow.Rendering;
 using Nightflow.Utilities;
 
 namespace Nightflow.Tests
@@ -635,6 +640,26 @@ namespace Nightflow.Tests
             Assert.AreEqual(3f, bright.x, 1e-4f);
             Assert.AreEqual(color.y * 3f, bright.y, 1e-4f);
             Assert.AreEqual(0f, bright.z, 1e-4f);
+        }
+
+        private static string Shader([CallerFilePath] string thisFile = "")
+        {
+            return File.ReadAllText(Path.Combine(
+                Path.GetDirectoryName(thisFile), "..", "Shaders", "NeonWireframe.shader"));
+        }
+
+        [Test]
+        public void HazeDepth_IsWhereTheShaderHasJustFadedAThingOut([Values(0.007f, 0.008f, 0.009f)] float fogDensity)
+        {
+            Match factor = Regex.Match(Shader(), @"seen = saturate\(ComputeFogIntensity\([\w.]+\) \* ([\d.]+)\)");
+            Assert.IsTrue(factor.Success, "The shader fades things out in another way now");
+            float strength = float.Parse(factor.Groups[1].Value, CultureInfo.InvariantCulture);
+
+            float Seen(float metres) => strength * math.exp(-math.pow(fogDensity * metres, 2f));
+            float depth = ProceduralMeshRenderer.HazeDepth(fogDensity);
+
+            Assert.Less(Seen(depth), 0.5f / 255f, "Not drawn, although there is something of it left");
+            Assert.Greater(Seen(depth * 0.9f), 1f / 255f, "Drawn, although nothing is left of it for long");
         }
     }
 }

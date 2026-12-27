@@ -5,8 +5,8 @@
 //
 // The road curves away from world x, so "is it in my lane" is answered with
 // lane indices (Hazard.Lane, LaneFollower lanes), never with world x. Distance
-// ahead uses world z: the track generator keeps the road heading within ~25
-// degrees of +Z, so z under-reads true road distance by at most ~10%.
+// ahead uses world z: the road never heads far from +Z (RoadPlan.MaxHeading),
+// so z under-reads true road distance by at most ~15%.
 // ============================================================================
 
 using Unity.Mathematics;
@@ -46,6 +46,9 @@ namespace Nightflow.Systems
 
         /// <summary>From this share of its hold speed its changes take the full HazardPlacement.LaneChangeMaxDuration.</summary>
         public const float CalmChangeShare = 0.75f;
+
+        // Above its hold speed a change takes longer still, up to this many times
+        private const float MaxChangeStretch = 2.5f;
 
         /// <summary>How fast the autopilot eases its speed down after a fast handoff (m/s^2).</summary>
         public const float ComfortDecel = 4f;
@@ -145,7 +148,9 @@ namespace Nightflow.Systems
         /// From CalmChangeShare of it, the full HazardPlacement.LaneChangeMaxDuration:
         /// the player's quicker change there asks for more lateral speed than
         /// the tyres give while gripping, the lane spring winds up, and a
-        /// damaged car held at ~50 m/s would squeal.
+        /// damaged car held at ~50 m/s would squeal. Above it, longer in step
+        /// with the speed: a run paused at 170 m/s takes ten seconds to slow
+        /// down, and a one-second change up there spins the car.
         /// </summary>
         /// <param name="speed">Forward speed (m/s).</param>
         /// <param name="holdSpeed">The car's suspended-run hold speed (GameFlowLogic.SuspendedRunHoldSpeed).</param>
@@ -153,8 +158,9 @@ namespace Nightflow.Systems
         {
             float v = math.max(speed, 0f);
             float share = v / math.max(holdSpeed, 1f);
-            return math.lerp(HazardPlacement.LaneChangeDuration(v), HazardPlacement.LaneChangeMaxDuration,
+            float duration = math.lerp(HazardPlacement.LaneChangeDuration(v), HazardPlacement.LaneChangeMaxDuration,
                 math.saturate((share - QuickChangeShare) / (CalmChangeShare - QuickChangeShare)));
+            return duration * math.clamp(share, 1f, MaxChangeStretch);
         }
 
         /// <summary>

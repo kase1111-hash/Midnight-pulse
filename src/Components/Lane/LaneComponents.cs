@@ -84,13 +84,19 @@ namespace Nightflow.Components
         /// <summary>World Z at segment end.</summary>
         public float EndZ;
 
-        /// <summary>Length of this segment (m).</summary>
+        /// <summary>Length of this segment along the road (m).</summary>
         public float Length;
+
+        /// <summary>
+        /// Dashes of the lane markings between the start of the road and this
+        /// segment, for what repeats along the road (street lamps).
+        /// </summary>
+        public int FirstDash;
 
         /// <summary>Number of lanes in this segment.</summary>
         public int NumLanes;
 
-        /// <summary>Difficulty scalar [0, 1] for hazard/traffic spawning.</summary>
+        /// <summary>How much the road was allowed to wind here [0, 1], see RoadPlan.Level.</summary>
         public float Difficulty;
 
         /// <summary>Reference to next segment (null if not yet generated).</summary>
@@ -135,10 +141,10 @@ namespace Nightflow.Components
         /// <summary>End position P1.</summary>
         public float3 P1;
 
-        /// <summary>Start tangent T0 (scaled by segment length × alpha).</summary>
+        /// <summary>Start tangent T0, as long as the segment (see RoadPlan.Build).</summary>
         public float3 T0;
 
-        /// <summary>End tangent T1 (scaled by segment length × alpha).</summary>
+        /// <summary>End tangent T1, as long as the segment (see RoadPlan.Build).</summary>
         public float3 T1;
     }
 
@@ -171,9 +177,6 @@ namespace Nightflow.Components
 
         /// <summary>Tunnel width (meters).</summary>
         public float Width;
-
-        /// <summary>Interior light spacing (meters).</summary>
-        public float LightSpacing;
 
         /// <summary>Interior light intensity reduction factor (0-1).</summary>
         public float LightReduction;

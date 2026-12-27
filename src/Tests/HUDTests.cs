@@ -1,5 +1,5 @@
 // Nightflow - HUD Tests
-// The damage bar, the speed marks and the place of the statistics
+// The damage bar, the speed marks, the flashes and the place of the statistics
 
 using System.Collections.Generic;
 using System.IO;
@@ -19,18 +19,24 @@ namespace Nightflow.Tests
     {
         private static readonly float[] SpeedSteps = { 100f, 160f, 220f, 280f, 340f };
 
+        private VisualElement damageBox;
         private VisualElement damageFill;
         private VisualElement speedMarks;
+        private Label multiplier;
         private HUDController hud;
 
         [SetUp]
         public void SetUp()
         {
             var root = new VisualElement();
+            damageBox = new VisualElement { name = "damage-indicator" };
             damageFill = new VisualElement { name = "damage-bar-fill" };
             speedMarks = new VisualElement { name = "speed-tier-indicator" };
+            multiplier = new Label { name = "multiplier-value" };
+            root.Add(damageBox);
             root.Add(damageFill);
             root.Add(speedMarks);
+            root.Add(multiplier);
             hud = new HUDController();
             hud.Initialize(root, 10f, 0.3f, 2f, SpeedSteps, null);
         }
@@ -107,6 +113,92 @@ namespace Nightflow.Tests
         }
 
         // =====================================================================
+        // Flashes
+        // =====================================================================
+
+        /// <summary>For how many of the next frames the element has its flash style.</summary>
+        private int FramesFlashing(VisualElement element, UIState state, float deltaTime)
+        {
+            for (int frames = 0; frames < 1000; frames++)
+            {
+                if (!element.ClassListContains("flash"))
+                    return frames;
+                hud.Update(state, deltaTime);
+            }
+            return 1000;
+        }
+
+        [TestCase(0.25f)]
+        [TestCase(0.0005f, Description = "A light touch at the side")]
+        public void DamageBox_FlashesOnAHit_ForAMoment(float hit)
+        {
+            DamageShown(0.1f);
+            FramesFlashing(damageBox, new UIState { DamageTotal = 0.1f }, 0.02f);
+
+            hud.Update(new UIState { DamageTotal = 0.1f + hit }, 0.02f);
+            int frames = FramesFlashing(damageBox, new UIState { DamageTotal = 0.1f + hit }, 0.02f);
+            Assert.That(frames * 0.02f, Is.InRange(0.2f, 0.5f), "seconds");
+        }
+
+        [Test]
+        public void DamageBox_FlashesAgain_WithTheNextHit()
+        {
+            hud.Update(new UIState { DamageTotal = 0.1f }, 0.02f);
+            hud.Update(new UIState { DamageTotal = 0.1f }, 0.2f);
+            hud.Update(new UIState { DamageTotal = 0.2f }, 0.02f);
+
+            hud.Update(new UIState { DamageTotal = 0.2f }, 0.2f);
+            Assert.IsTrue(damageBox.ClassListContains("flash"), "for its full time from the second hit on");
+        }
+
+        [Test]
+        public void DamageBox_DoesNotFlash_WithoutAHit()
+        {
+            DamageShown(0f);
+            Assert.IsFalse(damageBox.ClassListContains("flash"), "at the start");
+
+            DamageShown(0.9f);
+            FramesFlashing(damageBox, new UIState { DamageTotal = 0.9f }, 0.02f);
+            DamageShown(0f);
+            Assert.IsFalse(damageBox.ClassListContains("flash"), "repaired");
+        }
+
+        private int FramesJumping(float from, float to, float deltaTime)
+        {
+            hud.Update(new UIState { Multiplier = from }, 1f);
+            hud.Update(new UIState { Multiplier = from }, 1f);
+            Assert.IsFalse(multiplier.ClassListContains("flash"));
+
+            hud.Update(new UIState { Multiplier = to }, deltaTime);
+            return FramesFlashing(multiplier, new UIState { Multiplier = to }, deltaTime);
+        }
+
+        /// <summary>It took the style off again in the very next frame: nobody ever saw it.</summary>
+        [Test]
+        public void Multiplier_JumpsUp_LongEnoughToSee()
+        {
+            Assert.That(FramesJumping(2.4f, 3.1f, 0.0166f) * 0.0166f, Is.InRange(0.25f, 0.6f), "seconds");
+        }
+
+        [TestCase(1f, 1.5f, true, Description = "Second speed tier")]
+        [TestCase(1.5f, 2.5f, true, Description = "Third speed tier")]
+        [TestCase(2.6f, 3.4f, false, Description = "Still about three")]
+        [TestCase(3.4f, 2.4f, false)]
+        public void Multiplier_JumpsUp_WhenItRises(float from, float to, bool jumps)
+        {
+            Assert.AreEqual(jumps, FramesJumping(from, to, 0.02f) > 0);
+        }
+
+        [Test]
+        public void Flash_IsOnScreenForOneFrame_HoweverSlowTheGameIs()
+        {
+            Assert.AreEqual(1, FramesJumping(1f, 4f, 2f));
+
+            hud.Update(new UIState { DamageTotal = 0.3f }, 2f);
+            Assert.IsTrue(damageBox.ClassListContains("flash"));
+        }
+
+        // =====================================================================
         // Layout and style sheet
         // =====================================================================
 
@@ -136,6 +228,13 @@ namespace Nightflow.Tests
             if (match.Groups[2].Success)
                 return Pixels(":root", match.Groups[2].Value);
             return match.Groups[1].Success ? int.Parse(match.Groups[1].Value) : 0;
+        }
+
+        /// <summary>The value of this property as it is written (the last one counts), null if it is not given.</summary>
+        private static string Value(string selector, string property)
+        {
+            var match = Regex.Match(Rule(selector), @"(?<![\w-])" + property + @":\s*([^\s;][^;]*);", RegexOptions.RightToLeft);
+            return match.Success ? match.Groups[1].Value : null;
         }
 
         private static XDocument Layout()
@@ -196,6 +295,29 @@ namespace Nightflow.Tests
             StringAssert.Contains("height:", Rule(".damage-bar-fill"));
             foreach (string state in new[] { "", ".warning", ".critical" })
                 StringAssert.Contains("background-color:", Rule(".damage-bar-fill" + state));
+        }
+
+        /// <summary>
+        /// The damage box was given its flash style on every hit, and that style was
+        /// an @keyframes animation: Unity reads over those without an error.
+        /// </summary>
+        [Test]
+        public void Flashes_CanBeSeen()
+        {
+            StringAssert.Contains("damage-indicator", ClassInLayout("damage-indicator"));
+            StringAssert.Contains("multiplier-value", ClassInLayout("multiplier-value"));
+
+            foreach (string property in new[] { "background-color", "border-color" })
+            {
+                string value = Value(".damage-indicator.flash", property);
+                Assert.IsNotNull(value, property);
+                Assert.AreNotEqual(Value(".damage-indicator", property), value);
+                StringAssert.Contains(property, Value(".damage-indicator", "transition-property"));
+            }
+            Assert.AreEqual("0s", Value(".damage-indicator.flash", "transition-duration"), "red at once");
+
+            StringAssert.IsMatch(@"^1\.[1-3] 1\.[1-3]$", Value(".multiplier-value.flash", "scale"));
+            StringAssert.Contains("scale", Value(".multiplier-value", "transition-property"));
         }
 
         [Test]

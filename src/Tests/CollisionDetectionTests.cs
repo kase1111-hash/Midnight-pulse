@@ -141,6 +141,43 @@ namespace Nightflow.Tests
             }
         }
 
+        // Where the road climbs or leans, what lies ahead of the car or beside it
+        // is higher or lower than it, but on the same road
+        [TestCase(0f, 0.2f)]
+        [TestCase(0f, -0.2f)]
+        [TestCase(0.11f, 0f)]
+        [TestCase(-0.11f, 0f)]
+        [TestCase(0.11f, 0.2f)]
+        [TestCase(-0.11f, 0.2f)]
+        public void Boxes_SameResult_WhereTheRoadClimbsAndLeans(float slope, float lean)
+        {
+            const float rideHeight = 0.5f;
+            float3 player = new float3(PlayerHalfWidth, PlayerHalfHeight, PlayerHalfLength);
+            float3 debris = new float3(0.4f, 0.15f, 0.4f); // the flattest hazard
+            quaternion road = math.mul(quaternion.RotateY(0.5f),
+                math.mul(quaternion.RotateX(-slope), quaternion.RotateZ(-lean)));
+
+            bool Touch(float across, float along)
+            {
+                return VehicleContact.BoxesTouch(math.rotate(road, new float3(across, -rideHeight, along)),
+                    road, player, road, debris);
+            }
+
+            foreach (float side in new[] { -1f, 1f })
+            {
+                for (float along = -2.5f; along <= 2.5f; along += 0.5f)
+                {
+                    Assert.IsTrue(Touch(side * 1.28f, along), $"clipped {along} m ahead");
+                    Assert.IsFalse(Touch(side * 1.32f, along), $"clear of it {along} m ahead");
+                }
+                for (float across = -1.2f; across <= 1.2f; across += 0.4f)
+                {
+                    Assert.IsTrue(Touch(across, side * 2.58f), $"end on, {across} m across");
+                    Assert.IsFalse(Touch(across, side * 2.62f), $"short of it, {across} m across");
+                }
+            }
+        }
+
         [Test]
         public void Boxes_TurnedHazard_IsSolidWhereItIsDrawn()
         {

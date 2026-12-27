@@ -18,6 +18,11 @@ namespace Nightflow.Utilities
     /// </summary>
     public static class SplineUtilities
     {
+        // The road leans into its bends: by this much per 1/m of curvature (rad),
+        // and never by more than the maximum (rad, ~11 degrees)
+        private const float BankPerCurvature = 26f;
+        private const float MaxBankAngle = 0.2f;
+
         /// <summary>
         /// Evaluates cubic Hermite spline position at parameter t.
         /// S(t) = (2t³-3t²+1)P₀ + (t³-2t²+t)T₀ + (-2t³+3t²)P₁ + (t³-t²)T₁
@@ -138,21 +143,50 @@ namespace Nightflow.Utilities
         }
 
         /// <summary>
-        /// Builds frame at specific spline parameter.
+        /// How far the road leans into a bend of this curvature (rad, + = right
+        /// side down, as in a bend to the right).
+        /// </summary>
+        public static float BankAngle(float signedCurvature)
+        {
+            return math.clamp(BankPerCurvature * signedCurvature, -MaxBankAngle, MaxBankAngle);
+        }
+
+        /// <summary>
+        /// Builds the road's frame at specific spline parameter. Right and up
+        /// lean with the road into its bends, forward runs along it.
         /// </summary>
         public static void BuildFrameAtT(float3 p0, float3 t0, float3 p1, float3 t1, float t,
                                          out float3 position, out float3 forward, out float3 right, out float3 up)
         {
             position = EvaluatePosition(p0, t0, p1, t1, t);
             float3 tangent = EvaluateTangent(p0, t0, p1, t1, t);
-            BuildFrenetFrame(tangent, out forward, out right, out up);
+            BuildFrenetFrame(tangent, out forward, out float3 levelRight, out float3 levelUp);
+
+            math.sincos(BankAngle(EvaluateSignedCurvature(p0, t0, p1, t1, t)), out float sin, out float cos);
+            right = levelRight * cos - levelUp * sin;
+            up = levelUp * cos + levelRight * sin;
+        }
+
+        /// <summary>
+        /// Height above sea level of a point that floats this far over the road,
+        /// at its place in x and z. The road there is taken as the plane through
+        /// the given point of its center line: along a slope and to the sides of
+        /// a leaning road it is higher or lower than the center line itself.
+        /// </summary>
+        /// <param name="place">Where to measure; its own height does not matter.</param>
+        /// <param name="roadPoint">Point of the center line with the same z.</param>
+        /// <param name="roadUp">The road's up there.</param>
+        /// <param name="clearance">Distance from the road's surface (m).</param>
+        public static float HeightOverRoad(float3 place, float3 roadPoint, float3 roadUp, float clearance)
+        {
+            return roadPoint.y + (clearance - math.dot(place.xz - roadPoint.xz, roadUp.xz)) / roadUp.y;
         }
 
         /// <summary>
         /// Finds the parameter t where the spline reaches a world z. The share
-        /// of the segment's z span is not t: near the joints the spline covers
-        /// half as much road per step of t as on average, so taking one for the
-        /// other gives a point up to ~10 m along the road from the one meant.
+        /// of the segment's z span is not t: the further a bend turns the road
+        /// away from +Z, the slower z grows along it, so taking one for the
+        /// other gives a point up to ~2.5 m along the road from the one meant.
         /// Newton's method from that share; the result is clamped to [0, 1].
         /// </summary>
         public static float ParameterAtZ(float3 p0, float3 t0, float3 p1, float3 t1, float z)
@@ -172,6 +206,23 @@ namespace Nightflow.Utilities
             }
 
             return t;
+        }
+
+        /// <summary>
+        /// How fast a car that keeps to the road's direction slides sideways
+        /// (m/s, + = right), as measured from the center line at the same z.
+        /// Where the road heads away from +Z, that point is not the one right
+        /// beside the car: in a bend the road has another direction there, and
+        /// a car that takes it for its own gets closer to the center line or
+        /// further away from it. It has to steer against this to hold its lane.
+        /// </summary>
+        /// <param name="forward">The road's direction at that point.</param>
+        /// <param name="offset">Distance of the car from the center line (m, + = right).</param>
+        /// <param name="speed">Speed along the road (m/s).</param>
+        /// <param name="signedCurvature">The road's curvature there (1/m, + = right).</param>
+        public static float SidewaysDrift(float3 forward, float offset, float speed, float signedCurvature)
+        {
+            return -offset * forward.x / math.max(forward.z, 0.1f) * speed * signedCurvature;
         }
 
         /// <summary>
@@ -257,8 +308,8 @@ namespace Nightflow.Utilities
         /// <summary>
         /// Fills the array with the parameters of evenly spaced points on the
         /// spline: the first is t=0, the last t=1, and all neighbors are the
-        /// same distance apart. Even steps in t are not: one step covers 2.5
-        /// times the distance mid-segment that it does at the joints.
+        /// same distance apart. Even steps in t need not be: with short
+        /// tangents a step covers far more road mid-segment than at the joints.
         /// </summary>
         public static void EvenlySpacedParameters(float3 p0, float3 t0, float3 p1, float3 t1,
                                                   NativeArray<float> parameters)

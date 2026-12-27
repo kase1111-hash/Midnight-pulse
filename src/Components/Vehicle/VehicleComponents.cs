@@ -201,7 +201,7 @@ namespace Nightflow.Components
         /// <summary>Grip available this frame (m/s^2); falls as the car goes faster.</summary>
         public float Grip;
 
-        /// <summary>Acceleration needed to follow the road's curve (v^2 * curvature, + = right).</summary>
+        /// <summary>What following the road's curve asks of the tyres (m/s^2, + = right), see VehicleDynamics.CurveAcceleration.</summary>
         public float CurveAccel;
 
         /// <summary>Direction of the lateral load (-1 left, 0, +1 right): the way the rear steps out.</summary>
