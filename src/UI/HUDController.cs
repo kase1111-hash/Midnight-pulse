@@ -24,7 +24,7 @@ namespace Nightflow.UI
 
         private VisualElement hudRoot;
 
-        // Top bar and multiplier elements
+        // Score, multiplier and distance elements
         private Label scoreValue;
         private Label multiplierValue;
         private VisualElement multiplierFill;
@@ -88,7 +88,7 @@ namespace Nightflow.UI
 
             hudRoot = root.Q<VisualElement>("hud-root");
 
-            // Top bar and multiplier
+            // Score, multiplier and distance
             scoreValue = root.Q<Label>("score-value");
             multiplierValue = root.Q<Label>("multiplier-value");
             multiplierFill = root.Q<VisualElement>("multiplier-fill");

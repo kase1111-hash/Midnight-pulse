@@ -17,10 +17,12 @@
 | Time | Current run time |
 
 ### Layout, as built
-- Left: score, damage, warnings. Right: distance, speed, lane. In the middle, one below the other in one column: multiplier, pop-ups, driving hint. At the bottom centre: `EMERGENCY APPROACHING`, `AUTOPILOT`, `BOOST`
+- Left: score, damage, warnings. Right: distance and speed in one box, lane below it. In the middle, one below the other in one column: multiplier, pop-ups, driving hint. At the bottom centre: `EMERGENCY APPROACHING`, `AUTOPILOT`, `BOOST`
 - The column is centred by the layout, not by a `translate` of -50%: Unity does not always work that out again when a text gets longer or shorter
 - Where a narrow window makes them overlap, the other displays are drawn over the column
-- Damage and speed are on opaque plates, like the warnings: their small text has to be read in front of the lit skyline
+- Damage, distance and speed, the lane, the pop-ups and the driving hint are on opaque plates, like the warnings: small text has to be read in front of the lit skyline
+- The box with distance and speed keeps its width up to 199.99 km, so that it does not twitch while driving. The SPEEDOMETER setting hides only the speed; the distance stays
+- The driving hint is at most about half as wide as the window (57% at the large HUD size). Its words are clear of the displays on both sides down to about square windows, and it ends above the horizon in windows of 4:3 and wider
 - Pop-ups (`NotificationController`) stay for 2 s, up to three different ones at once. A message that is still on screen takes the new value and stays for another 2 s instead of getting a second pop-up
 - So far there is one, `MULTIPLIER UP!`, when the rounded multiplier jumps up; at high speed that happens every few seconds. It comes without the number: the live one is right above it
 - Below the multiplier there is always room for one pop-up, so the driving hint does not move when one comes or goes

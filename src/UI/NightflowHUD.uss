@@ -18,7 +18,6 @@
 
     /* UI Colors - transparent to see game action behind */
     --color-bg-dark: rgba(10, 10, 15, 0.6);
-    --color-bg-panel: rgba(15, 15, 25, 0.75);
     --color-bg-solid: rgb(10, 10, 15);      /* behind text that must be readable over anything */
     --color-border: rgba(0, 255, 255, 0.5);
 
@@ -60,14 +59,12 @@
 
 /* HUD size setting: each panel scales towards the screen edge it sits on */
 .score-container { transform-origin: left top; }
-.distance-container { transform-origin: right top; }
 .left-panel { transform-origin: left top; }
 .right-panel { transform-origin: right top; }
 .bottom-bar { transform-origin: center bottom; }
 .center-column { transform-origin: center top; }
 
 .hud-small .score-container,
-.hud-small .distance-container,
 .hud-small .side-panel,
 .hud-small .center-column,
 .hud-small .bottom-bar {
@@ -75,7 +72,6 @@
 }
 
 .hud-large .score-container,
-.hud-large .distance-container,
 .hud-large .side-panel,
 .hud-large .center-column,
 .hud-large .bottom-bar {
@@ -90,11 +86,10 @@
 }
 
 /* ============================================================================
-   Top Bar - Score & Distance
+   Top Bar - Score
    ============================================================================ */
 .top-bar {
     flex-direction: row;
-    justify-content: space-between;
     align-items: flex-start;
     padding: var(--spacing-md);
     height: 80px;
@@ -109,16 +104,6 @@
     color: var(--color-cyan);
     -unity-font-style: bold;
     text-shadow: var(--glow-cyan);
-    margin-top: var(--spacing-xs);
-}
-
-.distance-container {
-    align-items: flex-end;
-}
-
-.distance-value {
-    font-size: 20px;
-    color: var(--color-text-secondary);
     margin-top: var(--spacing-xs);
 }
 
@@ -174,32 +159,30 @@
    ============================================================================ */
 .side-panel {
     position: absolute;
-    top: 100px;
     padding: var(--spacing-md);
 }
 
-/* Clear of the score, which reaches further down when it is larger */
-.hud-large .side-panel {
-    top: 106px;
-}
-
-/* Down to below the lowest line of a driving hint with a title of up to two
-   lines, which reaches into this panel in narrow windows: the warning is at the
-   lower end */
+/* Below the score, and down to below the lowest line of a driving hint with a
+   title of up to two lines, which reaches into this panel in narrow windows: the
+   warning is at the lower end */
 .left-panel {
     left: 0;
+    top: 100px;
     height: 280px;
 }
 
-/* Less at the large size, so that the warning ends at about the horizon there as
-   well: lower down it would hide the cars ahead in windows of 4:3 and narrower */
+/* Starts further down at the large size, because the score reaches further down,
+   and is shorter, so that the warning ends at about the horizon there as well:
+   below that it would hide the cars ahead in windows of 4:3 and narrower */
 .hud-large .left-panel {
+    top: 106px;
     height: 236px;
 }
 
 .right-panel {
     right: 0;
-    align-items: flex-end;
+    top: 0;
+    align-items: center;
 }
 
 /* ============================================================================
@@ -318,16 +301,34 @@
 }
 
 /* ============================================================================
-   Speedometer
+   Distance and Speed
    ============================================================================ */
-.speedometer {
+/* Wide enough for 199.99 km, so that it does not change its width while driving */
+.drive-panel {
     align-items: center;
     background-color: var(--color-bg-solid);
     border-width: 2px;
     border-color: var(--color-cyan);
     border-radius: 8px;
-    padding: var(--spacing-md);
-    min-width: 120px;
+    padding: var(--spacing-sm);
+    min-width: 150px;
+}
+
+.distance-value {
+    font-size: 22px;
+    color: var(--color-cyan);
+    -unity-font-style: bold;
+    margin: 0;
+}
+
+/* The line between the two is its upper border: without the speed there is none */
+.speedometer {
+    align-self: stretch;
+    align-items: center;
+    border-top-width: 2px;
+    border-color: var(--color-border);
+    margin-top: 12px;
+    padding-top: 10px;
 }
 
 .speed-value {
@@ -340,6 +341,7 @@
 .speed-unit {
     font-size: 14px;
     color: var(--color-text-secondary);
+    margin-top: -8px;
 }
 
 .speed-tier-indicator {
@@ -363,7 +365,7 @@
     flex-direction: row;
     margin-top: var(--spacing-md);
     padding: var(--spacing-sm);
-    background-color: var(--color-bg-dark);
+    background-color: var(--color-bg-solid);
     border-radius: 4px;
 }
 
@@ -502,9 +504,9 @@
    Tutorial Hint
    ============================================================================ */
 .tutorial-hint {
-    max-width: 44%;     /* clear of the side panels down to about square windows */
+    max-width: 50%;     /* clear of the side panels down to about square windows */
     align-items: center;
-    background-color: var(--color-bg-panel);
+    background-color: var(--color-bg-solid);
     border-left-width: 4px;
     border-right-width: 4px;
     border-color: var(--color-magenta);
@@ -531,8 +533,23 @@
 .tutorial-detail {
     white-space: normal;
     -unity-text-align: middle-center;
-    font-size: 18px;
+    font-size: 22px;
     color: var(--color-text-primary);
+}
+
+/* Before the HUD size scales the hint: on the screen this is 51% and 57% of the window */
+.hud-small .tutorial-hint {
+    max-width: 64%;
+}
+
+.hud-large .tutorial-hint {
+    max-width: 46%;
+}
+
+/* Scaled, this is still larger than at the normal size. With more, long hints
+   need another line, and in upright windows that hides the road ahead */
+.hud-large .tutorial-detail {
+    font-size: 20px;
 }
 
 /* ============================================================================

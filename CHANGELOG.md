@@ -87,6 +87,9 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - The `MULTIPLIER UP!` pop-up stood to the right of the middle, and a driving hint moved off it when its text changed: Unity does not always work out a percentage `translate` again when an element changes its size. The multiplier shared a row with the score and moved to the right as that got longer. Multiplier, pop-up and hint now form one column, which the layout keeps in the middle, so they cannot cover each other either
 - Up to three `MULTIPLIER UP!` pop-ups piled up in front of the road ahead. Now there is one, right below the multiplier, and it stays on when the rounded multiplier jumps up again (`NotificationTests`). It no longer repeats the number: the live one is right above it, and at speed the two differed more than half of the time
 - `DAMAGE` and the speed unit were lost in front of the lit skyline. Both displays have a solid background now
+- The distance and the second line of the driving hints were hard to read there, too. Both are larger now and on a solid background
+- Distance and speed share one box. At high speed the number and the line above it turn magenta, no longer the frame; with the speedometer switched off, the box holds only the distance
+- The lane dots have a solid background too, and are centred below that box
 - In narrow windows, the warning on the left covered cars and wrecks ahead when the HUD size was Large. It ends at about the horizon now, as at the normal size
 
 #### Warnings on the HUD

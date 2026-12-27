@@ -27,16 +27,11 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <!-- Top Bar: Score and Distance -->
+        <!-- Top Bar: Score -->
         <ui:VisualElement name="top-bar" class="top-bar">
             <ui:VisualElement name="score-container" class="score-container">
                 <ui:Label name="score-label" text="SCORE" class="label-small" />
                 <ui:Label name="score-value" text="0" class="score-value" />
-            </ui:VisualElement>
-
-            <ui:VisualElement name="distance-container" class="distance-container">
-                <ui:Label name="distance-label" text="DISTANCE" class="label-small" />
-                <ui:Label name="distance-value" text="0.00 km" class="distance-value" />
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -67,12 +62,18 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <!-- Right Side: Speedometer -->
+        <!-- Right Side: Distance and Speed in one box, Lane -->
         <ui:VisualElement name="right-panel" class="side-panel right-panel">
-            <ui:VisualElement name="speedometer" class="speedometer">
-                <ui:Label name="speed-value" text="0" class="speed-value" />
-                <ui:Label name="speed-unit" text="km/h" class="speed-unit" />
-                <ui:VisualElement name="speed-tier-indicator" class="speed-tier-indicator" />
+            <ui:VisualElement name="drive-panel" class="drive-panel">
+                <ui:Label name="distance-label" text="DISTANCE" class="label-small" />
+                <ui:Label name="distance-value" text="0.00 km" class="distance-value" />
+
+                <!-- The SPEEDOMETER setting hides this part, with the line above it -->
+                <ui:VisualElement name="speedometer" class="speedometer">
+                    <ui:Label name="speed-value" text="0" class="speed-value" />
+                    <ui:Label name="speed-unit" text="km/h" class="speed-unit" />
+                    <ui:VisualElement name="speed-tier-indicator" class="speed-tier-indicator" />
+                </ui:VisualElement>
             </ui:VisualElement>
 
             <!-- Lane Position Indicator -->
