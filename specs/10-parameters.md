@@ -157,7 +157,7 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Parameter | Value |
 |-----------|-------|
 | Detection distance (d_max) | 120 m |
-| Detection width (w_detect) | 6-8 m, 2 m more while the warning is on |
+| Detection width (w_detect) | 6-8 m, 2 m more while a vehicle is detected |
 | Avoid strength (k_a) | 0.8 |
 | Avoid offset, at most (x_max) | 0.7 m |
 | Yielding starts | 4 s before it is right behind the player |

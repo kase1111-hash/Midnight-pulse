@@ -19,6 +19,7 @@
     /* UI Colors - transparent to see game action behind */
     --color-bg-dark: rgba(10, 10, 15, 0.6);
     --color-bg-panel: rgba(15, 15, 25, 0.75);
+    --color-bg-solid: rgb(10, 10, 15);      /* behind text that must be readable over anything */
     --color-border: rgba(0, 255, 255, 0.5);
 
     /* Text */
@@ -166,8 +167,12 @@
     padding: var(--spacing-md);
 }
 
+/* Down to below the lowest line of a driving hint with a title of up to two
+   lines, which reaches over this panel in narrow windows: the warning is at the
+   lower end */
 .left-panel {
     left: 0;
+    height: 264px;
 }
 
 .right-panel {
@@ -246,40 +251,43 @@
 
 /* ============================================================================
    Warning Indicator
+   White text that stands still on a solid plate: it has to be read at a glance
+   in front of the lit skyline. Red is for the frame and the icon, and only the
+   icon flashes.
    ============================================================================ */
 .warning-indicator {
     flex-direction: row;
     align-items: center;
-    background-color: rgba(255, 0, 0, 0.2);
-    border-width: 1px;
+    background-color: var(--color-bg-solid);
+    border-width: 2px;
     border-color: var(--color-red);
     border-radius: 4px;
-    padding: var(--spacing-sm);
-    margin-top: var(--spacing-md);
+    padding: 6px var(--spacing-md) 6px var(--spacing-sm);
+    margin-top: auto;
 }
 
 .warning-icon {
     width: 24px;
     height: 24px;
     padding: 0;
-    border-width: 2px;
-    border-color: var(--color-red);
     border-radius: 12px;
+    background-color: var(--color-red);
     font-size: 16px;
-    color: var(--color-red);
+    color: var(--color-white);
     -unity-font-style: bold;
     -unity-text-align: middle-center;
     margin-right: var(--spacing-sm);
 }
 
 .warning-text {
-    font-size: 15px;
-    color: var(--color-red);
+    font-size: 20px;
+    color: var(--color-white);
     -unity-font-style: bold;
 }
 
-.warning-indicator.flash {
-    background-color: rgba(255, 0, 0, 0.4);
+.warning-indicator.flash .warning-icon {
+    background-color: var(--color-white);
+    color: var(--color-red);
 }
 
 /* ============================================================================
@@ -345,13 +353,19 @@
 }
 
 /* ============================================================================
-   Bottom Bar - Status Indicators
+   Bottom Bar - Status Indicators, with the emergency warning above them
    ============================================================================ */
 .bottom-bar {
-    flex-direction: row;
-    justify-content: center;
     align-items: center;
     padding: var(--spacing-md);
+}
+
+/* Higher than an indicator, whose height is rounded up in small windows: the
+   warning above stays in place when one comes or goes */
+.status-row {
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-end;
     min-height: 60px;
 }
 
@@ -495,11 +509,17 @@
 
 /* ============================================================================
    Emergency Arrows
+   Readable like the warning indicator, and like a light bar: the arrows are red
+   and blue, and change places when they flash.
    ============================================================================ */
 .emergency-arrow {
     position: absolute;
     align-items: center;
-    padding: var(--spacing-sm);
+    background-color: var(--color-bg-solid);
+    border-width: 2px;
+    border-color: var(--color-red);
+    border-radius: 4px;
+    padding: 6px;
 }
 
 .emergency-arrow.left {
@@ -514,10 +534,12 @@
     translate: 0 -50%;
 }
 
+/* Part of the bottom bar */
 .emergency-arrow.behind {
-    bottom: 100px;
-    left: 50%;
-    translate: -50% 0;
+    position: relative;
+    flex-direction: row;
+    padding: 4px 6px;
+    margin-bottom: 4px;
 }
 
 /* A chevron: a box with two borders, standing on its corner */
@@ -539,19 +561,30 @@
     border-top-width: 6px;
 }
 
+/* One on either side of the text. The point is the upper corner of the box,
+   so the box sits lower than the text for the two to line up */
 .emergency-arrow.behind .arrow-icon {
-    border-left-width: 6px;
-    border-top-width: 6px;
+    width: 16px;
+    height: 16px;
+    margin: 0 10px;
+    border-left-width: 5px;
+    border-top-width: 5px;
+    translate: 0 4px;
 }
 
 .arrow-label {
-    font-size: 15px;
-    color: var(--color-red);
+    font-size: 22px;
+    color: var(--color-white);
     -unity-font-style: bold;
 }
 
+.arrow-icon.second,
 .emergency-arrow.flash .arrow-icon {
     border-color: var(--color-blue);
+}
+
+.emergency-arrow.flash .arrow-icon.second {
+    border-color: var(--color-red);
 }
 
 /* ============================================================================

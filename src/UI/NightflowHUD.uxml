@@ -71,18 +71,26 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <!-- Bottom Center: Status Indicators -->
+        <!-- Bottom Center: Emergency Warning above the Status Indicators -->
         <ui:VisualElement name="bottom-bar" class="bottom-bar">
-            <ui:VisualElement name="autopilot-indicator" class="status-indicator hidden">
-                <ui:VisualElement name="autopilot-icon" class="autopilot-icon">
-                    <ui:VisualElement class="autopilot-icon-dot" />
-                </ui:VisualElement>
-                <ui:Label name="autopilot-text" text="AUTOPILOT" class="status-text" />
+            <ui:VisualElement name="emergency-behind" class="emergency-arrow behind hidden">
+                <ui:VisualElement class="arrow-icon" />
+                <ui:Label text="EMERGENCY APPROACHING" class="arrow-label" />
+                <ui:VisualElement class="arrow-icon second" />
             </ui:VisualElement>
 
-            <ui:VisualElement name="boost-indicator" class="status-indicator hidden">
-                <ui:Label name="boost-icon" text="&gt;&gt;" class="status-icon boost-icon" />
-                <ui:Label name="boost-text" text="BOOST" class="status-text" />
+            <ui:VisualElement name="status-row" class="status-row">
+                <ui:VisualElement name="autopilot-indicator" class="status-indicator hidden">
+                    <ui:VisualElement name="autopilot-icon" class="autopilot-icon">
+                        <ui:VisualElement class="autopilot-icon-dot" />
+                    </ui:VisualElement>
+                    <ui:Label name="autopilot-text" text="AUTOPILOT" class="status-text" />
+                </ui:VisualElement>
+
+                <ui:VisualElement name="boost-indicator" class="status-indicator hidden">
+                    <ui:Label name="boost-icon" text="&gt;&gt;" class="status-icon boost-icon" />
+                    <ui:Label name="boost-text" text="BOOST" class="status-text" />
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -226,7 +234,7 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <!-- Emergency Vehicle Warning Arrows -->
+        <!-- Emergency Vehicle Warning Arrows for the sides -->
         <ui:VisualElement name="emergency-left" class="emergency-arrow left hidden">
             <ui:VisualElement class="arrow-icon" />
             <ui:Label text="EMERGENCY" class="arrow-label" />
@@ -235,11 +243,6 @@
         <ui:VisualElement name="emergency-right" class="emergency-arrow right hidden">
             <ui:VisualElement class="arrow-icon" />
             <ui:Label text="EMERGENCY" class="arrow-label" />
-        </ui:VisualElement>
-
-        <ui:VisualElement name="emergency-behind" class="emergency-arrow behind hidden">
-            <ui:VisualElement class="arrow-icon" />
-            <ui:Label text="EMERGENCY APPROACHING" class="arrow-label" />
         </ui:VisualElement>
 
     </ui:VisualElement>

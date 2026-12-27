@@ -78,6 +78,8 @@ Detection if:
   d_f < 0 AND |d_l| < w_detect AND |d_f| < d_max
 ```
 
+Two lanes over (7.2 m) is right at the edge of the cone (built: 7 m). It is 2 m wider while a vehicle is detected, so that the warnings do not blink there.
+
 ### Urgency Scalar
 ```
 u = clamp(1 - |d_f|/d_max, 0, 1)
@@ -180,7 +182,7 @@ Traffic also keeps its distance to the car ahead, the player included, and only 
 | Parameter | Value |
 |-----------|-------|
 | Detection distance | 120 m |
-| Detection width | 6-8 m, 2 m more while the warning is on |
+| Detection width | 6-8 m, 2 m more while a vehicle is detected |
 | Avoid strength | 0.8 |
 | Avoid offset, at most | 0.7 m |
 | Warning time | 2 s |

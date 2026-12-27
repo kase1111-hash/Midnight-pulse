@@ -83,6 +83,13 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 
 ### Fixed
 
+#### Warnings on the HUD
+- `EMERGENCY VEHICLE`, `EMERGENCY APPROACHING` and every other warning could hardly be read: small red text on see-through red in front of the lit skyline, or on nothing at all under the car. It is larger now, white on a solid plate, and stands still: only the icons flash
+- `EMERGENCY APPROACHING` blinked while an emergency vehicle drove two lanes over, right at the edge of the detection cone. The cone now widens for one that has been detected
+- `EMERGENCY APPROACHING` ignored the HUD scale setting, and its arrow lay over the back of the car; it sits lower now, right above the `AUTOPILOT` and `BOOST` boxes
+- In narrow windows the driving hints covered the warning on the left; it sits lower now
+- Warnings no longer show behind the menus or after a crash, where nobody can act on them
+
 #### Effects
 - Two systems wrote the motion blur, colour fringe and vignette values, and the last one to run won; the darker edges in tunnels were lost that way. `PostProcessingSyncSystem` is now the only one
 

@@ -310,6 +310,14 @@ Changes count from APPLY on; volumes can be heard while the slider moves. Key bi
 - Urgency-based pulse rate
 - Color-coded by type
 
+### Presentation, as built
+- On the left, one at a time, the first that applies: `PAUSE QUEUED`, `EMERGENCY VEHICLE` (it is about to arrive, see "Warning and Yielding" in [spec 04](04-traffic-ai.md)), `LOSING GRIP` / `TRACTION LIMIT`, `CRITICAL DAMAGE` (over 80%), and while the risk bonus is over 80% of its cap `HEAVY DAMAGE` (damage over 50%) or else `HIGH RISK`
+- At the bottom centre, above the `AUTOPILOT` and `BOOST` boxes, `EMERGENCY APPROACHING` for as long as an emergency vehicle is detected behind (120 m)
+- Neither shows behind a menu or after a crash, where nobody can act on it
+- White text, 20 px or more at the reference height of 860 and normal HUD size, on an opaque plate with a red frame: warnings have to be read at a glance in front of the lit skyline and the neon road
+- The text itself never flashes, only the icons do: the one on the left at 4 Hz, the red and blue arrows at 2 Hz once the vehicle is within 100 m
+- Clear of the driving hints and the other displays at every HUD size, from ultra-wide windows down to about square ones; in upright windows a hint with a long control name or a pop-up can reach over the edge of the one on the left
+
 ---
 
 ## UI Systems Summary

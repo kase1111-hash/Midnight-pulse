@@ -140,9 +140,13 @@ namespace Nightflow.UI
             UpdateDamage(state);
             UpdateLaneIndicator(state.CurrentLane);
             UpdateStatusIndicators(state);
+
+            // Nobody can act on a warning behind a menu or after a crash
+            bool canAct = state.TakeoverAllowed;
             // Emergency vehicles only ever come from behind (angle 0)
-            UpdateEmergencyWarnings(new float2(1, 0), state.EmergencyDistance);
-            UpdateWarningIndicator(state);
+            UpdateEmergencyWarnings(new float2(1, 0), canAct ? state.EmergencyDistance : float.MaxValue);
+            UpdateWarningIndicator(state, canAct);
+
             UpdateAnimations(deltaTime);
         }
 
@@ -441,9 +445,9 @@ namespace Nightflow.UI
                 arrow.RemoveFromClassList("flash");
         }
 
-        private void UpdateWarningIndicator(UIState state)
+        private void UpdateWarningIndicator(UIState state, bool canAct)
         {
-            bool showWarning = state.WarningPriority > 0 || state.PausePending;
+            bool showWarning = canAct && (state.WarningPriority > 0 || state.PausePending);
 
             if (warningIndicator != null)
             {

@@ -52,7 +52,7 @@ namespace Nightflow.Systems
         private const float MaxCatchUpSpeed = 30f;        // m/s, at most that much faster
         private const float DetectionDistance = 120f;     // meters behind player (d_max)
         private const float DetectionWidth = 7f;          // meters lateral
-        private const float WarningWidthMargin = 2f;      // that much more while the warning is on (m)
+        private const float SeenWidthMargin = 2f;         // that much more while one is detected (m)
 
         // Driving in traffic
         private const float AccelRate = 20f;              // m/s²
@@ -614,6 +614,10 @@ namespace Nightflow.Systems
                                RefRO<LaneFollower>, RefRO<PlayerInput>>()
                     .WithAll<PlayerVehicleTag>())
             {
+                // Two lanes over is right at the edge of the detection cone. It
+                // widens for one that was in it, or the warnings would blink
+                float width = DetectionWidth + (detection.ValueRO.ApproachingFromBehind ? SeenWidthMargin : 0f);
+
                 detection.ValueRW.NearestDistance = float.MaxValue;
                 detection.ValueRW.ApproachingFromBehind = false;
                 detection.ValueRW.Urgency = 0f;
@@ -627,9 +631,7 @@ namespace Nightflow.Systems
                     float dF = -toEmergency.z; // Positive = emergency behind
                     float dL = emergencyLane.ValueRO.LateralOffset - laneFollower.ValueRO.LateralOffset;
 
-                    // Check if in detection cone. Two lanes over is right at
-                    // its edge: no blinking there while the warning is on
-                    float width = DetectionWidth + (detection.ValueRO.WarningActive ? WarningWidthMargin : 0f);
+                    // Check if in detection cone
                     if (dF > 0 && dF < DetectionDistance && math.abs(dL) < width)
                     {
                         if (dF < detection.ValueRO.NearestDistance)
