@@ -8,10 +8,10 @@
 
 | Element | Description |
 |---------|-------------|
-| Speed | Current velocity (km/h or mph); speed dots light at 100/160/220/280/340 km/h as the momentum builds |
+| Speed | Current velocity (km/h or mph); below it, five marks light one by one at 100/160/220/280/340 km/h as the momentum builds |
 | Multiplier | Active score modifier with tier indicator |
 | Score | Running total with smooth interpolation |
-| Damage | Zone indicators (bars for front/rear/left/right) |
+| Damage | A bar that starts empty and fills up with the total damage (orange above 50%, red above 75%; any damage beyond a full bar wrecks the car), and a square for each corner of the car |
 | Component Health | Optional detailed component status |
 | Distance | Total distance traveled |
 | Time | Current run time |
@@ -22,6 +22,7 @@
 - Where a narrow window makes them overlap, the other displays are drawn over the column
 - Damage, distance and speed, the lane, the pop-ups and the driving hint are on opaque plates, like the warnings: small text has to be read in front of the lit skyline
 - The box with distance and speed keeps its width up to 199.99 km, so that it does not twitch while driving. The SPEEDOMETER setting hides only the speed; the distance stays
+- The statistics of the SHOW FPS setting are one line across the top edge, in front of the sky. The HUD begins below that line, so it covers no display, whatever their size. The score, the damage and the displays on the right move down a little for it; the column in the middle and the warning on the left stay in place: further down, the driving hint and the warning would hide cars in narrow windows. In windows narrower than 5:4 the last values have no room and are left out
 - The driving hint is at most about half as wide as the window (57% at the large HUD size). Its words are clear of the displays on both sides down to about square windows, and it ends above the horizon in windows of 4:3 and wider
 - Pop-ups (`NotificationController`) stay for 2 s, up to three different ones at once. A message that is still on screen takes the new value and stays for another 2 s instead of getting a second pop-up
 - So far there is one, `MULTIPLIER UP!`, when the rounded multiplier jumps up; at high speed that happens every few seconds. It comes without the number: the live one is right above it
@@ -263,14 +264,15 @@ Deterministic via seeded PRNG and pure math
 ## Performance Stats Display
 
 ### Metrics
-- FPS (current and average)
-- Frame time
-- Entity count
-- Memory usage
+- FPS (smoothed)
+- Frame time: current, shortest and longest since the start (one frame counts at most 333 ms)
+- Number of entities, traffic cars, hazards and road segments
+- Speed (m/s) and position along the road
+
+FPS and frame times are in game time: in the slow motion after a crash, frames look up to 3.3 times shorter, and the shortest keeps that value.
 
 ### Toggle
-- Debug mode only
-- Developer console access
+- SHOW FPS in the display settings
 
 ---
 

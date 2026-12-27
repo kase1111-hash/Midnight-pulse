@@ -43,12 +43,9 @@
 /* ============================================================================
    Base Styles
    ============================================================================ */
+/* The whole window, or all of it below the performance stats */
 .hud-root {
-    position: absolute;
-    left: 0;
-    top: 0;
-    right: 0;
-    bottom: 0;
+    flex-grow: 1;
     flex-direction: column;
     justify-content: space-between;
 }
@@ -112,12 +109,15 @@
    ============================================================================ */
 /* One below the other, so that they never cover each other. Centered by the
    layout: a translate of -50% can stay as it was worked out for the first size,
-   and is wrong then as soon as a new text makes the element wider or narrower. */
+   and is wrong then as soon as a new text makes the element wider or narrower.
+   Starts 16px below the top of the window, measured from the bottom: the driving
+   hint does not move down either when the performance stats are shown */
 .center-column {
     position: absolute;
     left: 0;
     right: 0;
-    top: var(--spacing-md);
+    bottom: 0;
+    height: 844px;
     align-items: center;
 }
 
@@ -164,11 +164,13 @@
 
 /* Below the score, and down to below the lowest line of a driving hint with a
    title of up to two lines, which reaches into this panel in narrow windows: the
-   warning is at the lower end */
+   warning is at the lower end. That end is measured from below, so that the
+   warning does not move down with the rest when the performance stats are shown:
+   it would hide cars there in narrow windows */
 .left-panel {
     left: 0;
     top: 100px;
-    height: 280px;
+    bottom: 480px;
 }
 
 /* Starts further down at the large size, because the score reaches further down,
@@ -176,7 +178,7 @@
    below that it would hide the cars ahead in windows of 4:3 and narrower */
 .hud-large .left-panel {
     top: 106px;
-    height: 236px;
+    bottom: 518px;
 }
 
 .right-panel {
@@ -197,11 +199,15 @@
     padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-sm);
 }
 
+/* Cuts the filled part off at the edge of the bar: with round ends and only a
+   pixel or two wide, after a light touch, it is drawn higher than the bar */
 .damage-bar-container {
     width: 100%;
     height: 8px;
     margin-top: var(--spacing-xs);
     position: relative;
+    border-radius: 4px;
+    overflow: hidden;
 }
 
 .damage-bar-bg {
@@ -344,9 +350,25 @@
     margin-top: -8px;
 }
 
+/* HUDController adds one mark for each speed step. Flat and side by side, as wide
+   as the line above the speed: round ones would look like the lane dots below */
 .speed-tier-indicator {
     flex-direction: row;
-    margin-top: var(--spacing-sm);
+    align-self: stretch;
+    margin: var(--spacing-xs) -2px 0;
+}
+
+.speed-tier-dot {
+    flex-grow: 1;
+    height: 5px;
+    background-color: rgba(0, 255, 255, 0.2);
+    border-radius: 2px;
+    margin: 0 2px;
+    transition-duration: 0.2s;
+}
+
+.speed-tier-dot.active {
+    background-color: var(--color-cyan);
 }
 
 .speedometer.boosted {
@@ -356,6 +378,10 @@
 .speedometer.boosted .speed-value {
     color: var(--color-magenta);
     text-shadow: var(--glow-magenta);
+}
+
+.speedometer.boosted .speed-tier-dot.active {
+    background-color: var(--color-magenta);
 }
 
 /* ============================================================================
@@ -2294,62 +2320,55 @@
 }
 
 /* ============================================================================
-   Performance Stats Panel
-   Debug/developer overlay for performance metrics
+   Performance Stats
+   Debug/developer overlay for performance metrics (SHOW FPS setting)
    ============================================================================ */
 
+/* One line: what has no room in a narrow window goes to a second one, which is cut
+   off. The displays below have a margin of their own, so they may come closer */
 .perf-panel {
-    position: absolute;
-    top: var(--spacing-sm);
-    right: var(--spacing-sm);
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    height: 20px;
+    margin-bottom: -8px;
+    overflow: hidden;
     background-color: rgba(0, 0, 0, 0.85);
-    border-width: 1px;
+    border-bottom-width: 1px;
     border-color: rgba(0, 255, 0, 0.5);
-    border-radius: 4px;
-    padding: var(--spacing-sm);
-    min-width: 160px;
+    padding: 1px 0 0 var(--spacing-md);
 }
 
 .perf-panel.hidden {
     display: none;
 }
 
-.perf-title {
-    font-size: 14px;
-    color: rgba(0, 255, 0, 0.9);
-    letter-spacing: 3px;
-    -unity-font-style: bold;
-    margin-bottom: var(--spacing-xs);
-    padding-bottom: var(--spacing-xs);
-    border-bottom-width: 1px;
-    border-bottom-color: rgba(0, 255, 0, 0.3);
-}
-
-.perf-stats {
-    flex-direction: column;
-}
-
 .perf-row {
     flex-direction: row;
-    justify-content: space-between;
     align-items: center;
-    padding: 1px 0;
+    margin-right: var(--spacing-md);
 }
 
 .perf-label {
     font-size: 12px;
     color: rgba(0, 255, 0, 0.6);
-    letter-spacing: 1px;
-    min-width: 60px;
+    margin: 0 var(--spacing-xs) 0 0;
+    padding: 0;
 }
 
+/* Wide enough for the usual numbers, so that those after it stand still */
 .perf-value {
     font-size: 14px;
     color: rgba(0, 255, 0, 1.0);
     -unity-font-style: bold;
-    -unity-text-align: upper-right;
-    min-width: 70px;
+    margin: 0;
+    padding: 0;
+    min-width: 28px;
     text-shadow: 0 0 4px rgba(0, 255, 0, 0.5);
+}
+
+.perf-value.long {
+    min-width: 72px;
 }
 
 /* FPS coloring based on performance */

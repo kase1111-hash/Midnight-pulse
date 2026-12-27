@@ -104,6 +104,9 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - The distance and the second line of the driving hints were hard to read there, too. Both are larger now and on a solid background
 - Distance and speed share one box. At high speed the number and the line above it turn magenta, no longer the frame; with the speedometer switched off, the box holds only the distance
 - The lane dots have a solid background too, and are centred below that box
+- With SHOW FPS on, the statistics covered distance, speed and lane. They are one line at the top edge now, and the displays begin below it (`HUDTests`)
+- The bar under `DAMAGE` was full at the start and got shorter with every hit. It starts empty now and fills up
+- The five marks below the speed, for 100, 160, 220, 280 and 340 km/h, were never visible: they had no size and no color
 - In narrow windows, the warning on the left covered cars and wrecks ahead when the HUD size was Large. It ends at about the horizon now, as at the normal size
 
 #### Warnings on the HUD

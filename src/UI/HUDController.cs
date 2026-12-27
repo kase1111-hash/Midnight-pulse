@@ -301,8 +301,7 @@ namespace Nightflow.UI
 
             if (damageBarFill != null)
             {
-                float inversePercent = (1f - damagePercent) * 100f;
-                damageBarFill.style.width = new StyleLength(new Length(inversePercent, LengthUnit.Percent));
+                damageBarFill.style.width = new StyleLength(new Length(damagePercent * 100f, LengthUnit.Percent));
 
                 // Taking a class off and putting it back restyles the element,
                 // so only touch the ones that change
