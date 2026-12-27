@@ -123,23 +123,21 @@ namespace Nightflow.Systems
         /// </summary>
         private void SpawnStreetlights(ref EntityCommandBuffer ecb, in HermiteSpline spline, in TrackSegment segment)
         {
+            // Always an even number, so the sides go on alternating in the next segment
             float length = math.max(segment.Length, 1f);
-            int lightCount = (int)(length / StreetlightSpacing);
+            int lightCount = 2 * (int)math.round(length / (2f * StreetlightSpacing));
             float sideOffset = GameConstants.RoadWidth * 0.5f + RoadsideOffset;
-
-            // Parity of the global light index keeps sides alternating
-            // seamlessly across segment boundaries
-            int firstGlobalIndex = (int)(spline.P0.z / StreetlightSpacing);
+            NativeArray<float> steps = GetHalfSteps(spline, lightCount);
 
             for (int i = 0; i < lightCount; i++)
             {
-                float t = (i + 0.5f) / lightCount;
+                float t = steps[2 * i + 1];
 
                 SplineUtilities.BuildFrameAtT(
                     spline.P0, spline.T0, spline.P1, spline.T1, t,
                     out float3 position, out float3 forward, out float3 right, out float3 up);
 
-                bool leftSide = ((firstGlobalIndex + i) & 1) == 0;
+                bool leftSide = (i & 1) == 0;
                 float side = leftSide ? -1f : 1f;
                 float3 basePos = position + right * (side * sideOffset);
 
@@ -162,6 +160,8 @@ namespace Nightflow.Systems
                     Side = leftSide ? -1 : 1
                 });
             }
+
+            steps.Dispose();
         }
 
         /// <summary>
@@ -171,10 +171,11 @@ namespace Nightflow.Systems
         {
             float length = math.max(segmentLength, 1f);
             int lightCount = (int)(length / TunnelLightSpacing);
+            NativeArray<float> steps = GetHalfSteps(spline, lightCount);
 
             for (int i = 0; i < lightCount; i++)
             {
-                float t = (i + 0.5f) / lightCount;
+                float t = steps[2 * i + 1];
 
                 SplineUtilities.BuildFrameAtT(
                     spline.P0, spline.T0, spline.P1, spline.T1, t,
@@ -186,6 +187,20 @@ namespace Nightflow.Systems
                 CreateFixture(ref ecb, lightPos, rotation,
                     fixtureType: 1, FluorescentColor, intensity: 1.5f, radius: 15f);
             }
+
+            steps.Dispose();
+        }
+
+        /// <summary>
+        /// Parameters of points half a light's spacing apart, from the start of the
+        /// segment to its end. Every second one, starting with the second, takes a
+        /// light, so the spacing carries on where the next segment starts.
+        /// </summary>
+        private static NativeArray<float> GetHalfSteps(in HermiteSpline spline, int lightCount)
+        {
+            var steps = new NativeArray<float>(2 * lightCount + 1, Allocator.Temp);
+            SplineUtilities.EvenlySpacedParameters(spline.P0, spline.T0, spline.P1, spline.T1, steps);
+            return steps;
         }
 
         private Entity CreateFixture(ref EntityCommandBuffer ecb, float3 position, quaternion rotation,

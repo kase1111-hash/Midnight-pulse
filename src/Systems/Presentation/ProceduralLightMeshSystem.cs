@@ -10,6 +10,7 @@ using Unity.Collections;
 using Nightflow.Components;
 using Nightflow.Buffers;
 using Nightflow.Tags;
+using Nightflow.Utilities;
 
 namespace Nightflow.Systems
 {
@@ -61,6 +62,7 @@ namespace Nightflow.Systems
         private const float PoleRadius = 0.08f;
         private const float ArmLength = 2.5f;
         private const float ArmRadius = 0.05f;
+        private const float ArmDroop = 0.3f;    // The arm's end hangs this much lower
         private const float FixtureLength = 0.6f;
         private const float FixtureWidth = 0.3f;
         private const float FixtureHeight = 0.15f;
@@ -100,29 +102,41 @@ namespace Nightflow.Systems
                 triangles.Clear();
                 subMeshes.Clear();
 
-                switch (meshData.ValueRO.FixtureType)
-                {
-                    case 0: // Streetlight
-                        GenerateStreetlightMesh(vertices, triangles, subMeshes,
-                                               meshData.ValueRO.PoleHeight,
-                                               meshData.ValueRO.ArmLength, lightEmitter.ValueRO.Color);
-                        break;
-                    case 1: // Tunnel light
-                        GenerateTunnelLightMesh(vertices, triangles, subMeshes, lightEmitter.ValueRO.Color);
-                        break;
-                    case 2: // Overpass light
-                        GenerateOverpassLightMesh(vertices, triangles, subMeshes, lightEmitter.ValueRO.Color);
-                        break;
-                }
+                GenerateFixture(vertices, triangles, subMeshes, meshData.ValueRO, lightEmitter.ValueRO.Color);
 
                 meshData.ValueRW.IsGenerated = true;
             }
         }
 
         /// <summary>
+        /// Generates the mesh of a light fixture of any type.
+        /// </summary>
+        public static void GenerateFixture(
+            DynamicBuffer<MeshVertex> vertices,
+            DynamicBuffer<MeshTriangle> triangles,
+            DynamicBuffer<SubMeshRange> subMeshes,
+            LightFixtureMeshData fixture,
+            float3 lightColor)
+        {
+            switch (fixture.FixtureType)
+            {
+                case 0: // Streetlight
+                    GenerateStreetlightMesh(vertices, triangles, subMeshes,
+                                            fixture.PoleHeight, fixture.ArmLength, lightColor);
+                    break;
+                case 1: // Tunnel light
+                    GenerateTunnelLightMesh(vertices, triangles, subMeshes, lightColor);
+                    break;
+                case 2: // Overpass light
+                    GenerateOverpassLightMesh(vertices, triangles, subMeshes, lightColor);
+                    break;
+            }
+        }
+
+        /// <summary>
         /// Generates a streetlight with pole, arm, and light fixture.
         /// </summary>
-        private void GenerateStreetlightMesh(
+        private static void GenerateStreetlightMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -154,8 +168,8 @@ namespace Nightflow.Systems
 
             int fixtureStartIndex = triangles.Length;
 
-            // Generate light fixture at end of arm
-            float3 fixturePos = new float3(armLength, poleHeight - 0.2f, 0);
+            // Generate light fixture around the end of the arm
+            float3 fixturePos = armStart + new float3(armLength, -ArmDroop - FixtureHeight * 0.5f, 0);
             float4 glowColor = new float4(lightColor, 1f) * 1.5f;
             GenerateLightFixture(vertices, triangles, fixturePos, glowColor);
 
@@ -173,7 +187,7 @@ namespace Nightflow.Systems
         /// <summary>
         /// Generates a tunnel ceiling light strip.
         /// </summary>
-        private void GenerateTunnelLightMesh(
+        private static void GenerateTunnelLightMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -202,7 +216,7 @@ namespace Nightflow.Systems
         /// <summary>
         /// Generates an overpass underside light.
         /// </summary>
-        private void GenerateOverpassLightMesh(
+        private static void GenerateOverpassLightMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -282,13 +296,7 @@ namespace Nightflow.Systems
                 int tl = baseIndex + segments + i;
                 int tr = baseIndex + segments + next;
 
-                triangles.Add(new MeshTriangle { Index = bl });
-                triangles.Add(new MeshTriangle { Index = tl });
-                triangles.Add(new MeshTriangle { Index = tr });
-
-                triangles.Add(new MeshTriangle { Index = bl });
-                triangles.Add(new MeshTriangle { Index = tr });
-                triangles.Add(new MeshTriangle { Index = br });
+                WirePanels.AddQuad(triangles, bl, tl, tr, br);
             }
         }
 
@@ -312,7 +320,7 @@ namespace Nightflow.Systems
             {
                 float t = s / (float)armSegments;
                 float x = t * length;
-                float y = -t * t * 0.3f; // Slight downward curve
+                float y = -t * t * ArmDroop; // Slight downward curve
                 float3 center = startPos + new float3(x, y, 0);
 
                 float r = radius * (1f - t * 0.2f); // Slight taper
@@ -335,13 +343,8 @@ namespace Nightflow.Systems
                 {
                     int nextV = (v + 1) % segments;
 
-                    triangles.Add(new MeshTriangle { Index = sectionStart + v });
-                    triangles.Add(new MeshTriangle { Index = nextSectionStart + nextV });
-                    triangles.Add(new MeshTriangle { Index = nextSectionStart + v });
-
-                    triangles.Add(new MeshTriangle { Index = sectionStart + v });
-                    triangles.Add(new MeshTriangle { Index = sectionStart + nextV });
-                    triangles.Add(new MeshTriangle { Index = nextSectionStart + nextV });
+                    WirePanels.AddQuad(triangles, sectionStart + v, sectionStart + nextV,
+                        nextSectionStart + nextV, nextSectionStart + v);
                 }
             }
         }
@@ -377,13 +380,7 @@ namespace Nightflow.Systems
             vertices.Add(new MeshVertex { Position = lightCenter + new float3(-hw, 0, hd), Normal = new float3(0, -1, 0), UV = new float2(0, 1), Color = brightGlow });
 
             // Clockwise seen from below, where the light shines
-            triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 1 });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
-
-            triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 3 });
+            WirePanels.AddQuad(triangles, baseIndex, baseIndex + 1, baseIndex + 2, baseIndex + 3);
         }
 
         /// <summary>
@@ -476,26 +473,18 @@ namespace Nightflow.Systems
             }
 
             // 6 faces, clockwise from outside
-            AddBoxTriangle(triangles, baseIndex, 0, 1, 2);
-            AddBoxTriangle(triangles, baseIndex, 0, 2, 3);
-            AddBoxTriangle(triangles, baseIndex, 4, 6, 5);
-            AddBoxTriangle(triangles, baseIndex, 4, 7, 6);
-            AddBoxTriangle(triangles, baseIndex, 0, 5, 1);
-            AddBoxTriangle(triangles, baseIndex, 0, 4, 5);
-            AddBoxTriangle(triangles, baseIndex, 2, 7, 3);
-            AddBoxTriangle(triangles, baseIndex, 2, 6, 7);
-            AddBoxTriangle(triangles, baseIndex, 0, 7, 4);
-            AddBoxTriangle(triangles, baseIndex, 0, 3, 7);
-            AddBoxTriangle(triangles, baseIndex, 1, 6, 2);
-            AddBoxTriangle(triangles, baseIndex, 1, 5, 6);
+            AddBoxFace(triangles, baseIndex, 0, 1, 2, 3);
+            AddBoxFace(triangles, baseIndex, 4, 7, 6, 5);
+            AddBoxFace(triangles, baseIndex, 0, 4, 5, 1);
+            AddBoxFace(triangles, baseIndex, 2, 6, 7, 3);
+            AddBoxFace(triangles, baseIndex, 0, 3, 7, 4);
+            AddBoxFace(triangles, baseIndex, 1, 5, 6, 2);
         }
 
-        private static void AddBoxTriangle(
-            DynamicBuffer<MeshTriangle> triangles, int baseIndex, int a, int b, int c)
+        private static void AddBoxFace(
+            DynamicBuffer<MeshTriangle> triangles, int baseIndex, int a, int b, int c, int d)
         {
-            triangles.Add(new MeshTriangle { Index = baseIndex + a });
-            triangles.Add(new MeshTriangle { Index = baseIndex + b });
-            triangles.Add(new MeshTriangle { Index = baseIndex + c });
+            WirePanels.AddQuad(triangles, baseIndex + a, baseIndex + b, baseIndex + c, baseIndex + d);
         }
     }
 }

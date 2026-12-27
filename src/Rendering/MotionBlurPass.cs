@@ -6,6 +6,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using Nightflow.Utilities;
 
 namespace Nightflow.Rendering
 {
@@ -57,7 +58,7 @@ namespace Nightflow.Rendering
 
         // Barriers and tunnel walls stand at the edge of the road; what is
         // above the barriers is too far away to move (m)
-        private const float WallDistance = 8.7f;    // from the middle of the road
+        private const float WallDistance = RoadGrid.Width / 2f; // from the middle of the road
         private const float BarrierHeight = 1.2f;
         private const float TunnelHeight = 6f;
 

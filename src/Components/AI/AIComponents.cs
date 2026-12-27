@@ -64,7 +64,7 @@ namespace Nightflow.Components
     }
 
     /// <summary>
-    /// AI behavior for emergency vehicles (ambulance, police).
+    /// AI behavior for emergency vehicles (police, ambulance, fire engine).
     /// Creates pressure on player and traffic to clear lane.
     /// </summary>
     public struct EmergencyAI : IComponentData

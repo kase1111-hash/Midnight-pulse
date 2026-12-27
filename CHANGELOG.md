@@ -11,10 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### Detailed Cars
+- Cars show what they are made of: outlined windows, doors with handles, hood and trunk lid, fenders, bumpers, lamps, license plate, mirrors, and wheels with tires and rims. Before, they were boxes covered in triangles
+- They have an interior, with seats, headrests, a dashboard and a steering wheel. It only shows through the windows
+- Six models instead of one shape in three sizes: sedan, SUV with a spare wheel and luggage, truck with its cargo, police car with white doors and a cage behind the front seats, ambulance with a stretcher, and fire engine with ladders and hoses (`SedanModel`, `SuvModel`, `TruckModel`, `PoliceModel`, `AmbulanceModel`, `FireEngineModel`). Built in code from shared parts (`WireModel`, `CarParts`), covered by `VehicleModelTests` and `WireModelTests`
+- Emergency vehicles look like their siren sounds. Before, ambulances and fire engines came along as police cars
+- A crashed car in the road looks like one, with a crumpled nose, a hood that popped up, an open door, a missing wheel and hanging bumpers, instead of a tilted box (`WreckModel`)
+
 #### Browser Version (WebGL 2)
 - `build/build-webgl.sh` and `build/build-webgl.ps1` build the game for the browser from `src/` alone: they generate a Unity 2022.3 project, and `NightflowWebGLBuild` creates the scene, configs, URP asset and player settings. The build stops if the scene is incomplete instead of producing a black page. See [build/README.md](build/README.md)
 - Web page template with a loading screen, a start button (browsers allow sound and keyboard capture only after a click) and full screen
-- `WireframeMeshBuilder` - Bakes triangle edges into the mesh, because WebGL 2 has no geometry shaders. The wireframe shaders look the same on every platform. Covered by `WireframeMeshBuilderTests`
+- `WireframeMeshBuilder` - Bakes the glowing lines into the mesh, because WebGL 2 has no geometry shaders. The wireframe shaders look the same on every platform. Covered by `WireframeMeshBuilderTests`
 - `GamepadButtons` - Reads gamepads straight from the browser (`NightflowGamepad.jslib`), with analog triggers and the D-pad, and by XInput's numbering elsewhere. Covered by `GamepadButtonsTests`
 
 #### Sound and Music
@@ -83,6 +90,13 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 
 ### Fixed
 
+#### Damaged Cars
+- What a dent pushes down stops at the road. Before, a badly dented car sank into it
+- The lights of a dented car keep their color. Its tail lamps used to turn orange
+
+#### Long Runs
+- Tens of kilometers into a run, lane markings sank into the road and lamps into the cars, because absolute positions are too coarse there. The shaders of the road, vehicles, hazards and lamps now place them relative to the camera (`CameraRelative.hlsl`)
+
 #### Displays on the HUD
 - The `MULTIPLIER UP!` pop-up stood to the right of the middle, and a driving hint moved off it when its text changed: Unity does not always work out a percentage `translate` again when an element changes its size. The multiplier shared a row with the score and moved to the right as that got longer. Multiplier, pop-up and hint now form one column, which the layout keeps in the middle, so they cannot cover each other either
 - Up to three `MULTIPLIER UP!` pop-ups piled up in front of the road ahead. Now there is one, right below the multiplier, and it stays on when the rounded multiplier jumps up again (`NotificationTests`). It no longer repeats the number: the live one is right above it, and at speed the two differed more than half of the time
@@ -105,7 +119,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 #### Browser Version (WebGL 2)
 - Neon wires exploded into white blobs with multisampling: pixels shaded just outside a triangle have negative edge coordinates, and the glow grew without limit there
 - Bloom washed each car out into a glowing ball; vehicle, lane-marking and hazard glow is lower, and colors brighter than white keep their hue
-- Lane markings, tunnel walls, overpass pillars and barriers faced away from the camera and were invisible; edge lines cut the inside of bends by up to 1.4 m; dashes varied from 0.3 to 4.5 m and are now 3 m everywhere
+- Lane markings, tunnel walls, overpass pillars and barriers faced away from the camera and were invisible; edge lines cut the inside of bends by up to 1.4 m; dashes varied from 0.3 to 4.5 m and are now all about 3.6 m long
 - Tunnel and overpass meshes were never removed and piled up for the whole run; the tunnel ceiling hung 5 m above its lights and let the city shine through
 - The road climbed or sank without limit (hundreds of metres within 10 km); slopes now lean back toward level (`TrackGenerationSystem.CenteredPitchChange`)
 - Hazards were solid along the map's axes instead of the way they are drawn: on a bend a hazard passed with up to a metre to spare could count as a hit, and a wreck lying across the road could be driven through at both ends. Boxes now turn with the road and the hazard, and wrecks no longer reach into the next lane
@@ -192,6 +206,15 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 
 ### Changed
 
+#### Clean Wireframes
+- The road is a violet grid of lane-wide squares, lined up with the lanes, instead of rows of triangles (`RoadGrid`). Its lines only run along and across the road, so they stay clean at speed. Lane dashes, barrier posts, tunnel ribs and overpass posts share its rhythm, and it carries on unbroken from one road segment to the next
+- Everything is built from dark panels with glowing outlines (`WirePanels`): the diagonals between the triangles of a panel are gone, on barriers, tunnels, overpasses, light poles and hazards too
+- Panels are solid, so what is behind a car or a barrier no longer shines through it. The ghost still can be seen through
+- Lines have a width in meters, as on the real thing, instead of about a pixel at any distance, and their glow no longer depends on the size of the triangles. The lines of the road fade in the distance instead of flickering
+- Cones, tires and barriers have fewer lines. From afar, all hazards are as easy to spot as before. Debris is closed on top
+- Street lamps sit at the ends of their arms, are evenly spaced and always change sides, also where two road segments meet
+- Covered by `RoadGridTests` and `MeshGenerationTests`
+
 #### Roadside City
 - The mesh-based building, city light and skyline systems are switched off (`[DisableAutoCreation]`): nothing drew their output, and they cost time every frame. `CitySkylineRenderer` draws the skyline
 
@@ -211,7 +234,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - AtmosphereController re-asserts the fog and skybox binding every frame and syncs the skybox horizon haze to the fog color; GroundFog, skyline, star and moon renderers re-acquire the camera when it is created after them
 
 #### Neon Wireframe Pipeline
-- ProceduralMeshRenderer now binds the custom `Nightflow/NeonWireframe` and `Nightflow/NeonEmitter` shaders (previously fell back to stock unlit shaders, losing vertex colors, glow, and wireframe edges entirely); per-surface fill alpha: near-solid road/tunnel, translucent glowing vehicle shells
+- ProceduralMeshRenderer now binds the custom `Nightflow/NeonWireframe` and `Nightflow/NeonEmitter` shaders (previously fell back to stock unlit shaders, losing vertex colors, glow, and wireframe edges entirely)
 - ParticleMaterialProvider now binds `Nightflow/NeonParticle`, `Nightflow/SmokeParticle`, and `Nightflow/SpeedLines` so per-particle instanced colors work
 - All world shaders (wireframes, road, emitters, particles, ground fog) now sample URP distance fog; additive glows dim into the haze with distance
 - Denser atmosphere defaults: global fog density 0.002 → 0.008 with indigo tint, ground fog opacity 0.7 → 0.85 with 10 layers, bloom threshold 0.8 → 0.65, bloom intensity 1.5 → 2.2, wireframe glow 2.0 → 2.5

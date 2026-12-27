@@ -10,6 +10,7 @@ using Unity.Collections;
 using Nightflow.Components;
 using Nightflow.Buffers;
 using Nightflow.Tags;
+using Nightflow.Utilities;
 
 namespace Nightflow.Systems
 {
@@ -44,21 +45,22 @@ namespace Nightflow.Systems
         // Neon Color Palette
         // =====================================================================
 
-        // Traffic cone: Neon Orange
-        private static readonly float4 ConeColor = new float4(1f, 0.533f, 0f, 1f);           // #FF8800
-        private static readonly float4 ConeStripeColor = new float4(1f, 1f, 1f, 0.9f);       // White stripes
+        // Traffic cone: Neon Orange. The narrowest hazard and the brightest one, so that
+        // it also stands out from afar, where it is only a few pixels wide.
+        private static readonly float4 ConeColor = new float4(1.5f, 0.8f, 0f, 1f);           // #FF8800, brighter
+        private static readonly float4 ConeStripeColor = new float4(1.2f, 1.2f, 1.2f, 1f);   // White stripes that do not drown out the orange
 
         // Debris: Dim orange/yellow
         private static readonly float4 DebrisColor = new float4(0.8f, 0.6f, 0.2f, 1f);
 
         // Loose tire: Dark gray with subtle glow
-        private static readonly float4 TireColor = new float4(0.3f, 0.3f, 0.35f, 1f);
+        private static readonly float4 TireColor = new float4(0.36f, 0.36f, 0.42f, 1f);
 
         // Barrier: Bright orange warning
         private static readonly float4 BarrierColor = new float4(1f, 0.4f, 0f, 1f);          // #FF6600
 
         // Crashed car: Magenta (same as traffic)
-        private static readonly float4 CrashedCarColor = new float4(1f, 0f, 1f, 0.7f);       // #FF00FF dimmed
+        private static readonly float4 CrashedCarColor = new float4(1f, 0f, 1f, 1f);         // #FF00FF
 
         // =====================================================================
         // Cone Geometry Parameters
@@ -92,6 +94,10 @@ namespace Nightflow.Systems
         private const float DebrisRadius = 0.4f;
         private const int DebrisPoints = 6;                 // Irregular polygon
 
+        // Lines that only show the shape are thinner than outlines (see MeshTriangle.LineFade)
+        private const float FoldFade = 0.4f;
+        private const float ConeFoldFade = 0.2f;
+
         [BurstCompile]
         public void OnCreate(ref SystemState state)
         {
@@ -118,34 +124,46 @@ namespace Nightflow.Systems
                 triangles.Clear();
                 subMeshes.Clear();
 
-                // Generate mesh based on hazard type
-                switch (hazard.ValueRO.Type)
-                {
-                    case HazardType.Cone:
-                        GenerateConeMesh(vertices, triangles, subMeshes, ref meshData.ValueRW);
-                        break;
-                    case HazardType.LooseTire:
-                        GenerateTireMesh(vertices, triangles, subMeshes, ref meshData.ValueRW);
-                        break;
-                    case HazardType.Debris:
-                        GenerateDebrisMesh(vertices, triangles, subMeshes, ref meshData.ValueRW);
-                        break;
-                    case HazardType.Barrier:
-                        GenerateBarrierMesh(vertices, triangles, subMeshes, ref meshData.ValueRW);
-                        break;
-                    case HazardType.CrashedCar:
-                        GenerateCrashedCarMesh(vertices, triangles, subMeshes, ref meshData.ValueRW);
-                        break;
-                }
+                GenerateHazard(hazard.ValueRO.Type, vertices, triangles, subMeshes, ref meshData.ValueRW);
 
                 meshData.ValueRW.IsGenerated = true;
             }
         }
 
         /// <summary>
+        /// Generates the mesh of a hazard of any type.
+        /// </summary>
+        public static void GenerateHazard(
+            HazardType type,
+            DynamicBuffer<MeshVertex> vertices,
+            DynamicBuffer<MeshTriangle> triangles,
+            DynamicBuffer<SubMeshRange> subMeshes,
+            ref HazardMeshData meshData)
+        {
+            switch (type)
+            {
+                case HazardType.Cone:
+                    GenerateConeMesh(vertices, triangles, subMeshes, ref meshData);
+                    break;
+                case HazardType.LooseTire:
+                    GenerateTireMesh(vertices, triangles, subMeshes, ref meshData);
+                    break;
+                case HazardType.Debris:
+                    GenerateDebrisMesh(vertices, triangles, subMeshes, ref meshData);
+                    break;
+                case HazardType.Barrier:
+                    GenerateBarrierMesh(vertices, triangles, subMeshes, ref meshData);
+                    break;
+                case HazardType.CrashedCar:
+                    GenerateCrashedCarMesh(vertices, triangles, subMeshes, ref meshData);
+                    break;
+            }
+        }
+
+        /// <summary>
         /// Generates a neon orange wireframe traffic cone with white stripes.
         /// </summary>
-        private void GenerateConeMesh(
+        private static void GenerateConeMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -215,6 +233,7 @@ namespace Nightflow.Systems
             {
                 int ringStart = ring * ConeRadialSegments;
                 int nextRingStart = (ring + 1) * ConeRadialSegments;
+                float lowerFade = ring == 0 ? WirePanels.EdgeLine : WirePanels.FullLine;
 
                 for (int i = 0; i < ConeRadialSegments; i++)
                 {
@@ -225,15 +244,8 @@ namespace Nightflow.Systems
                     int tl = nextRingStart + i;
                     int tr = nextRingStart + nextI;
 
-                    // Triangle 1
-                    triangles.Add(new MeshTriangle { Index = bl });
-                    triangles.Add(new MeshTriangle { Index = tl });
-                    triangles.Add(new MeshTriangle { Index = tr });
-
-                    // Triangle 2
-                    triangles.Add(new MeshTriangle { Index = bl });
-                    triangles.Add(new MeshTriangle { Index = tr });
-                    triangles.Add(new MeshTriangle { Index = br });
+                    WirePanels.AddQuad(triangles, bl, tl, tr, br,
+                        fadeAB: ConeFoldFade, fadeCD: ConeFoldFade, fadeDA: lowerFade);
                 }
             }
 
@@ -243,9 +255,8 @@ namespace Nightflow.Systems
             for (int i = 0; i < ConeRadialSegments; i++)
             {
                 int nextI = (i + 1) % ConeRadialSegments;
-                triangles.Add(new MeshTriangle { Index = apexIndex });
-                triangles.Add(new MeshTriangle { Index = topRingStart + nextI });
-                triangles.Add(new MeshTriangle { Index = topRingStart + i });
+                WirePanels.AddTriangle(triangles, apexIndex, topRingStart + nextI, topRingStart + i,
+                    fadeAB: WirePanels.NoLine, fadeCA: WirePanels.NoLine);
             }
 
             // Add sub-mesh range
@@ -260,13 +271,13 @@ namespace Nightflow.Systems
         /// <summary>
         /// Generates a loose tire mesh (torus shape).
         /// </summary>
-        private void GenerateTireMesh(
+        private static void GenerateTireMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             ref HazardMeshData meshData)
         {
-            // Simplified tire: just the outer ring for wireframe
+            // A simple torus: its tread and sidewalls are flat bands
             int segments = TireSegments;
             int ringSegments = 6; // Cross-section segments
             int vertexCount = segments * ringSegments;
@@ -321,13 +332,7 @@ namespace Nightflow.Systems
                     int v2 = nextI * ringSegments + j;
                     int v3 = nextI * ringSegments + nextJ;
 
-                    triangles.Add(new MeshTriangle { Index = v0 });
-                    triangles.Add(new MeshTriangle { Index = v3 });
-                    triangles.Add(new MeshTriangle { Index = v2 });
-
-                    triangles.Add(new MeshTriangle { Index = v0 });
-                    triangles.Add(new MeshTriangle { Index = v1 });
-                    triangles.Add(new MeshTriangle { Index = v3 });
+                    WirePanels.AddQuad(triangles, v0, v1, v3, v2);
                 }
             }
 
@@ -342,15 +347,15 @@ namespace Nightflow.Systems
         /// <summary>
         /// Generates an irregular debris pile mesh.
         /// </summary>
-        private void GenerateDebrisMesh(
+        private static void GenerateDebrisMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             ref HazardMeshData meshData)
         {
             // Simple irregular polygon extruded slightly
-            int vertexCount = DebrisPoints * 2; // Top and bottom rings
-            int triangleCount = DebrisPoints * 4; // Sides + top + bottom
+            int vertexCount = DebrisPoints * 2 + 1; // Top and bottom rings, peak
+            int triangleCount = DebrisPoints * 3; // Sides + top. The bottom lies on the road.
 
             meshData.VertexCount = vertexCount;
             meshData.TriangleCount = triangleCount;
@@ -360,7 +365,7 @@ namespace Nightflow.Systems
             uint seed = 42u;
             float height = 0.25f;
 
-            // Bottom ring. Only the sides are drawn, so both rings carry side normals.
+            // Bottom ring
             for (int i = 0; i < DebrisPoints; i++)
             {
                 float angle = (i / (float)DebrisPoints) * math.PI * 2f;
@@ -404,19 +409,30 @@ namespace Nightflow.Systems
                 int tl = i + DebrisPoints;
                 int tr = nextI + DebrisPoints;
 
-                triangles.Add(new MeshTriangle { Index = bl });
-                triangles.Add(new MeshTriangle { Index = tl });
-                triangles.Add(new MeshTriangle { Index = tr });
+                WirePanels.AddQuad(triangles, bl, tl, tr, br, fadeDA: WirePanels.EdgeLine);
+            }
 
-                triangles.Add(new MeshTriangle { Index = bl });
-                triangles.Add(new MeshTriangle { Index = tr });
-                triangles.Add(new MeshTriangle { Index = br });
+            // Top: a low heap, folded from its rim up to the peak
+            int peakIndex = vertices.Length;
+            vertices.Add(new MeshVertex
+            {
+                Position = new float3(0.04f, height * 1.25f, -0.03f),
+                Normal = new float3(0, 1, 0),
+                UV = new float2(0.5f, 1),
+                Color = DebrisColor
+            });
+
+            for (int i = 0; i < DebrisPoints; i++)
+            {
+                int nextI = (i + 1) % DebrisPoints;
+                WirePanels.AddTriangle(triangles, peakIndex, DebrisPoints + nextI, DebrisPoints + i,
+                    fadeAB: FoldFade, fadeCA: FoldFade);
             }
 
             subMeshes.Add(new SubMeshRange
             {
                 StartIndex = 0,
-                IndexCount = DebrisPoints * 6,
+                IndexCount = triangleCount * 3,
                 MaterialType = 5
             });
         }
@@ -424,13 +440,13 @@ namespace Nightflow.Systems
         /// <summary>
         /// Generates a barrier block mesh.
         /// </summary>
-        private void GenerateBarrierMesh(
+        private static void GenerateBarrierMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             ref HazardMeshData meshData)
         {
-            // Simple box with beveled edges for wireframe
+            // Simple box
             int vertexCount = 24; // 4 vertices per face × 6 faces
             int triangleCount = 12; // 2 triangles per face × 6 faces
 
@@ -455,7 +471,6 @@ namespace Nightflow.Systems
                 new float3(-hw, BarrierHeight, hl),  // 7: back-left-top
             };
 
-            // Add diagonal warning stripes via color variation
             // Front face
             AddQuad(vertices, triangles, corners[0], corners[1], corners[5], corners[4],
                    new float3(0, 0, -1), BarrierColor);
@@ -484,66 +499,30 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Generates a crashed car mesh (simplified boxy vehicle shape).
+        /// Generates a car that crashed before the player got there. All its lights are out.
         /// </summary>
-        private void GenerateCrashedCarMesh(
+        private static void GenerateCrashedCarMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             ref HazardMeshData meshData)
         {
-            // Simplified crashed vehicle: tilted box with deformation
-            // Similar to barrier but larger and with damage appearance
+            meshData.GlowIntensity = 1f; // It has many lines: brighter ones would run into each other from afar
 
-            float carLength = 4.5f;
-            float carWidth = 1.8f;
-            float carHeight = 1.4f;
+            // As in the other cars, the interior comes after the body, which hides it
+            // wherever it is not behind a window
+            var model = new WireModel(vertices, triangles, new float4(CrashedCarColor.xyz * meshData.GlowIntensity, 1f));
+            WreckModel.AddBody(ref model);
+            model.Color = new float4(ProceduralVehicleMeshSystem.InteriorColor * meshData.GlowIntensity, 1f);
+            WreckModel.AddInterior(ref model);
 
-            int vertexCount = 24;
-            int triangleCount = 12;
-
-            meshData.VertexCount = vertexCount;
-            meshData.TriangleCount = triangleCount;
-            meshData.GlowIntensity = 0.7f; // Dimmer glow for crashed vehicle
-
-            float hw = carWidth * 0.5f;
-            float hh = carHeight;
-            float hl = carLength * 0.5f;
-
-            // Add slight tilt for crashed appearance
-            float tiltAngle = 0.15f; // radians
-            float3 tiltOffset = new float3(0.1f, 0, 0);
-
-            var corners = new FixedList128Bytes<float3>
-            {
-                new float3(-hw, 0, -hl) + tiltOffset,
-                new float3(hw, 0, -hl),
-                new float3(hw, 0, hl),
-                new float3(-hw, 0, hl) + tiltOffset,
-                new float3(-hw + 0.1f, hh * 0.9f, -hl + 0.2f),
-                new float3(hw - 0.05f, hh, -hl),
-                new float3(hw, hh * 0.95f, hl - 0.1f),
-                new float3(-hw + 0.15f, hh * 0.85f, hl),
-            };
-
-            // Generate faces with crashed car color
-            AddQuad(vertices, triangles, corners[0], corners[1], corners[5], corners[4],
-                   new float3(0, 0, -1), CrashedCarColor);
-            AddQuad(vertices, triangles, corners[2], corners[3], corners[7], corners[6],
-                   new float3(0, 0, 1), CrashedCarColor);
-            AddQuad(vertices, triangles, corners[3], corners[0], corners[4], corners[7],
-                   new float3(-1, 0, 0), CrashedCarColor);
-            AddQuad(vertices, triangles, corners[1], corners[2], corners[6], corners[5],
-                   new float3(1, 0, 0), CrashedCarColor);
-            AddQuad(vertices, triangles, corners[4], corners[5], corners[6], corners[7],
-                   new float3(0, 1, 0), CrashedCarColor);
-            AddQuad(vertices, triangles, corners[3], corners[2], corners[1], corners[0],
-                   new float3(0, -1, 0), CrashedCarColor);
+            meshData.VertexCount = vertices.Length;
+            meshData.TriangleCount = model.IndexCount / 3;
 
             subMeshes.Add(new SubMeshRange
             {
                 StartIndex = 0,
-                IndexCount = 36,
+                IndexCount = model.IndexCount,
                 MaterialType = 5
             });
         }
@@ -566,15 +545,7 @@ namespace Nightflow.Systems
             vertices.Add(new MeshVertex { Position = v2, Normal = normal, UV = new float2(1, 1), Color = color });
             vertices.Add(new MeshVertex { Position = v3, Normal = normal, UV = new float2(0, 1), Color = color });
 
-            // Triangle 1
-            triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 1 });
-
-            // Triangle 2
-            triangles.Add(new MeshTriangle { Index = baseIndex });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 3 });
-            triangles.Add(new MeshTriangle { Index = baseIndex + 2 });
+            WirePanels.AddQuad(triangles, baseIndex, baseIndex + 3, baseIndex + 2, baseIndex + 1);
         }
     }
 }

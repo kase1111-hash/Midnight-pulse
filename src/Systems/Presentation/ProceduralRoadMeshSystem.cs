@@ -25,16 +25,9 @@ namespace Nightflow.Systems
     [UpdateBefore(typeof(WireframeRenderSystem))]
     public partial struct ProceduralRoadMeshSystem : ISystem
     {
-        // Road geometry parameters - using GameConstants for GameConstants.LaneWidth and NumLanes
-        private const float ShoulderWidth = 1.5f;                   // Each side
-        // RoadWidth uses GameConstants.RoadWidth (14.4m total)
-        private const float TotalWidth = GameConstants.RoadWidth + ShoulderWidth * 2f; // 17.4m
-
-        // Mesh resolution
-        private const int LengthSegmentsHigh = 40;                  // LOD 0
-        private const int LengthSegmentsMed = 20;                   // LOD 1
-        private const int LengthSegmentsLow = 10;                   // LOD 2
-        private const int WidthSegments = 8;                        // Cross-section verts
+        // The surface is a grid of lane-wide squares (see RoadGrid)
+        private const float TotalWidth = RoadGrid.Width;            // 17.4m
+        private const int WidthSegments = RoadGrid.Columns;
 
         // Barrier parameters
         private const float BarrierHeight = 0.8f;
@@ -43,12 +36,10 @@ namespace Nightflow.Systems
         // Lane marking parameters
         private const float LaneLineWidth = 0.15f;
         private const float EdgeLineWidth = 0.2f;
-        private const float DashLength = 3f;
-        private const float DashGap = 6f;
         private const float LineHeight = 0.02f;                     // Above the road, so the surface never hides it
 
         // Wireframe color values (RGBA)
-        private static readonly float4 RoadColor = new float4(0.1f, 0.1f, 0.15f, 1f);
+        private static readonly float4 RoadColor = new float4(0.36f, 0.26f, 0.78f, 1f);     // Violet
         private static readonly float4 LaneLineColor = new float4(0.27f, 0.53f, 1f, 1f);    // Blue
         private static readonly float4 EdgeLineColor = new float4(1f, 0.53f, 0f, 1f);       // Orange
         private static readonly float4 BarrierColor = new float4(0.4f, 0.4f, 0.4f, 1f);
@@ -84,46 +75,25 @@ namespace Nightflow.Systems
                 // Get segment type for specialized mesh generation
                 int segmentType = segment.ValueRO.Type;
 
-                // Calculate LOD based on segment length and type
-                int lodLevel = 0; // Default to high
-                int lengthSegments = GetLengthSegmentsForLOD(lodLevel);
-
-                // Generate the road mesh
-                GenerateRoadMesh(
+                GenerateRoad(
                     vertices,
                     triangles,
                     subMeshes,
                     spline.ValueRO,
                     segment.ValueRO,
-                    lengthSegments,
                     ref meshData.ValueRW,
                     ref boundsRW.ValueRW
                 );
-
-                // Generate barriers
-                GenerateBarrierMesh(
-                    vertices,
-                    triangles,
-                    subMeshes,
-                    spline.ValueRO,
-                    lengthSegments
-                );
-
-                // Generate lane markings in the same pass as the road: the
-                // renderer uploads each mesh once, as soon as IsGenerated is set
-                GenerateLaneMarkings(
-                    vertices,
-                    triangles,
-                    subMeshes,
-                    spline.ValueRO,
-                    lengthSegments
-                );
+                int lengthSegments = meshData.ValueRO.LengthSegments;
 
                 // Generate special geometry based on segment type
                 switch (segmentType)
                 {
                     case 2: // Tunnel
-                        GenerateTunnelMesh(ref ecb, entity, spline.ValueRO, segment.ValueRO, lengthSegments);
+                        TunnelData tunnel = SystemAPI.HasComponent<TunnelData>(entity)
+                            ? SystemAPI.GetComponent<TunnelData>(entity)
+                            : default;
+                        GenerateTunnelMesh(ref ecb, entity, spline.ValueRO, tunnel, lengthSegments);
                         break;
                     case 3: // Overpass
                         GenerateOverpassMesh(ref ecb, entity, spline.ValueRO, segment.ValueRO, lengthSegments);
@@ -133,40 +103,60 @@ namespace Nightflow.Systems
                 // Mark as generated
                 meshData.ValueRW.IsGenerated = true;
                 meshData.ValueRW.MarkingsGenerated = true;
-                meshData.ValueRW.LengthSegments = lengthSegments;
                 meshData.ValueRW.WidthSegments = WidthSegments;
                 meshData.ValueRW.RoadWidth = TotalWidth;
-                meshData.ValueRW.LODLevel = lodLevel;
+                meshData.ValueRW.LODLevel = 0;
             }
 
             ecb.Playback(state.EntityManager);
             ecb.Dispose();
         }
 
-        private static int GetLengthSegmentsForLOD(int lod)
-        {
-            return lod switch
-            {
-                0 => LengthSegmentsHigh,
-                1 => LengthSegmentsMed,
-                _ => LengthSegmentsLow
-            };
-        }
-
         /// <summary>
-        /// Generates the main road surface mesh.
+        /// Generates the mesh of a road segment: surface, barriers and lane
+        /// markings. All of it is cut at the same rows, so posts and dashes stand
+        /// on the grid's lines, and tunnels and overpasses use them as well.
         /// </summary>
-        private void GenerateRoadMesh(
+        public static void GenerateRoad(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             HermiteSpline spline,
             TrackSegment segment,
-            int lengthSegments,
+            ref ProceduralMeshData meshData,
+            ref MeshBounds bounds)
+        {
+            float roadLength = SplineUtilities.ApproximateArcLength(spline.P0, spline.T0, spline.P1, spline.T1, 40);
+            meshData.LengthSegments = RoadGrid.GetCellCount(roadLength);
+
+            var rows = new NativeArray<float>(meshData.LengthSegments + 1, Allocator.Temp);
+            SplineUtilities.EvenlySpacedParameters(spline.P0, spline.T0, spline.P1, spline.T1, rows);
+
+            GenerateRoadMesh(vertices, triangles, subMeshes, spline, segment, rows, ref meshData, ref bounds);
+            GenerateBarrierMesh(vertices, triangles, subMeshes, spline, rows);
+
+            // In the same pass as the road: the renderer uploads each mesh once,
+            // as soon as IsGenerated is set
+            GenerateLaneMarkings(vertices, triangles, subMeshes, spline, rows);
+
+            rows.Dispose();
+        }
+
+        /// <summary>
+        /// Generates the main road surface mesh.
+        /// </summary>
+        private static void GenerateRoadMesh(
+            DynamicBuffer<MeshVertex> vertices,
+            DynamicBuffer<MeshTriangle> triangles,
+            DynamicBuffer<SubMeshRange> subMeshes,
+            HermiteSpline spline,
+            TrackSegment segment,
+            NativeArray<float> rows,
             ref ProceduralMeshData meshData,
             ref MeshBounds bounds)
         {
             // Calculate vertex and index counts
+            int lengthSegments = rows.Length - 1;
             int vertsPerRow = WidthSegments + 1;
             int vertexCount = vertsPerRow * (lengthSegments + 1);
             int quadCount = WidthSegments * lengthSegments;
@@ -182,50 +172,36 @@ namespace Nightflow.Systems
             // Generate vertices along the spline
             for (int z = 0; z <= lengthSegments; z++)
             {
-                float t = z / (float)lengthSegments;
-
                 // Get spline frame at this point
                 SplineUtilities.BuildFrameAtT(
-                    spline.P0, spline.T0, spline.P1, spline.T1, t,
+                    spline.P0, spline.T0, spline.P1, spline.T1, rows[z],
                     out float3 position, out float3 forward, out float3 right, out float3 up);
 
                 // Generate vertices across the road width
                 for (int x = 0; x <= WidthSegments; x++)
                 {
-                    float xNorm = x / (float)WidthSegments;
-                    float xOffset = (xNorm - 0.5f) * TotalWidth;
-
-                    float3 vertPos = position + right * xOffset;
+                    float xOffset = RoadGrid.GetLineOffset(x);
 
                     vertices.Add(new MeshVertex
                     {
-                        Position = vertPos,
+                        Position = position + right * xOffset,
                         Normal = up,
-                        UV = new float2(xNorm, t * segment.Length / 10f), // Repeat every 10m
+                        UV = new float2(xOffset / TotalWidth + 0.5f, z / (float)lengthSegments * segment.Length / 10f), // Repeat every 10m
                         Color = RoadColor
                     });
                 }
             }
 
-            // Generate triangle indices
+            // Generate the cells
             for (int z = 0; z < lengthSegments; z++)
             {
                 for (int x = 0; x < WidthSegments; x++)
                 {
                     int bottomLeft = z * vertsPerRow + x;
-                    int bottomRight = bottomLeft + 1;
                     int topLeft = bottomLeft + vertsPerRow;
-                    int topRight = topLeft + 1;
 
-                    // Triangle 1 (bottom-left, top-left, top-right)
-                    triangles.Add(new MeshTriangle { Index = bottomLeft });
-                    triangles.Add(new MeshTriangle { Index = topLeft });
-                    triangles.Add(new MeshTriangle { Index = topRight });
-
-                    // Triangle 2 (bottom-left, top-right, bottom-right)
-                    triangles.Add(new MeshTriangle { Index = bottomLeft });
-                    triangles.Add(new MeshTriangle { Index = topRight });
-                    triangles.Add(new MeshTriangle { Index = bottomRight });
+                    WirePanels.AddQuad(triangles, bottomLeft, topLeft, topLeft + 1, bottomLeft + 1,
+                        fadeAB: RoadGrid.GetLineFade(x), fadeCD: RoadGrid.GetLineFade(x + 1));
                 }
             }
 
@@ -244,15 +220,16 @@ namespace Nightflow.Systems
         /// <summary>
         /// Generates barrier meshes on both sides of the road.
         /// </summary>
-        private void GenerateBarrierMesh(
+        private static void GenerateBarrierMesh(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             HermiteSpline spline,
-            int lengthSegments)
+            NativeArray<float> rows)
         {
             // Barrier: 4 verts per cross-section (inner-bottom, inner-top, outer-top, outer-bottom)
             int vertsPerSection = 4;
+            int lengthSegments = rows.Length - 1;
             int startVertexIndex = vertices.Length;
             int startTriangleIndex = triangles.Length;
 
@@ -270,7 +247,7 @@ namespace Nightflow.Systems
 
                 for (int z = 0; z <= lengthSegments; z++)
                 {
-                    float t = z / (float)lengthSegments;
+                    float t = rows[z];
 
                     SplineUtilities.BuildFrameAtT(
                         spline.P0, spline.T0, spline.P1, spline.T1, t,
@@ -315,34 +292,21 @@ namespace Nightflow.Systems
                     });
                 }
 
-                // Generate triangles for barrier faces
+                // One panel per cell of the road on each face: rails along the
+                // barrier, posts at the grid's cross lines, a plain top
                 for (int z = 0; z < lengthSegments; z++)
                 {
                     int baseIdx = barrierStartVert + z * vertsPerSection;
 
-                    // Inner face (verts 0, 1)
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 4 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 5 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 5 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
+                    for (int face = 0; face < vertsPerSection - 1; face++)
+                    {
+                        float postFade = face == 1 ? WirePanels.NoLine : WirePanels.FullLine;
+                        int near = baseIdx + face;
+                        int far = near + vertsPerSection;
 
-                    // Top face (verts 1, 2)
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 5 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 6 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 6 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-
-                    // Outer face (verts 2, 3)
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 6 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 7 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 7 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
+                        WirePanels.AddQuad(triangles, near, far, far + 1, near + 1,
+                            fadeBC: postFade, fadeDA: postFade);
+                    }
                 }
             }
 
@@ -362,51 +326,35 @@ namespace Nightflow.Systems
         /// <summary>
         /// Generates lane marking geometry (lines between lanes).
         /// </summary>
-        private void GenerateLaneMarkings(
+        private static void GenerateLaneMarkings(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             HermiteSpline spline,
-            int lengthSegments)
+            NativeArray<float> rows)
         {
             int startTriangleIndex = triangles.Length;
 
             const float laneWidth = GameConstants.LaneWidth;
 
-            // Fit a whole number of dashes and gaps into the segment, so the
-            // rhythm carries on unbroken where the next segment starts
-            const float dashPeriod = DashLength + DashGap;
-            float arcLength = SplineUtilities.ApproximateArcLength(
-                spline.P0, spline.T0, spline.P1, spline.T1, lengthSegments);
-            int dashCount = math.max(1, (int)math.round(arcLength / dashPeriod));
-            float dashScale = arcLength / (dashCount * dashPeriod);
-
-            // Dashed lines on the three boundaries between the four lanes
-            float dashStart = 0f;
-            for (int i = 0; i < dashCount; i++)
+            for (int z = 0; z < rows.Length - 1; z++)
             {
-                float dashEnd = AdvanceAlongSpline(spline, dashStart, DashLength * dashScale);
-
-                for (int boundary = -1; boundary <= 1; boundary++)
+                // Dashes on the three boundaries between the four lanes
+                if (z % RoadGrid.CellsPerDash == 0)
                 {
-                    GenerateLineQuad(vertices, triangles, spline, dashStart, dashEnd,
-                        boundary * laneWidth, LaneLineWidth, LineHeight, LaneLineColor);
+                    for (int boundary = -1; boundary <= 1; boundary++)
+                    {
+                        GenerateLineQuad(vertices, triangles, spline, rows[z], rows[z + 1],
+                            boundary * laneWidth, LaneLineWidth, LineHeight, LaneLineColor, WirePanels.FullLine);
+                    }
                 }
 
-                dashStart = AdvanceAlongSpline(spline, dashEnd, DashGap * dashScale);
-            }
-
-            // Solid edge lines, cut at the same t values as the road surface so
-            // they bend with it instead of cutting corners or sinking into it
-            for (int z = 0; z < lengthSegments; z++)
-            {
-                float tStart = z / (float)lengthSegments;
-                float tEnd = (z + 1) / (float)lengthSegments;
-
-                GenerateLineQuad(vertices, triangles, spline, tStart, tEnd,
-                    -2f * laneWidth, EdgeLineWidth, LineHeight, EdgeLineColor);
-                GenerateLineQuad(vertices, triangles, spline, tStart, tEnd,
-                    2f * laneWidth, EdgeLineWidth, LineHeight, EdgeLineColor);
+                // Solid edge lines, cut at the same rows as the road surface so
+                // they bend with it instead of cutting corners or sinking into it
+                GenerateLineQuad(vertices, triangles, spline, rows[z], rows[z + 1],
+                    -2f * laneWidth, EdgeLineWidth, LineHeight, EdgeLineColor, WirePanels.NoLine);
+                GenerateLineQuad(vertices, triangles, spline, rows[z], rows[z + 1],
+                    2f * laneWidth, EdgeLineWidth, LineHeight, EdgeLineColor, WirePanels.NoLine);
             }
 
             // Add lane markings sub-mesh range
@@ -423,26 +371,10 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Returns the spline parameter a distance (m) further along the road.
-        /// t does not advance evenly: the same step in t covers 2.5 times the
-        /// distance mid-segment that it does at the joints.
+        /// Generates a single line quad along the spline. A solid line leaves
+        /// out the lines across its ends, where the next quad goes on.
         /// </summary>
-        private static float AdvanceAlongSpline(HermiteSpline spline, float t, float distance)
-        {
-            // Midpoint rule: the speed halfway through the step stands for the whole step
-            float speed = math.length(SplineUtilities.EvaluateTangent(
-                spline.P0, spline.T0, spline.P1, spline.T1, t));
-            float tMid = t + 0.5f * distance / math.max(speed, 0.001f);
-
-            float midSpeed = math.length(SplineUtilities.EvaluateTangent(
-                spline.P0, spline.T0, spline.P1, spline.T1, tMid));
-            return math.min(t + distance / math.max(midSpeed, 0.001f), 1f);
-        }
-
-        /// <summary>
-        /// Generates a single line quad along the spline.
-        /// </summary>
-        private void GenerateLineQuad(
+        private static void GenerateLineQuad(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             HermiteSpline spline,
@@ -451,7 +383,8 @@ namespace Nightflow.Systems
             float lateralOffset,
             float lineWidth,
             float height,
-            float4 color)
+            float4 color,
+            float endFade)
         {
             int baseIdx = vertices.Length;
 
@@ -506,13 +439,9 @@ namespace Nightflow.Systems
                 Color = color
             });
 
-            // Two triangles for the quad, clockwise seen from above
-            triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-            triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-            triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
-            triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-            triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
-            triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
+            // Clockwise seen from above: up the left side, back down the right
+            WirePanels.AddQuad(triangles, baseIdx, baseIdx + 3, baseIdx + 2, baseIdx + 1,
+                fadeBC: endFade, fadeDA: endFade);
         }
 
         /// <summary>
@@ -522,7 +451,7 @@ namespace Nightflow.Systems
             ref EntityCommandBuffer ecb,
             Entity entity,
             HermiteSpline spline,
-            TrackSegment segment,
+            TunnelData tunnel,
             int lengthSegments)
         {
             // The crown sits where StreetlightSpawnSystem expects the ceiling: it
@@ -542,12 +471,8 @@ namespace Nightflow.Systems
                 LightStripSpacing = 20f
             });
 
-            // Note: Tunnel geometry is generated as a separate mesh entity
-            // to allow for different materials (darker interior walls)
-            // The TunnelMeshConfig component signals to a dedicated
-            // TunnelMeshGenerationSystem to create the actual geometry
-
-            // Create tunnel geometry entity
+            // Walls and ceiling have a mesh and a material of their own:
+            // TunnelMeshGenerationSystem builds them from this entity
             Entity tunnelMeshEntity = ecb.CreateEntity();
             ecb.AddComponent(tunnelMeshEntity, new TunnelGeometry
             {
@@ -556,7 +481,9 @@ namespace Nightflow.Systems
                 CeilingHeight = ceilingHeight,
                 WallOffset = tunnelWallOffset,
                 ArchSegments = archSegments,
-                LengthSegments = lengthSegments
+                LengthSegments = lengthSegments,
+                IsEntry = tunnel.IsEntry,
+                IsExit = tunnel.IsExit
             });
             ecb.AddComponent(tunnelMeshEntity, spline);
             ecb.AddComponent(tunnelMeshEntity, new TunnelMeshTag());
@@ -636,7 +563,7 @@ namespace Nightflow.Systems
         /// <summary>
         /// Calculates axis-aligned bounding box for the segment.
         /// </summary>
-        private MeshBounds CalculateBounds(HermiteSpline spline, TrackSegment segment)
+        private static MeshBounds CalculateBounds(HermiteSpline spline, TrackSegment segment)
         {
             // Sample spline to find extents
             float3 min = new float3(float.MaxValue);

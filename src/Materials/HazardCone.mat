@@ -28,8 +28,8 @@ Material:
     m_Floats:
     - _WireThickness: 0.02
     - _GlowIntensity: 1.2
-    - _GlowFalloff: 2.0
-    - _FillAlpha: 0.05
+    - _GlowFalloff: 20
+    - _FillAlpha: 1
     - _PulseSpeed: 0.5
     - _PulseAmount: 0.1
     m_Colors:

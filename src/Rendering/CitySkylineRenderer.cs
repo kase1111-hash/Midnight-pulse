@@ -60,8 +60,7 @@ namespace Nightflow.Rendering
         // distance a 24-bit WebGL depth buffer resolves about 0.13 m
         private const float WindowInset = 4f;
 
-        // Drawn after the skybox and before the road, so the city also shows
-        // through the road's translucent edges
+        // Drawn after the skybox and before the road, which covers what is behind it
         private const int WindowQueue = (int)RenderQueue.GeometryLast + 30;
 
         // Procedural mesh data

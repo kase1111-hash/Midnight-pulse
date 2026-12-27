@@ -57,8 +57,9 @@ namespace Nightflow.Rendering
         };
 
         /// <summary>
-        /// Line widths of the wireframe are in pixels: the shaders multiply them
-        /// by this, so that lines look as thick at any render scale.
+        /// Lines of the wireframe have a width in meters, but a full line never gets
+        /// thinner than a pixel and a half. The shaders multiply that least width by
+        /// this, so that distant lines look as thick at any render scale.
         /// </summary>
         private static readonly int LineScaleId = Shader.PropertyToID("_NightflowLineScale");
 

@@ -163,6 +163,12 @@ namespace Nightflow.Components
 
         /// <summary>Number of segments along tunnel length.</summary>
         public int LengthSegments;
+
+        /// <summary>Whether the tunnel opens to the road at the start of this segment.</summary>
+        public bool IsEntry;
+
+        /// <summary>Whether the tunnel opens to the road at the end of this segment.</summary>
+        public bool IsExit;
     }
 
     /// <summary>

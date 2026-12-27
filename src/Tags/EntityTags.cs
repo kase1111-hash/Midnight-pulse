@@ -16,7 +16,7 @@ namespace Nightflow.Tags
     /// <summary>Tag for AI traffic vehicles.</summary>
     public struct TrafficVehicleTag : IComponentData { }
 
-    /// <summary>Tag for emergency vehicles (ambulance, police).</summary>
+    /// <summary>Tag for emergency vehicles (police, ambulance, fire engine).</summary>
     public struct EmergencyVehicleTag : IComponentData { }
 
     /// <summary>Tag for ghost/replay vehicles.</summary>

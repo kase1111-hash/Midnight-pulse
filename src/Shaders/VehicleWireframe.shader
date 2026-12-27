@@ -2,18 +2,16 @@
 // Nightflow - Vehicle Wireframe Shader
 // Specialized wireframe for vehicles with per-vertex color support
 //
-// Edges come from barycentric coordinates in TEXCOORD1, written per triangle
-// corner by WireframeMeshBuilder. There is no geometry stage, because WebGL 2
-// (and Metal) have none. A mesh without that channel renders as solid wire.
+// The lines come from the mesh, as in NeonWireframe (see WireLines.hlsl).
 // ============================================================================
 
 Shader "Nightflow/VehicleWireframe"
 {
     Properties
     {
-        _WireThickness ("Wire Thickness", Range(0.001, 0.1)) = 0.015
+        _WireThickness ("Wire Thickness (m)", Range(0, 0.1)) = 0.015
         _GlowIntensity ("Glow Intensity", Range(0.5, 5.0)) = 1.5
-        _GlowFalloff ("Glow Falloff", Range(0.1, 10.0)) = 3.0
+        _GlowFalloff ("Glow Falloff (1/m)", Range(1, 100)) = 20
         _FillAlpha ("Fill Alpha", Range(0, 0.3)) = 0.02
         _FresnelPower ("Fresnel Power", Range(0.5, 5)) = 2.0
         _FresnelIntensity ("Fresnel Intensity", Range(0, 1)) = 0.3
@@ -50,13 +48,16 @@ Shader "Nightflow/VehicleWireframe"
             #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "CameraRelative.hlsl"
+            #include "WireLines.hlsl"
 
             struct Attributes
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
-                float3 barycentric : TEXCOORD1;
+                float4 lineDistance : TEXCOORD1;
+                float4 lineWidth : TEXCOORD2;
                 float4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -70,7 +71,8 @@ Shader "Nightflow/VehicleWireframe"
                 float4 color : COLOR;
                 float3 viewDirWS : TEXCOORD3;
                 float fogFactor : TEXCOORD4;
-                float3 barycentricCoords : TEXCOORD5;
+                float4 lineDistance : TEXCOORD5;
+                float4 lineWidth : TEXCOORD6; // The same at all corners of a triangle
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -86,23 +88,21 @@ Shader "Nightflow/VehicleWireframe"
                 float4 _DamageColor;
             CBUFFER_END
 
-            // Set by GraphicsQuality: lines keep their width at any render scale
-            float _NightflowLineScale;
-
             Varyings vert(Attributes input)
             {
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.positionCS = ObjectToClip(input.positionOS.xyz);
                 output.positionWS = TransformObjectToWorld(input.positionOS.xyz);
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.uv = input.uv;
                 output.color = input.color;
                 output.viewDirWS = GetWorldSpaceViewDir(output.positionWS);
                 output.fogFactor = ComputeFogFactor(output.positionCS.z);
-                output.barycentricCoords = input.barycentric;
+                output.lineDistance = input.lineDistance;
+                output.lineWidth = input.lineWidth;
 
                 return output;
             }
@@ -114,20 +114,11 @@ Shader "Nightflow/VehicleWireframe"
                 float3 viewDir = normalize(input.viewDirWS);
                 float3 normal = normalize(input.normalWS);
 
-                // Wireframe edge detection
-                // Multisampling can shade a pixel just outside the triangle, where
-                // the coordinates go negative and the glow would blow up
-                float3 bary = saturate(input.barycentricCoords);
-                float3 deltas = fwidth(bary);
-                float lineScale = _NightflowLineScale > 0.0 ? _NightflowLineScale : 1.0;
-                float3 thickness = deltas * _WireThickness * 50.0 * lineScale;
-                float3 edgeDist = bary / thickness;
-                float minEdgeDist = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
-                float wireIntensity = 1.0 - smoothstep(0.0, 1.0, minEdgeDist);
-
-                // Glow effect
-                float glowDist = min(min(bary.x, bary.y), bary.z);
-                float glow = exp(-glowDist * _GlowFalloff * 10.0) * _GlowIntensity * 0.5;
+                // Full lines at least 1.5 pixels thick, dimmed where a pixel covers more than 6 cm
+                float2 wire = WireLines(input.lineDistance, input.lineWidth,
+                                        _WireThickness, 1.5, 0.06, _GlowFalloff);
+                float wireIntensity = wire.x;
+                float glow = wire.y * _GlowIntensity * 0.5;
 
                 // Fresnel rim lighting
                 float fresnel = pow(1.0 - saturate(dot(normal, viewDir)), _FresnelPower);
@@ -189,6 +180,7 @@ Shader "Nightflow/VehicleWireframe"
             #pragma multi_compile_instancing
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "CameraRelative.hlsl"
 
             struct Attributes
             {
@@ -205,7 +197,7 @@ Shader "Nightflow/VehicleWireframe"
             {
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.positionCS = ObjectToClip(input.positionOS.xyz);
                 return output;
             }
 

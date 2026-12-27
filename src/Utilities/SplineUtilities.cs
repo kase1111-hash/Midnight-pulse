@@ -3,6 +3,7 @@
 // Hermite spline evaluation and frame generation
 // ============================================================================
 
+using Unity.Collections;
 using Unity.Mathematics;
 
 namespace Nightflow.Utilities
@@ -251,6 +252,52 @@ namespace Nightflow.Utilities
             }
 
             return (tLow + tHigh) * 0.5f;
+        }
+
+        /// <summary>
+        /// Fills the array with the parameters of evenly spaced points on the
+        /// spline: the first is t=0, the last t=1, and all neighbors are the
+        /// same distance apart. Even steps in t are not: one step covers 2.5
+        /// times the distance mid-segment that it does at the joints.
+        /// </summary>
+        public static void EvenlySpacedParameters(float3 p0, float3 t0, float3 p1, float3 t1,
+                                                  NativeArray<float> parameters)
+        {
+            int last = parameters.Length - 1;
+            if (last < 0) return;
+
+            const int samples = 256;
+            float totalLength = ApproximateArcLength(p0, t0, p1, t1, samples);
+
+            parameters[0] = 0f;
+            int next = 1;
+            float length = 0f;
+            float3 prevPos = p0;
+
+            // Walk the spline once and note where each point falls
+            for (int i = 1; i <= samples && next < last; i++)
+            {
+                float3 pos = EvaluatePosition(p0, t0, p1, t1, i / (float)samples);
+                float step = math.distance(prevPos, pos);
+
+                while (next < last && length + step >= totalLength * next / last)
+                {
+                    float share = (totalLength * next / last - length) / math.max(step, 1e-6f);
+                    parameters[next] = (i - 1 + share) / samples;
+                    next++;
+                }
+
+                length += step;
+                prevPos = pos;
+            }
+
+            // Never needed for a road; without it a broken spline (NaN) would leave
+            // the rest of the array as it was
+            for (; next < last; next++)
+                parameters[next] = next / (float)last;
+
+            if (last > 0)
+                parameters[last] = 1f;
         }
 
         /// <summary>

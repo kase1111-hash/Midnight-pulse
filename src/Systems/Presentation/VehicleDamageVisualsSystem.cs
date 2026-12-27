@@ -19,12 +19,7 @@ namespace Nightflow.Systems
     /// - Vertex deformation (crumpling) in damaged zones
     /// - Color shift toward red/orange at high damage
     /// - Uneven, partly dead wires at critical damage
-    /// - Lower opacity when the whole car is severely damaged
-    ///
-    /// Phase 2 Enhancements:
-    /// - Soft-body spring-damper deformation (smooth interpolation)
-    /// - Component failure visual indicators
-    /// - Enhanced deformation noise based on impact velocity
+    /// - Dents swing in and out for a moment after a hit (soft body)
     ///
     /// Every rebuild starts from the undamaged mesh, so dents never pile up and
     /// a reset car gets its exact shape back. The renderer uploads the mesh again
@@ -39,22 +34,23 @@ namespace Nightflow.Systems
         // Damage thresholds
         private const float MinVisibleDamage = 0.1f;      // Damage below this is not visible
         private const float ModerateDamage = 0.4f;        // Noticeable deformation
-        private const float SevereDamage = 0.7f;          // Major deformation, lights break
+        private const float SevereDamage = 0.7f;          // Major deformation
         private const float CriticalDamage = 0.9f;        // Near destruction
 
         // Rebuild limits
-        private const float MinVisibleChange = 0.02f;     // Moves a vertex by less than 1 cm
+        private const float MinVisibleChange = 0.02f;     // Moves a vertex by at most about 1.5 cm
         private const float MinRebuildInterval = 0.1f;    // Seconds, so at most 10 uploads per second
 
         // Deformation parameters
-        private const float MaxDeformation = 0.4f;        // Maximum vertex displacement (meters)
-        private const float DeformationNoise = 0.15f;     // Random variation in deformation
+        private const float MaxDeformation = 0.4f;        // Depth of a full dent, per zone and before the folds (meters)
+        private const float DeformationNoise = 0.5f;      // Random variation in deformation
+        private const float CrumpleSize = 0.8f;           // Distance between two folds (meters)
         private const uint DeformationSeed = 12345;       // Fixed, so a dent keeps its shape between rebuilds
 
-        // Phase 2: Soft-body spring-damper parameters
+        // Soft-body spring-damper parameters
         private const float SoftBodyDefaultSpring = 8f;   // Spring constant (higher = faster response)
-        private const float SoftBodyDefaultDamping = 0.7f;// Damping ratio (0.7 = slightly underdamped)
-        private const float MaxBounceVelocity = 1f;       // A hard hit starts far above this and would push the nose into the road
+        private const float SoftBodyDefaultDamping = 0.7f;// Damping coefficient (low for this spring: the body swings a few times)
+        private const float MaxBounceVelocity = 1f;       // A hard hit starts far above this and would press the nose flat onto the road
 
         // Color parameters
         private const float DamageColorBlend = 0.5f;      // How much damage affects color
@@ -72,7 +68,7 @@ namespace Nightflow.Systems
             float deltaTime = SystemAPI.Time.DeltaTime;
 
             // =============================================================
-            // Phase 2: Update Soft-Body Deformation State (spring-damper)
+            // Update Soft-Body Deformation State (spring-damper)
             // =============================================================
 
             foreach (var (softBody, damageState) in
@@ -97,10 +93,13 @@ namespace Nightflow.Systems
 
                 // Integrate velocity and position
                 sb.DeformationVelocity += acceleration * deltaTime;
-                sb.CurrentDeformation += sb.DeformationVelocity * deltaTime;
+                float4 deformation = sb.CurrentDeformation + sb.DeformationVelocity * deltaTime;
 
-                // Clamp to valid range [0, 1]
-                sb.CurrentDeformation = math.saturate(sb.CurrentDeformation);
+                // Clamp to valid range [0, 1]. A zone that cannot give way any further has
+                // come to rest: a wreck would keep the exaggerated shape of the hit.
+                sb.CurrentDeformation = math.saturate(deformation);
+                sb.DeformationVelocity = math.select(
+                    sb.DeformationVelocity, 0f, deformation != sb.CurrentDeformation);
             }
 
             // Player vehicles: follow the interpolated soft-body values, not the raw damage
@@ -170,13 +169,15 @@ namespace Nightflow.Systems
             if (math.cmax(dents) <= 0f)
                 return math.cmax(shown) > 0f;
 
-            return math.cmax(math.abs(dents - shown)) > MinVisibleChange;
+            // The same goes for a zone that can give way no further, or a wreck keeps the swing of the hit
+            float4 smallest = math.select(MinVisibleChange, 0f, dents >= 1f);
+            return math.any(math.abs(dents - shown) > smallest);
         }
 
         /// <summary>
         /// Regenerates the undamaged mesh, dents it and tells the renderer to upload it.
         /// </summary>
-        private static void RebuildMesh(
+        public static void RebuildMesh(
             ref VehicleMeshData meshData,
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
@@ -186,7 +187,10 @@ namespace Nightflow.Systems
             float time)
         {
             ProceduralVehicleMeshSystem.GenerateUndamagedMesh(meshData, vertices, triangles, subMeshes);
-            ApplyDeformation(vertices, dents, velocity, meshData.VehicleLength, meshData.VehicleWidth);
+
+            // The lamps come after everything else
+            int firstLamp = subMeshes.Length > 1 ? triangles[subMeshes[1].StartIndex].Index : vertices.Length;
+            ApplyDeformation(vertices, firstLamp, dents, velocity, meshData.VehicleLength, meshData.VehicleWidth);
 
             meshData.LastFrontDamage = dents.x;
             meshData.LastRearDamage = dents.y;
@@ -197,11 +201,13 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Crumples and recolors an undamaged mesh.
+        /// Crumples and recolors an undamaged mesh that stands on y = 0.
         /// Dents and velocity are per zone: x=front, y=rear, z=left, w=right.
+        /// The vertices from firstLamp on are those of the lamps.
         /// </summary>
-        private static void ApplyDeformation(
+        public static void ApplyDeformation(
             DynamicBuffer<MeshVertex> vertices,
+            int firstLamp,
             float4 dents,
             float4 velocity,
             float vehicleLength,
@@ -247,26 +253,18 @@ namespace Nightflow.Systems
 
                 // Add noise for organic deformation
                 float deformMagnitude = math.length(offset);
-                if (deformMagnitude > 0.01f)
+                if (deformMagnitude > 0f)
                 {
-                    float noise = HashPosition(pos, DeformationSeed) * DeformationNoise;
-
                     // Enhanced noise during active deformation (impact ripple)
-                    if (bounceAmount > 0.1f)
-                    {
-                        noise *= (1f + bounceAmount * 2f);
-                    }
-
-                    offset += new float3(
-                        HashPosition(pos + new float3(1, 0, 0), DeformationSeed) - 0.5f,
-                        HashPosition(pos + new float3(0, 1, 0), DeformationSeed) - 0.5f,
-                        HashPosition(pos + new float3(0, 0, 1), DeformationSeed) - 0.5f
-                    ) * noise * deformMagnitude;
+                    float noise = DeformationNoise * (1f + bounceAmount);
+                    offset += CrumpleNoise(pos, DeformationSeed) * noise * deformMagnitude;
                 }
 
-                // Blend toward the damage color
+                // Blend toward the damage color, except for the lamps: a light damage color
+                // would make the red ones shine almost white
                 float colorInfluence = math.cmax(zoneDamage);
-                color = math.lerp(color, damageColor, colorInfluence * DamageColorBlend);
+                if (i < firstLamp)
+                    color = math.lerp(color, damageColor, colorInfluence * DamageColorBlend);
 
                 if (colorInfluence > 0f)
                 {
@@ -284,14 +282,11 @@ namespace Nightflow.Systems
                     }
                 }
 
-                // Reduce opacity for a severely damaged car (looks "broken")
-                if (overallDamage > SevereDamage)
-                {
-                    float alphaReduction = (overallDamage - SevereDamage) / (1f - SevereDamage);
-                    color.w *= (1f - alphaReduction * 0.5f);
-                }
+                // The road is in the way of parts that are pushed down
+                float3 dented = pos + offset;
+                dented.y = math.max(dented.y, math.min(pos.y, 0f));
 
-                vertex.Position = pos + offset;
+                vertex.Position = dented;
                 vertex.Color = color;
                 vertices[i] = vertex;
             }
@@ -327,6 +322,32 @@ namespace Nightflow.Systems
                 float t = (damage - SevereDamage) / (1f - SevereDamage);
                 return math.lerp(DamageColorSevere, DamageColorCritical, t);
             }
+        }
+
+        /// <summary>
+        /// Pseudo-random offset in [-0.5, 0.5] that changes smoothly over the car.
+        /// Neighboring points move together, so small parts keep their shape. Equal
+        /// points move by the same amount: panels stay closed where they share corners.
+        /// </summary>
+        private static float3 CrumpleNoise(float3 pos, uint seed)
+        {
+            float3 cell = pos / CrumpleSize;
+            float3 corner = math.floor(cell);
+            float3 share = math.smoothstep(0f, 1f, cell - corner);
+
+            // Blend the random values of the eight corners of the grid cell around the point
+            float3 noise = 0f;
+            for (int i = 0; i < 8; i++)
+            {
+                var step = new float3(i & 1, (i >> 1) & 1, i >> 2);
+                float3 weight = math.lerp(1f - share, share, step);
+                float3 point = corner + step;
+                noise += weight.x * weight.y * weight.z * new float3(
+                    HashPosition(point, seed),
+                    HashPosition(point, seed + 1u),
+                    HashPosition(point, seed + 2u));
+            }
+            return noise - 0.5f;
         }
 
         /// <summary>

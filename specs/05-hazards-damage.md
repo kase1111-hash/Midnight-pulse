@@ -194,8 +194,8 @@ Interpolation: Spring-damper system
 
 ### Visual Application
 - Mesh vertex displacement based on zone
-- Progressive crumpling effect
-- Maintains wireframe integrity
+- Progressive crumpling effect: points next to each other move together, so panels fold and stay closed where they share corners
+- Maintains wireframe integrity: the car keeps its outlines and stays solid, also as a wreck
 
 ---
 

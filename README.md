@@ -136,7 +136,7 @@ src/
 ├── Editor/             Setup wizard, editor tools
 ├── Materials/          Shader materials
 ├── Shaders/            Custom shaders
-└── Utilities/          Spline math, helpers
+└── Utilities/          Spline math, vehicle models, road grid, helpers
 
 specs/                  Technical specification documents
 build/                  Build system and scripts
@@ -183,7 +183,7 @@ See [Build System](build/README.md) for complete build documentation.
 
 ## Architecture Highlights
 
-- **143 C# Files** across a modular ECS architecture
+- **183 C# Files** across a modular ECS architecture
 - **70+ Systems** organized by function (Simulation, Presentation, Audio, UI, Network, World)
 - **21 Component Files** defining 60+ component types
 - **Burst Compiled** hot paths for performance

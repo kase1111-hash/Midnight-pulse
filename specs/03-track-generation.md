@@ -45,11 +45,11 @@ This frame is stable at high speed and lane-magnetism friendly.
 
 | Parameter | Value |
 |-----------|-------|
-| Min Length | 40m |
-| Max Length | 120m |
+| Min Length | 160m |
+| Max Length | 240m |
 | Tangent Alpha | 0.4-0.6 |
 | Max Curvature | 1/R_min |
-| Arc-length Samples | 16 |
+| Arc-length Samples | 256 (for evenly spaced rows) |
 
 ### Curvature Constraint
 ```
@@ -147,7 +147,7 @@ h(t) = A × sin(πt)
 S(t).y += h(t)
 ```
 
-Where A = elevation gain (used for bridges/ramps).
+Where A = elevation gain (used for bridges/ramps). The curve only lifts the chase camera, by a quarter of this height; the road itself follows its spline.
 
 ### Stacked Overpasses
 - Duplicate segment at higher y

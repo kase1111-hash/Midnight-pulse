@@ -28,7 +28,9 @@ namespace Nightflow.Rendering
     [ExecuteAlways]
     public class ProceduralMeshRenderer : MonoBehaviour
     {
-        [Header("Materials")]
+        // Empty slots are filled at start, and so are those whose material is
+        // called "..._Generated" (see NeedsMaterial)
+        [Header("Materials (those called ..._Generated are made anew at every start)")]
         [SerializeField] private Material roadMaterial;
         [SerializeField] private Material barrierMaterial;
         [SerializeField] private Material laneMarkingMaterial;
@@ -190,122 +192,179 @@ namespace Nightflow.Rendering
 
         private void CreateDefaultMaterials()
         {
-            // Road surface: dark, near-solid fill with a faint glowing grid
-            if (roadMaterial == null)
+            // Road surface: a violet grid on dark asphalt. Its lines are the
+            // widest, because the grid is seen at the flattest angle.
+            if (NeedsMaterial(roadMaterial, "Road_Generated"))
             {
-                roadMaterial = CreateWireframeMaterial(
-                    new Color(0.1f, 0.1f, 0.15f, 1f),
-                    new Color(0.2f, 0.3f, 0.5f, 1f),
-                    2.2f,
-                    0.9f
-                );
-                roadMaterial.name = "Road_Generated";
+                roadMaterial = CreateWireframeMaterial("Road_Generated", new WireLook
+                {
+                    PanelColor = new Color(0.086f, 0.078f, 0.138f),
+                    LineThickness = 0.044f,
+                    LineBrightness = 1.6f,
+                    GlowReach = 0.16f,
+                    FadeSize = 0.06f
+                });
             }
 
-            // Barriers: gray metallic
-            if (barrierMaterial == null)
+            // Barriers and light poles: gray metal
+            if (NeedsMaterial(barrierMaterial, "Barrier_Generated"))
             {
-                barrierMaterial = CreateWireframeMaterial(
-                    new Color(0.3f, 0.3f, 0.35f, 1f),
-                    new Color(0.5f, 0.5f, 0.55f, 1f),
-                    1.96f,
-                    0.5f
-                );
-                barrierMaterial.name = "Barrier_Generated";
+                barrierMaterial = CreateWireframeMaterial("Barrier_Generated", new WireLook
+                {
+                    PanelColor = new Color(0.2f, 0.2f, 0.25f),
+                    LineThickness = 0.028f,
+                    LineBrightness = 3f,
+                    GlowReach = 0.09f,
+                    FadeSize = 0.06f
+                });
             }
 
-            // Lane markings: thin quads read as solid neon lines under the
-            // wireframe shader (vertex colors carry blue/orange per line)
-            if (laneMarkingMaterial == null)
+            // Lane markings: solid neon bars (vertex colors carry blue/orange per line)
+            if (NeedsMaterial(laneMarkingMaterial, "LaneMarking_Generated"))
             {
-                laneMarkingMaterial = CreateWireframeMaterial(
-                    new Color(0.27f, 0.53f, 1f, 1f),
-                    new Color(0.27f, 0.53f, 1f, 1f),
-                    1.5f,
-                    0.6f
-                );
-                laneMarkingMaterial.name = "LaneMarking_Generated";
+                laneMarkingMaterial = CreateWireframeMaterial("LaneMarking_Generated", new WireLook
+                {
+                    PanelColor = Color.black,
+                    PanelTint = 0.55f,
+                    LineThickness = 0.04f,
+                    LineBrightness = 1.7f,
+                    GlowReach = 0.08f,
+                    FadeSize = 0.06f
+                });
             }
 
-            // Tunnel walls: darker with cyan accent, solid so the city and the
-            // moon do not show through the ceiling
-            if (tunnelMaterial == null)
+            // Tunnel walls and ceiling
+            if (NeedsMaterial(tunnelMaterial, "Tunnel_Generated"))
             {
-                tunnelMaterial = CreateWireframeMaterial(
-                    new Color(0.05f, 0.08f, 0.1f, 1f),
-                    new Color(0f, 0.6f, 0.8f, 1f),
-                    1.72f,
-                    1f
-                );
-                tunnelMaterial.name = "Tunnel_Generated";
+                tunnelMaterial = CreateWireframeMaterial("Tunnel_Generated", new WireLook
+                {
+                    PanelColor = new Color(0.12f, 0.15f, 0.19f),
+                    LineThickness = 0.04f,
+                    LineBrightness = 6f,
+                    GlowReach = 0.2f,
+                    FadeSize = 0.06f
+                });
             }
 
-            // Overpass: similar to road but with orange accents
-            if (overpassMaterial == null)
+            // Overpass pillars and barriers
+            if (NeedsMaterial(overpassMaterial, "Overpass_Generated"))
             {
-                overpassMaterial = CreateWireframeMaterial(
-                    new Color(0.12f, 0.1f, 0.08f, 1f),
-                    new Color(1f, 0.6f, 0.2f, 1f),
-                    2.08f,
-                    0.85f
-                );
-                overpassMaterial.name = "Overpass_Generated";
+                overpassMaterial = CreateWireframeMaterial("Overpass_Generated", new WireLook
+                {
+                    PanelColor = new Color(0.17f, 0.17f, 0.21f),
+                    LineThickness = 0.036f,
+                    LineBrightness = 5f,
+                    GlowReach = 0.14f,
+                    FadeSize = 0.06f
+                });
             }
 
-            // Hazards: bright orange/red warning wireframes
-            if (hazardMaterial == null)
+            // Hazards: thin lines, they are small, but bright ones, also from afar
+            if (NeedsMaterial(hazardMaterial, "Hazard_Generated"))
             {
-                hazardMaterial = CreateWireframeMaterial(
-                    new Color(1f, 0.4f, 0f, 1f),
-                    new Color(1f, 0.4f, 0f, 1f),
-                    1.3f,
-                    0.2f
-                );
-                hazardMaterial.name = "Hazard_Generated";
+                hazardMaterial = CreateWireframeMaterial("Hazard_Generated", new WireLook
+                {
+                    PanelColor = new Color(0.14f, 0.14f, 0.18f),
+                    PanelTint = 0.05f,
+                    LineThickness = 0.014f,
+                    LineBrightness = 2.4f,
+                    GlowReach = 0.05f,
+                    FadeSize = 0.5f
+                });
             }
 
-            // Vehicles: glowing wireframe shells (vertex colors carry
-            // cyan for player, magenta for traffic). Their wires are short and
-            // close together: more glow than this and bloom turns each car
-            // into a featureless ball
-            if (vehicleMaterial == null)
+            // Vehicles: dark bodies, the seats only show through the windows
+            // (vertex colors carry cyan for player, magenta for traffic).
+            // Their lines are close together: with a wider glow than this, bloom
+            // turns each car into a featureless ball.
+            if (NeedsMaterial(vehicleMaterial, "Vehicle_Generated"))
             {
-                vehicleMaterial = CreateWireframeMaterial(
-                    new Color(0.05f, 0.1f, 0.15f, 1f),
-                    new Color(0f, 1f, 0.8f, 1f),
-                    1.0f,
-                    0.15f
-                );
-                vehicleMaterial.name = "Vehicle_Generated";
+                vehicleMaterial = CreateWireframeMaterial("Vehicle_Generated", new WireLook
+                {
+                    PanelColor = new Color(0.12f, 0.12f, 0.17f),
+                    PanelTint = 0.015f,
+                    LineThickness = 0.013f,
+                    LineBrightness = 1f,
+                    GlowReach = 0.04f,
+                    FadeSize = 0.12f
+                });
             }
 
             // Light emitters: additive glow quads on streetlights/tunnel
             // lights (vertex colors carry sodium/fluorescent hues)
-            if (lightEmitterMaterial == null)
+            if (NeedsMaterial(lightEmitterMaterial, "LightEmitter_Generated"))
             {
                 lightEmitterMaterial = CreateEmissiveMaterial(Color.white, 3.0f);
                 lightEmitterMaterial.name = "LightEmitter_Generated";
             }
         }
 
-        private Material CreateWireframeMaterial(Color baseColor, Color edgeColor, float glowIntensity, float fillAlpha = 0.08f)
+        /// <summary>
+        /// How a wireframe material looks. The colors of its lines come from
+        /// the mesh.
+        /// </summary>
+        private struct WireLook
         {
-            // Prefer the neon wireframe shader: glowing triangle edges over a
-            // dim fill, HDR output for bloom, and global-fog blending.
-            // Vertex colors carry the palette, so the wire tint stays white.
+            /// <summary>Color of the panels between the lines, where they face the sky.</summary>
+            public Color PanelColor;
+
+            /// <summary>How much of the lines' color the panels take on [0, 1].</summary>
+            public float PanelTint;
+
+            /// <summary>Width of a line (m).</summary>
+            public float LineThickness;
+
+            /// <summary>Brightness of a line. The brighter, the more bloom around it.</summary>
+            public float LineBrightness;
+
+            /// <summary>How far the glow of a line spreads over the panels (m).</summary>
+            public float GlowReach;
+
+            /// <summary>
+            /// Lines dim where one pixel covers more than this (m). Small for the
+            /// grid, which sinks into the haze, large for what the player must see
+            /// from afar.
+            /// </summary>
+            public float FadeSize;
+        }
+
+        /// <summary>
+        /// Scenes keep the materials made here, so one saved by an older version
+        /// of the game would show its old look. Those are made anew, which also
+        /// drops changes made to them in the Inspector. A material with any other
+        /// name stays.
+        /// </summary>
+        private static bool NeedsMaterial(Material material, string generatedName)
+        {
+            return material == null || material.name == generatedName;
+        }
+
+        private Material CreateWireframeMaterial(string materialName, in WireLook look)
+        {
+            // Prefer the neon wireframe shader: glowing outlines on dark panels,
+            // HDR output for bloom, and global-fog blending
             Shader neonShader = Shader.Find("Nightflow/NeonWireframe");
             if (neonShader != null)
             {
-                Material neonMat = new Material(neonShader);
+                Material neonMat = new Material(neonShader) { name = materialName };
                 neonMat.SetColor("_WireColor", Color.white);
-                neonMat.SetFloat("_GlowIntensity", glowIntensity);
-                neonMat.SetFloat("_FillAlpha", fillAlpha);
+                neonMat.SetColor("_PanelColor", look.PanelColor);
+                neonMat.SetFloat("_PanelTint", look.PanelTint);
+                neonMat.SetFloat("_FillAlpha", 1f); // Nothing shines through; a ghost's colors carry their own alpha
+                neonMat.SetFloat("_WireThickness", look.LineThickness);
+                neonMat.SetFloat("_GlowIntensity", look.LineBrightness);
+                neonMat.SetFloat("_GlowFalloff", 1f / look.GlowReach);
+                neonMat.SetFloat("_FadeSize", look.FadeSize);
                 neonMat.SetFloat("_PulseSpeed", 0.4f);
                 neonMat.SetFloat("_PulseAmount", 0.08f);
                 return neonMat;
             }
 
-            // Fallback: stock unlit shader (flat color, no wireframe glow)
+            // Fallback: a stock shader that shows the colors of the mesh (no lines, no glow)
+            Shader particleShader = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            if (particleShader != null)
+                return new Material(particleShader) { name = materialName };
+
             Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
             if (shader == null)
                 shader = Shader.Find("Unlit/Color");
@@ -320,9 +379,9 @@ namespace Nightflow.Rendering
                 return new Material(Shader.Find("Hidden/InternalErrorShader"));
             }
 
-            Material mat = new Material(shader);
-            mat.color = baseColor;
-            mat.SetColor("_EmissionColor", edgeColor * glowIntensity);
+            Material mat = new Material(shader) { name = materialName };
+            mat.color = look.PanelColor;
+            mat.SetColor("_EmissionColor", Color.white * look.LineBrightness);
 
             // Enable emission if using Standard shader
             if (shader.name.Contains("Standard"))

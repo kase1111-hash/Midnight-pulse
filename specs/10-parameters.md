@@ -322,10 +322,10 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 
 | Parameter | Value |
 |-----------|-------|
-| Segment min length | 40 m |
-| Segment max length | 120 m |
+| Segment min length | 160 m |
+| Segment max length | 240 m |
 | Tangent alpha | 0.4-0.6 |
-| Arc-length samples | 16 |
+| Arc-length samples | 256 (for evenly spaced rows) |
 
 ---
 

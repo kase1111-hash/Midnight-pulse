@@ -42,7 +42,7 @@ namespace Nightflow.Systems
                     if (SystemAPI.HasComponent<PlayerVehicleTag>(entity))
                         bodyStyle = ProceduralVehicleMeshSystem.SedanStyle;
                     else if (SystemAPI.HasComponent<EmergencyVehicleTag>(entity))
-                        bodyStyle = ProceduralVehicleMeshSystem.PoliceStyle;
+                        bodyStyle = EmergencyStyle(SystemAPI.GetComponent<SirenAudio>(entity).Type);
 
                     ecb.AddComponent(entity, new VehicleMeshData
                     {
@@ -97,6 +97,17 @@ namespace Nightflow.Systems
             finally
             {
                 ecb.Dispose();
+            }
+        }
+
+        // The body that goes with the siren
+        private static int EmergencyStyle(SirenType siren)
+        {
+            switch (siren)
+            {
+                case SirenType.Ambulance: return ProceduralVehicleMeshSystem.AmbulanceStyle;
+                case SirenType.Fire: return ProceduralVehicleMeshSystem.FireEngineStyle;
+                default: return ProceduralVehicleMeshSystem.PoliceStyle;
             }
         }
 

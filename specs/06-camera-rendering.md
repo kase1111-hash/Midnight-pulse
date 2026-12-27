@@ -81,7 +81,7 @@ Two settings scale every shake, the recoil and the rolls above: CAMERA SHAKE tur
 | Headlights | Dynamic, distance-based reflections (SSR) |
 | Streetlights | Static ambient |
 | City glow | Distant illumination from buildings |
-| Emergency strobes | Red/blue or red/white flashing |
+| Emergency light bars | Red and blue (police), red and white (ambulance), blue (fire engine) |
 | Tunnel lights | Interior focused |
 | Window lights | Procedural flickering in buildings |
 | Neon signs | Decorative city illumination |
@@ -179,19 +179,36 @@ Resolution is per side. Lines keep their width on screen at every level.
 
 ## Wireframe Rendering
 
+### Glowing Lines on Dark Panels
+Everything solid is built from dark panels with glowing outlines. A panel is one shape, flat or folded, however many triangles it takes: its outline glows, the edges between its triangles do not.
+
+- Mesh systems add panels with `WirePanels`, vehicles with `WireModel`. `MeshTriangle.LineFade` says how much each line is held back: 0 draws it in full, 1 leaves it out. Every panel draws its own half of a line, so a side without a panel behind it is drawn at double width (`WirePanels.EdgeLine`)
+- WebGL 2 has no geometry shaders, so `WireframeMeshBuilder` writes into every corner of a triangle how far it is from the nearest four lines of its panel, and `WireLines.hlsl` draws the lines from that
+- Line widths are in meters, and no full line gets thinner than a pixel and a half; fainter ones in proportion
+- The lines of the road fade where one pixel covers more than 6 cm, fainter ones earlier: the distant grid sinks into the haze instead of flickering. Vehicles and hazards hold out longer (`WireLook.FadeSize`), because the player has to see them from afar
+- Panels hide what is behind them, so the lines of near and far things do not mix. Only the ghost can be seen through
+- `ProceduralMeshRenderer` sets the look of each material: panel color, line width, brightness and glow
+- The road has no end, so the shaders of wireframes and lamps place their meshes relative to the camera (`CameraRelative.hlsl`). With absolute positions, lane markings would sink into the road and lamps into the cars tens of kilometers from the start
+
 ### Road Mesh
 - Procedural generation from spline data
-- Lane markers as separate geometry
+- The pattern is a violet grid of lane-wide squares, 3.6 m wide and about as long, with fainter lines down the middle of each lane (`RoadGrid`)
+- Its lines run only along and across the road. At speed the ones along the road stay sharp and the ones across it soften into even bands, while the slanted lines of triangles, diamonds or hexagons smear into haze and fight with the lane dashes
+- The lane dashes light up the edge of every third square in blue. Barrier posts, tunnel ribs and overpass posts stand on the same cross lines
+- Rows are spaced by distance, not by spline parameter (`SplineUtilities.EvenlySpacedParameters`), with a whole number of dashes in each segment: the grid carries on unbroken from one segment to the next
 - Support for tunnels and overpasses
 
 ### Vehicle Mesh
-- Procedural wireframe with soft-body deformation
-- Damage-responsive vertex displacement
-- Component failure visual indicators
+- Built in code from panels: `SedanModel` (the player, the ghost, traffic), `SuvModel`, `TruckModel`, `PoliceModel`, `AmbulanceModel` and `FireEngineModel`, with wheels, seats and other parts from `CarParts`
+- The siren of an emergency vehicle decides which of the last three it gets
+- Every part of the body has its outline: doors with handles, hood, trunk lid, fenders, bumpers, lamps, license plate, mirrors, wheels. Outlines are the widest lines, creases within a panel the thinnest: in the distance the thin ones go first, and the shape stays clear
+- Windows are gaps between the panels. Behind them are seats, headrests, a dashboard with a steering wheel, or cargo
+- The interior is added after the body in the same draw call. The panels of the body are solid and hide it everywhere but in the windows. It has one color of its own in every vehicle, so its lines do not mix with the outline of the car
+- Damage dents the body (`VehicleDamageVisualsSystem`). Points next to each other move together, so panels fold and stay closed where they share corners, and a wreck stays solid
 
 ### Hazard Mesh
-- Type-specific wireframe geometry
-- Severity-based visual intensity
+- Cones, tires, debris and barriers have a shape and a color each. Cones and debris are the brightest things on the road next to the lamps; barriers are about as bright as the lane dashes, tires a little darker. None of them fades with distance as the grid does
+- A crashed car is the sedan after a crash (`WreckModel`): bent, unlit and in the way
 
 ---
 

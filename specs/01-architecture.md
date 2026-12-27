@@ -20,7 +20,7 @@
 |-------------|-------------|
 | `PlayerVehicle` | Player-controlled vehicle with scoring |
 | `TrafficVehicle` | AI-driven lane-following vehicles |
-| `EmergencyVehicle` | Ambulance/police with siren and overtake behavior |
+| `EmergencyVehicle` | Police car, ambulance or fire engine with siren and overtake behavior |
 | `Hazard` | Road debris, barriers, construction |
 | `TrackSegment` | Procedural road segment (with DynamicBuffer<LaneSplinePoint>) |
 | `Lane` | Individual lane spline |

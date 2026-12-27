@@ -74,7 +74,7 @@ namespace Nightflow.Systems
                 triangles.Clear();
                 subMeshes.Clear();
 
-                GeneratePillarMesh(vertices, triangles, subMeshes, geometry.ValueRO);
+                GeneratePillar(vertices, triangles, subMeshes, geometry.ValueRO);
 
                 meshData.ValueRW.IsGenerated = true;
                 meshData.ValueRW.VertexCount = vertices.Length;
@@ -82,7 +82,10 @@ namespace Nightflow.Systems
             }
         }
 
-        private void GeneratePillarMesh(
+        /// <summary>
+        /// Generates one pillar.
+        /// </summary>
+        public static void GeneratePillar(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -160,37 +163,12 @@ namespace Nightflow.Systems
                 Color = PillarColor
             });
 
-            // Front face (0, 1, 5, 4)
-            triangles.Add(new MeshTriangle { Index = 0 });
-            triangles.Add(new MeshTriangle { Index = 5 });
-            triangles.Add(new MeshTriangle { Index = 1 });
-            triangles.Add(new MeshTriangle { Index = 0 });
-            triangles.Add(new MeshTriangle { Index = 4 });
-            triangles.Add(new MeshTriangle { Index = 5 });
-
-            // Left face (1, 2, 6, 5)
-            triangles.Add(new MeshTriangle { Index = 1 });
-            triangles.Add(new MeshTriangle { Index = 6 });
-            triangles.Add(new MeshTriangle { Index = 2 });
-            triangles.Add(new MeshTriangle { Index = 1 });
-            triangles.Add(new MeshTriangle { Index = 5 });
-            triangles.Add(new MeshTriangle { Index = 6 });
-
-            // Back face (2, 3, 7, 6)
-            triangles.Add(new MeshTriangle { Index = 2 });
-            triangles.Add(new MeshTriangle { Index = 7 });
-            triangles.Add(new MeshTriangle { Index = 3 });
-            triangles.Add(new MeshTriangle { Index = 2 });
-            triangles.Add(new MeshTriangle { Index = 6 });
-            triangles.Add(new MeshTriangle { Index = 7 });
-
-            // Right face (3, 0, 4, 7)
-            triangles.Add(new MeshTriangle { Index = 3 });
-            triangles.Add(new MeshTriangle { Index = 4 });
-            triangles.Add(new MeshTriangle { Index = 0 });
-            triangles.Add(new MeshTriangle { Index = 3 });
-            triangles.Add(new MeshTriangle { Index = 7 });
-            triangles.Add(new MeshTriangle { Index = 4 });
+            // The four sides, clockwise from outside
+            for (int side = 0; side < 4; side++)
+            {
+                int next = (side + 1) % 4;
+                WirePanels.AddQuad(triangles, side, side + 4, next + 4, next);
+            }
 
             // Add sub-mesh
             subMeshes.Add(new SubMeshRange
@@ -270,7 +248,10 @@ namespace Nightflow.Systems
             }
         }
 
-        private void GenerateBarriers(
+        /// <summary>
+        /// Generates the barriers on both sides of one segment.
+        /// </summary>
+        public static void GenerateBarriers(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -280,6 +261,10 @@ namespace Nightflow.Systems
             int lengthSegments = geometry.LengthSegments;
             float barrierHeight = geometry.BarrierHeight;
             float deckDepth = geometry.DeckDepth;
+
+            // The road's own rows, so the posts stand on the cross lines of its grid
+            var rows = new NativeArray<float>(lengthSegments + 1, Allocator.Temp);
+            SplineUtilities.EvenlySpacedParameters(spline.P0, spline.T0, spline.P1, spline.T1, rows);
 
             // 4 verts per cross-section (left-bottom, left-top, right-top, right-bottom)
             const int vertsPerSection = 4;
@@ -301,7 +286,7 @@ namespace Nightflow.Systems
 
                 for (int z = 0; z <= lengthSegments; z++)
                 {
-                    float t = z / (float)lengthSegments;
+                    float t = rows[z];
 
                     SplineUtilities.BuildFrameAtT(
                         spline.P0, spline.T0, spline.P1, spline.T1, t,
@@ -347,22 +332,23 @@ namespace Nightflow.Systems
                     });
                 }
 
-                // Left, top and right face of each length step
+                // Left, top and right face of each length step: rails along the
+                // barrier, posts on its sides, a plain top
                 for (int z = 0; z < lengthSegments; z++)
                 {
                     for (int face = 0; face < vertsPerSection - 1; face++)
                     {
-                        int baseIdx = startVert + z * vertsPerSection + face;
+                        int near = startVert + z * vertsPerSection + face;
+                        int far = near + vertsPerSection;
 
-                        triangles.Add(new MeshTriangle { Index = baseIdx });
-                        triangles.Add(new MeshTriangle { Index = baseIdx + vertsPerSection });
-                        triangles.Add(new MeshTriangle { Index = baseIdx + vertsPerSection + 1 });
-                        triangles.Add(new MeshTriangle { Index = baseIdx });
-                        triangles.Add(new MeshTriangle { Index = baseIdx + vertsPerSection + 1 });
-                        triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
+                        WirePanels.AddQuad(triangles, near, far, far + 1, near + 1,
+                            fadeBC: GetPostFade(face, isEnd: z == lengthSegments - 1),
+                            fadeDA: GetPostFade(face, isEnd: z == 0));
                     }
                 }
             }
+
+            rows.Dispose();
 
             subMeshes.Add(new SubMeshRange
             {
@@ -370,6 +356,14 @@ namespace Nightflow.Systems
                 IndexCount = triangles.Length,
                 MaterialType = 4 // Overpass material
             });
+        }
+
+        private static float GetPostFade(int face, bool isEnd)
+        {
+            if (face == 1)
+                return WirePanels.NoLine;
+
+            return isEnd ? WirePanels.EdgeLine : WirePanels.FullLine;
         }
     }
 }

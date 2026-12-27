@@ -3,6 +3,7 @@
 // car needs to sit on the road surface instead of riding above or sinking into it
 
 using NUnit.Framework;
+using Unity.Collections;
 using Unity.Mathematics;
 using Nightflow.Config;
 using Nightflow.Utilities;
@@ -10,8 +11,8 @@ using Nightflow.Utilities;
 namespace Nightflow.Tests
 {
     /// <summary>
-    /// Tests SplineUtilities.ParameterAtZ on segments shaped like the ones
-    /// TrackGenerationSystem builds (tangents half as long as the segment).
+    /// Tests SplineUtilities on segments shaped like the ones TrackGenerationSystem
+    /// builds (tangents half as long as the segment).
     /// </summary>
     [TestFixture]
     public class SplineUtilitiesTests
@@ -149,6 +150,85 @@ namespace Nightflow.Tests
                 Assert.GreaterOrEqual(t, 0f, $"Below 0 at z={i}");
                 Assert.LessOrEqual(t, 1f, $"Above 1 at z={i}");
             }
+        }
+
+        // ----- EvenlySpacedParameters: the rows of the road's grid -----
+
+        private static float[] EvenlySpaced(Segment road, int count)
+        {
+            var parameters = new NativeArray<float>(count, Allocator.Temp);
+            SplineUtilities.EvenlySpacedParameters(road.P0, road.T0, road.P1, road.T1, parameters);
+            return parameters.ToArray();
+        }
+
+        /// <summary>Length of the road between two parameters.</summary>
+        private static float Distance(Segment road, float from, float to)
+        {
+            const int steps = 50;
+            float distance = 0f;
+            for (int i = 0; i < steps; i++)
+                distance += math.distance(road.At(math.lerp(from, to, i / (float)steps)),
+                                          road.At(math.lerp(from, to, (i + 1) / (float)steps)));
+            return distance;
+        }
+
+        [TestCase(0f, 0f, 0f, 0f)]
+        [TestCase(0f, 0.05f, 0f, 0.02f)]
+        [TestCase(0.4f, -0.05f, 0.15f, -0.02f)]
+        [TestCase(-0.4f, 0.05f, -0.15f, 0f)]
+        public void EvenlySpacedParameters_AreTheSameDistanceApart(float heading, float slope, float yaw, float pitch)
+        {
+            Segment road = Road(0f, heading, slope, yaw, pitch);
+            float[] rows = EvenlySpaced(road, 58);
+            float cell = Distance(road, 0f, 1f) / 57f;
+
+            Assert.AreEqual(0f, rows[0]);
+            Assert.AreEqual(1f, rows[57]);
+            for (int i = 0; i < 57; i++)
+                Assert.AreEqual(cell, Distance(road, rows[i], rows[i + 1]), cell * 0.01f, $"Row {i}");
+        }
+
+        [Test]
+        public void EvenlySpacedParameters_BrokenSpline_StaysOnTheSpline()
+        {
+            Segment broken = Road();
+            broken.P1 = float.NaN;
+
+            foreach (float t in EvenlySpaced(broken, 5))
+                Assert.That(t, Is.InRange(0f, 1f));
+        }
+
+        [Test]
+        public void EvenlySpacedParameters_CorrectsEvenSteps()
+        {
+            // Even steps in t make cells of all lengths
+            Segment road = Road();
+            Assert.Greater(Distance(road, 28f / 57f, 29f / 57f), 2f * Distance(road, 0f, 1f / 57f));
+
+            float[] rows = EvenlySpaced(road, 58);
+            float atTheJoint = Distance(road, rows[0], rows[1]);
+            Assert.AreEqual(atTheJoint, Distance(road, rows[28], rows[29]), atTheJoint * 0.01f);
+        }
+
+        [Test]
+        public void EvenlySpacedParameters_FewOrNone()
+        {
+            Segment road = Road();
+
+            CollectionAssert.IsEmpty(EvenlySpaced(road, 0));
+            CollectionAssert.AreEqual(new[] { 0f }, EvenlySpaced(road, 1));
+            CollectionAssert.AreEqual(new[] { 0f, 1f }, EvenlySpaced(road, 2));
+        }
+
+        [Test]
+        public void EvenlySpacedParameters_NoLength_NeverLeavesTheRange()
+        {
+            float[] rows = EvenlySpaced(default, 5);
+
+            Assert.AreEqual(0f, rows[0]);
+            Assert.AreEqual(1f, rows[4]);
+            foreach (float row in rows)
+                Assert.That(row, Is.InRange(0f, 1f));
         }
     }
 }

@@ -46,7 +46,7 @@ src/
 ├── Save/               # Save/load system
 ├── UI/                 # UI controllers and canvas
 ├── Editor/             # Setup wizard, editor tools
-└── Utilities/          # SplineUtilities, logging, validation
+└── Utilities/          # SplineUtilities, vehicle models, road grid, logging, validation
 
 specs/                  # Technical specification documents (11 files)
 build/                  # Build scripts (build.ps1, build.bat, installer.iss)
@@ -156,6 +156,9 @@ public partial struct MySystem : ISystem
 
 **Rendering:**
 - `src/Systems/Presentation/WireframeRenderSystem.cs` - Visual style
+- `src/Rendering/ProceduralMeshRenderer.cs` - Draws the road, vehicles and hazards; look of each material
+- `src/Utilities/WireModel.cs`, `src/Utilities/CarParts.cs` - Building blocks of the vehicle models (`SedanModel`, `SuvModel`, ...)
+- `src/Utilities/RoadGrid.cs` - Pattern of the road
 - `src/Systems/Presentation/ReflectionSystem.cs` - Screen-space reflections and light bounce
 - `src/Systems/Presentation/CameraSystem.cs` - Chase camera
 
@@ -301,7 +304,7 @@ public struct WeatherAffectedTag : IComponentData { }
 7. **Query Arity:** `SystemAPI.Query` takes at most 7 type arguments; fetch extra components with `SystemAPI.GetComponent(entity)` and never put zero-sized tags in `RefRO`/`RefRW`
 8. **No Terminal Velocity:** Nothing caps or drags the player's speed (`GameConstants.MaxForwardSpeed` is a reference value, not a limit). Runs end when the momentum outruns the grip; tune difficulty through `VehicleDynamics`, never with a speed clamp
 9. **Frame-Rate Independence:** Integrate vehicle motion with `VehicleDynamics.SubSteps` and smooth with `VehicleDynamics.Damp` (exponential), never `lerp(a, b, k * dt)` or a position step that multiplies `dt` twice
-10. **WebGL 2 Is a Target:** No geometry or compute shaders, no threads; wireframe edges are baked into the mesh by `WireframeMeshBuilder`. Build with `build/build-webgl.sh`
+10. **WebGL 2 Is a Target:** No geometry or compute shaders, no threads; the glowing lines are baked into the mesh by `WireframeMeshBuilder`. Build shapes from panels with `WirePanels` (vehicles with `WireModel`), so that only outlines glow and not every triangle. Build with `build/build-webgl.sh`
 11. **Solid Cars:** `VehicleCollisionSystem` applies the rules in `VehicleContact`; traffic must leave the player a way through (`WayThrough`)
 
 ## Game Flow (who drives, who scores)
