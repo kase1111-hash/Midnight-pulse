@@ -190,7 +190,7 @@ namespace Nightflow.Systems
             {
                 CurrentLane = lane,
                 TargetLane = lane,
-                MagnetStrength = 12f,
+                MagnetStrength = 1f,
                 LateralOffset = laneOffset,
                 SplineParameter = 0f
             });

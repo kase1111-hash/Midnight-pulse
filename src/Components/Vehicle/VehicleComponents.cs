@@ -95,6 +95,12 @@ namespace Nightflow.Components
         /// Read by GameStateSystem to hand control back to the player.
         /// </summary>
         public bool HumanInputDetected;
+
+        /// <summary>
+        /// The human's steering in that frame (-1 to 1), so that the tap that
+        /// takes the wheel already steers.
+        /// </summary>
+        public float HumanSteer;
     }
 
     /// <summary>
@@ -126,8 +132,8 @@ namespace Nightflow.Components
 
         /// <summary>
         /// Programmatic lane change request (set by AutopilotSystem).
-        /// Consumed by SteeringSystem the next time it runs, which applies the
-        /// same blocked-lane checks as a steering-triggered change and gives it
+        /// Consumed by SteeringSystem the next time it runs, which starts it
+        /// unless somebody is in the way (WayThrough.BlocksChange) and gives it
         /// the autopilot's lane-change time; a refused request is simply made
         /// again by AutopilotSystem the next frame.
         /// </summary>
@@ -150,7 +156,10 @@ namespace Nightflow.Components
         /// </summary>
         public bool Steered;
 
-        /// <summary>Lane a steered change ends in; may be further on than TargetLane.</summary>
+        /// <summary>
+        /// Lane a steered change ends in, or the car waits to get to; may be
+        /// further on than TargetLane.
+        /// </summary>
         public int GoalLane;
 
         /// <summary>Way the player holds the wheel past the lane-change threshold: -1, 0, +1.</summary>
@@ -173,6 +182,12 @@ namespace Nightflow.Components
         /// from PlayerSteering.MaxRoadOffset inwards). The car stops short of it.
         /// </summary>
         public float2 Taken;
+
+        /// <summary>
+        /// How far beside the middle of its lane the car rests, to make room for
+        /// an emergency vehicle (m, + = right). Set by LaneMagnetismSystem.
+        /// </summary>
+        public float Yield;
     }
 
     /// <summary>

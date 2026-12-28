@@ -226,6 +226,15 @@ namespace Nightflow.Systems
                                 : 0f;
                             gameState.ValueRW.PlayerControlActive = true;
 
+                            // InputSystem has left the wheel straight for the
+                            // autopilot, and by the next frame a tap may be over
+                            if (SystemAPI.HasComponent<PlayerInput>(entity))
+                            {
+                                PlayerInput input = SystemAPI.GetComponent<PlayerInput>(entity);
+                                input.Steer = autopilot.ValueRO.HumanSteer;
+                                SystemAPI.SetComponent(entity, input);
+                            }
+
                             if (!scoreSession.ValueRO.Active)
                             {
                                 // No run in progress (boot or post-crash): the moment

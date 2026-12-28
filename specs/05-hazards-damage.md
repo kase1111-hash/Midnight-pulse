@@ -124,7 +124,7 @@ Handling penalties are continuous, not binary.
 | Effect | Formula |
 |--------|---------|
 | Steering Response | `k_steer <- k_steer x (1 - 0.4 x D_front)` |
-| Magnetism Reduction | `m <- m x (1 - 0.5 x D_side)`; the driver's hands move the car sideways up to 15% slower |
+| Magnetism Reduction | `m <- m x (1 - 0.5 x D_side)`; the driver's hands have up to 15% less sideways acceleration (a dodge takes 5-8% longer) |
 | Drift Stability Loss | `k_slip <- k_slip x (1 + 0.6 x D_rear)` |
 
 The car becomes sloppier and harder to recover, but still driveable.

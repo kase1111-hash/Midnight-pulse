@@ -183,6 +183,7 @@ namespace Nightflow.Systems
                         new float2(VehicleContact.PlayerHalfWidth, VehicleContact.PlayerHalfLength), yaw);
                     int driversSide = PlayerSteering.DriversSide(steeringState.ValueRO, laneFollower.ValueRO);
                     float sideSpeed = PlayerSteering.FullSideSpeed(mySpeed, grip, driversSide, quickness);
+                    float startTime = PlayerSteering.StartTime(sideSpeed, velocity.ValueRO.Lateral, grip, driversSide);
 
                     for (int i = 0; i < others.Length; i++)
                     {
@@ -190,9 +191,9 @@ namespace Nightflow.Systems
                         body.Along = others[i].Z - myZ;
                         body.Closing = mySpeed - others[i].Speed;
                         PlayerSteering.KeepClear(ref room, body, laneFollower.ValueRO.LateralOffset, halfSize,
-                            laneFollower.ValueRO.CurrentLane, sideSpeed, driversSide);
+                            laneFollower.ValueRO.CurrentLane, sideSpeed, startTime, driversSide);
                     }
-                    PlayerSteering.PushPast(ref room, driversSide);
+                    PlayerSteering.PushPast(ref room, laneFollower.ValueRO.LateralOffset, halfSize, driversSide);
                 }
 
                 steeringState.ValueRW.Taken = new float2(

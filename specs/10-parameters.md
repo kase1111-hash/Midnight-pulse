@@ -84,12 +84,14 @@ The driver's hands move the car while the player drives (spec 02).
 | Going home after a lean | 4 m/s |
 | A lane crossed with the wheel held | half the speed in its middle, let go from 0.6 to 1.5 m past it |
 | Furthest ahead of the car | 2 lanes |
-| A press the other way | back to the lane the car came from; to the one beyond it within a quarter of a lane of its middle |
+| A press the other way | back to the lane the car came from; to the one beyond it within a quarter of a lane of its middle, or within half a lane while the car only waits for room; also if something comes up in the lane it came from in less than 1 s (2 s while it only waits) and it gets across in front of it |
 | Furthest from the centre line | 6.0 m |
-| A tap waits for room | 0.6 s, up to 1.5 s if the gap opens by then |
+| A tap waits for room | 0.6 s, up to 1.5 s if the gap opens by then, and while something in the car's own path is less than 2 s ahead |
 | Air to others | 0.25 m beside, 0.5 m in front and behind |
-| Look-ahead away from the driver's side, and for whoever comes from behind | 1.2 s |
-| Pushing past a traffic car | when something it closes in on at more than 8 m/s is less than 1 s ahead, and the gap would open less than 0.35 s before that; at least 0.3 m of doors against doors |
+| Look-ahead away from the driver's side, and for whoever comes from behind | 1.2 s; 2 s for what the car drives up to at more than 8 m/s |
+| Time to get across | the way at full sideways speed, 0.05 s to answer the wheel, and what is lost until the car goes that fast |
+| Nose straight again | 0.4 s after the car has moved over |
+| Pushing past a traffic car | when something it closes in on at more than 8 m/s is less than 1 s ahead, the car cannot get clear of it in the room there is, and the gap would open less than 0.35 s before that; at least 0.3 m of doors against doors |
 | Handbrake | takes a lane change under way out of the driver's hands from 0.3 rad (17°) of yaw |
 
 ---

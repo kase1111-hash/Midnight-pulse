@@ -120,6 +120,23 @@ namespace Nightflow.Tests
         }
 
         [Test]
+        public void SlowCar_DoesNotMoveSideways()
+        {
+            // At a steeper angle than this it would look as if it slid
+            foreach (float speed in new[] { 8f, 12f, 20f })
+            {
+                float fastest = 0f;
+                new SteeredCar(speed).Until(c =>
+                {
+                    fastest = math.max(fastest, c.Lateral.Velocity);
+                    return c.Time > 2f;
+                }, Key(1));
+                Assert.Less(fastest, 0.25f * speed + 0.05f, $"{speed} m/s");
+                Assert.Greater(fastest, 0.2f * speed, $"{speed} m/s");
+            }
+        }
+
+        [Test]
         public void Stick_PushedGently_TakesTheCarOverGently()
         {
             float slow = new SteeredCar(60f).Until(c => c.From(1) > 3.3f, t => t < 0.2f ? 0.4f : 0f);
@@ -257,6 +274,169 @@ namespace Nightflow.Tests
             }
         }
 
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void OtherKey_BringsTheCarBack_BehindSomebodySlower(float speed)
+        {
+            // More than a second behind them: as on the way out, what comes in
+            // that lane is up to the driver
+            float Back(SteeredCar car)
+            {
+                car.Tap(1).Wait(0.35f);
+                Assert.Greater(car.From(1), 1.8f);
+                float seconds = car.Until(c => c.From(1) < 0.4f, Key(-1));
+                Assert.AreEqual(1, car.Steering.GoalLane);
+                return seconds;
+            }
+
+            var behind = new SteeredCar(speed);
+            behind.Others.Add(Somebody(1, 55f, 20f));
+            Assert.AreEqual(Back(new SteeredCar(speed)), Back(behind), 0.001f);
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void OtherKey_WithSomethingRightAhead_NeverMeansInFrontOfIt(float speed)
+        {
+            // Home is where it stands. Regression: the car went back there. Now it
+            // goes on to the lane beyond, or waits beside it until it is past
+            float latest = speed > 80f ? 1.2f : speed > 60f ? 0.8f : 0.7f;
+            foreach (bool beside in new[] { false, true })
+            {
+                foreach (float halfWidth in new[] { 0.25f, 0.6f })
+                {
+                    foreach (float between in new[] { 0.05f, 0.15f, 0.25f, 0.35f })
+                    {
+                        for (float before = latest; before < 1.25f; before += 0.1f)
+                        {
+                            foreach (int direction in new[] { -1, 1 })
+                            {
+                                int lane = direction > 0 ? 1 : 2;
+                                float along = (0.1f + between + before) * speed + VehicleContact.PlayerHalfLength + halfWidth;
+                                var car = new SteeredCar(speed, lane);
+                                car.Others.Add(Hazard(along, speed, PlayerSteering.LaneCentre(lane), halfWidth));
+                                if (beside)
+                                    car.Others.Add(Somebody(lane + direction));
+                                car.Tap(direction).Wait(between).Tap(-direction).Wait(2.5f);
+
+                                string what = $"{halfWidth} m, {direction}, back after {between} s, {before} s before it" +
+                                              (beside ? ", somebody beside" : "");
+                                Assert.IsFalse(car.HitHazard, what);
+                                Assert.AreNotEqual(lane + direction, car.Lanes.CurrentLane, what);
+                                if (before > 1.05f && between < 0.3f)
+                                    Assert.AreEqual(lane - direction, car.Lanes.CurrentLane, what);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void OtherKey_BesideTheCone_IsHomeOnceItIsPast(float speed)
+        {
+            // Too early, and no time to get across in front of it
+            foreach (float before in new[] { 0.1f, 0.2f, 0.3f })
+            {
+                var car = new SteeredCar(speed);
+                float seconds = 0.45f + before;
+                car.Others.Add(Hazard(seconds * speed + 2.45f, speed, PlayerSteering.LaneCentre(1), 0.25f));
+                car.Tap(1).Wait(0.35f).Tap(-1).Wait(2f);
+                Assert.IsFalse(car.HitHazard, $"{before} s before it");
+                Assert.AreEqual(1, car.Lanes.CurrentLane, $"{before} s before it");
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void OtherKey_WhileItWaitsFarOver_IsTheLaneBeyondTheCone(float speed)
+        {
+            // The one beside keeps to the far side of their lane: the car waits
+            // for them more than half a lane over. Regression: the other key only
+            // brought it home, in front of the cone
+            foreach (int first in new[] { -1, 1 })
+            {
+                for (float before = speed > 60f ? 1.2f : 0.8f; before < 1.75f; before += 0.1f)
+                {
+                    int home = first > 0 ? 1 : 2;
+                    var car = new SteeredCar(speed, home);
+                    SideObstacle beside = Somebody(home + first);
+                    beside.Offset = beside.GoalOffset = beside.Offset + 0.6f * first;
+                    car.Others.Add(beside);
+                    car.Others.Add(Hazard((0.8f + before) * speed + 2.45f, speed, PlayerSteering.LaneCentre(home), 0.25f));
+                    car.Hold(first, 0.8f);
+                    Assert.Greater(car.From(home) * first, 0.5f * GameConstants.LaneWidth);
+                    Assert.IsFalse(car.Steering.ChangingLanes);
+
+                    string what = $"{first}, {before} s before it";
+                    car.Tap(-first).Wait(before + 1f);
+                    Assert.IsFalse(car.HitHazard, what);
+                    Assert.AreEqual(home - first, car.Lanes.CurrentLane, what);
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void OtherKey_AwayFromTheCone_IsTheLaneItCameFrom(float speed)
+        {
+            // The cone is on the side the car was going to
+            foreach (int first in new[] { -1, 1 })
+            {
+                for (float before = speed > 60f ? 1f : 0.7f; before < 1.35f; before += 0.1f)
+                {
+                    int home = first > 0 ? 1 : 2;
+                    var car = new SteeredCar(speed, home);
+                    float cone = PlayerSteering.LaneCentre(home) + 2.1f * first;
+                    car.Others.Add(Hazard((0.4f + before) * speed + 2.45f, speed, cone, 0.25f));
+                    car.Tap(first).Wait(0.3f).Tap(-first).Wait(2f);
+                    Assert.IsFalse(car.HitHazard, $"{before} s before it");
+                    Assert.AreEqual(home, car.Lanes.CurrentLane, $"{before} s before it");
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void OtherKey_InAnOuterLane_WaitsForTheConeToPass(float speed)
+        {
+            // There is no lane beyond it. Regression: the car went home in front of it
+            foreach (int lane in new[] { 0, 3 })
+            {
+                int inward = lane == 0 ? 1 : -1;
+                foreach (float between in new[] { 0.3f, 0.4f })
+                {
+                    for (float before = 0.2f; before < 1.05f; before += 0.1f)
+                    {
+                        var car = new SteeredCar(speed, lane);
+                        float seconds = 0.1f + between + before;
+                        car.Others.Add(Hazard(seconds * speed + 2.45f, speed, PlayerSteering.LaneCentre(lane), 0.25f));
+                        car.Tap(inward).Wait(between).Tap(-inward).Wait(before + 1.2f);
+
+                        string what = $"lane {lane}, back after {between} s, {before} s before it";
+                        Assert.IsFalse(car.HitHazard, what);
+                        Assert.AreEqual(0f, car.From(lane), 0.1f, what);
+                    }
+                }
+
+                // Far ahead it is no reason to wait
+                var early = new SteeredCar(speed, lane);
+                early.Others.Add(Hazard(2.2f * speed, speed, PlayerSteering.LaneCentre(lane), 0.25f));
+                early.Tap(inward).Wait(0.3f);
+                Assert.Less(early.Until(c => c.From(lane) * inward < 0.4f, Key(-inward, 0.1f)), 1.1f, "home at once");
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void OtherKey_InAnOuterLane_NeverMeansOffTheRoad(float speed)
+        {
+            // Still in front of the cone when it turns back
+            foreach (float between in new[] { 0.05f, 0.1f, 0.2f })
+            {
+                var car = new SteeredCar(speed, 0);
+                car.Others.Add(Hazard(0.9f * speed, speed, PlayerSteering.LaneCentre(0), 0.25f));
+                car.Tap(1).Wait(between).Tap(-1).Wait(2f);
+                Assert.AreEqual(0, car.Lanes.CurrentLane, $"{between} s");
+                Assert.AreEqual(0f, car.From(0), 0.02f, $"{between} s");
+                Assert.Greater(car.MinOffset, PlayerSteering.LaneCentre(0) - 0.05f, $"{between} s");
+            }
+        }
+
         [Test]
         public void WrongKey_PutRightAtOnce_GoesTheOtherWay()
         {
@@ -362,6 +542,89 @@ namespace Nightflow.Tests
             Assert.AreEqual(0f, car.From(1), 0.01f);
         }
 
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void TwoTaps_BesideSomebody_AreTwoLanes(float speed)
+        {
+            // Regression: the car waited for room, and the second tap was lost
+            foreach (float along in new[] { -1f, 3f, 8f })
+            {
+                foreach (float pause in new[] { 0.05f, 0.25f })
+                {
+                    var car = new SteeredCar(speed, 0);
+                    car.Others.Add(Somebody(1, along, 12f));
+                    car.Tap(1).Wait(pause).Tap(1).Wait(3f);
+                    string what = $"{along} m ahead, {pause} s apart";
+                    Assert.AreEqual(2, car.Lanes.CurrentLane, what);
+                    Assert.AreEqual(0f, car.From(2), 0.02f, what);
+                    Assert.Greater(car.LeastGap, 0.15f, what);
+
+                    // Thought better of it while the car waits: back where it came from
+                    car = new SteeredCar(speed, 0);
+                    car.Others.Add(Somebody(1, math.min(along, 3f)));
+                    car.Tap(1).Wait(pause).Tap(1).Wait(0.1f).Tap(-1).Wait(3f);
+                    Assert.AreEqual(0, car.Lanes.CurrentLane, what);
+                    Assert.AreEqual(0f, car.From(0), 0.02f, what);
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void SomebodyOnOneSide_ThenTheOtherKey_IsTheLaneOnTheOtherSide(float speed)
+        {
+            // Regression: the car only came back to the middle of its lane, in
+            // front of the cone, and it took a third press to get away
+            foreach (int first in new[] { -1, 1 })
+            {
+                foreach (float held in new[] { 0.1f, 0.3f, 1f })
+                {
+                    foreach (float pause in new[] { 0f, 0.05f, 0.3f })
+                    {
+                        // Already leaning on it, or still on the way over to it
+                        var car = new SteeredCar(speed);
+                        car.Others.Add(Somebody(1 + first));
+                        car.Hold(first, held).Wait(pause);
+                        float seconds = car.Until(c => c.From(1) * -first > ClearOfACone, Key(-first, 0.1f));
+                        string what = $"{first}, held {held} s, {pause} s later";
+                        Assert.Less(seconds, 0.75f, what);
+                        Assert.AreEqual(1 - first, car.Wait(2f).Lanes.CurrentLane, what);
+                        Assert.AreEqual(0f, car.From(1 - first), 0.02f, what);
+                        Assert.Greater(car.LeastGap, 0f, what);
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void HeldUpOnTheWayAcrossTwoLanes_ItGoesOnToTheSecond()
+        {
+            var car = new SteeredCar(60f, 0);
+            car.Hold(1f, 2f * Dt).Wait(2f * Dt).Hold(1f, 2f * Dt);
+            Assert.AreEqual(2, car.Steering.GoalLane);
+            Assert.IsTrue(car.Steering.ChangingLanes);
+
+            car.Others.Add(Somebody(1, 3f, 12f));
+            car.Wait(0.2f);
+            Assert.IsFalse(car.Steering.ChangingLanes, "it waits");
+            car.Wait(3f);
+            Assert.AreEqual(2, car.Lanes.CurrentLane);
+            Assert.Greater(car.LeastGap, 0.15f);
+        }
+
+        [Test]
+        public void TapBesideSomebodyWhoStays_IsGivenUpSoon()
+        {
+            foreach (float speed in PlayedSpeeds)
+            {
+                var car = new SteeredCar(speed);
+                car.Others.Add(Somebody(2));
+                car.Tap(1).Wait(0.45f);
+                Assert.AreEqual(1, car.Steering.WishDirection, $"{speed} m/s: it waits");
+                car.Wait(0.15f);
+                Assert.AreEqual(0, car.Steering.WishDirection, $"{speed} m/s: not for long");
+                Assert.AreEqual(0f, car.Wait(1f).From(1), 0.05f, $"{speed} m/s");
+            }
+        }
+
         [Test]
         public void LeaningOnSomebody_IsForgottenWithTheKey()
         {
@@ -442,7 +705,7 @@ namespace Nightflow.Tests
                 {
                     var car = new SteeredCar(speed);
                     car.Others.Add(Somebody(2, along, closing));
-                    car.Tap(1).Wait(0.65f);
+                    car.Tap(1).Wait(0.75f);
                     Assert.Greater(car.LeastGap, 0.1f, $"{along} m ahead, {closing} m/s slower");
                 }
             }
@@ -467,6 +730,11 @@ namespace Nightflow.Tests
                 car.Tap(1).Wait(1.05f);
                 Assert.Greater(car.LeastGap, 0.15f, $"{behind} m behind");
             }
+
+            // One and a half seconds are enough to go first
+            car = new SteeredCar(45f);
+            car.Others.Add(Somebody(2, -28.7f, -16f, traffic: false));
+            Assert.Less(car.Until(c => c.From(1) > 1.8f, Key(1)), 0.45f);
         }
 
         [Test]
@@ -486,6 +754,30 @@ namespace Nightflow.Tests
             }
         }
 
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void StartTime_IsWhatTheCarReallyLoses(float speed)
+        {
+            float grip = VehicleDynamics.GripLimit(speed, 1f, false, 1f, false, false, false);
+            SideGrip sideGrip = PlayerSteering.Grip(speed, grip, 0f, 0f, 1f);
+            foreach (int direction in new[] { -1, 1 })
+            {
+                float full = PlayerSteering.FullSideSpeed(speed, sideGrip, direction, 0f);
+                foreach (float share in new[] { -1f, -0.5f, 0f, 0.5f, 1f })
+                {
+                    var car = new SteeredCar(speed, direction > 0 ? 1 : 2);
+                    int lane = car.Lanes.CurrentLane;
+                    car.Lateral.Velocity = share * full * direction;
+                    float seconds = car.Until(c => c.From(lane) * direction > 1.7f, Key(direction));
+                    float startTime = PlayerSteering.StartTime(full, share * full * direction, sideGrip, direction);
+                    Assert.AreEqual(seconds - 1.7f / full, startTime, 0.06f, $"{direction}, {share} of the full speed");
+                }
+            }
+
+            // In a bend the car gets going quicker to its outside
+            var bend = new SideGrip { Left = 20f, Right = 40f };
+            Assert.Greater(PlayerSteering.StartTime(8f, 0f, bend, -1), PlayerSteering.StartTime(8f, 0f, bend, 1) + 0.05f);
+        }
+
         [Test]
         public void Room_IsNeverLessThanTheCarHas()
         {
@@ -496,7 +788,7 @@ namespace Nightflow.Tests
                 SideRoom room = PlayerSteering.OpenRoad(offset);
                 SideObstacle other = Somebody(1);
                 other.Offset = other.GoalOffset = offset + side * 1.85f;
-                PlayerSteering.KeepClear(ref room, other, offset, new float2(0.9f, 2.2f), 1, 8f, side);
+                PlayerSteering.KeepClear(ref room, other, offset, new float2(0.9f, 2.2f), 1, 8f, 0.15f, side);
                 Assert.AreEqual(offset, side > 0 ? room.Right : room.Left, 1e-4f);
                 Assert.Greater(math.abs((side > 0 ? room.Left : room.Right) - offset), 2f, "the other side is free");
             }
@@ -529,6 +821,144 @@ namespace Nightflow.Tests
             Assert.Greater(car.Hold(1f, 0.05f).Lanes.TargetLane, 1);
         }
 
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void WreckFurtherAhead_AnEarlyTapGetsPastItToo(float speed)
+        {
+            // Regression: a tap more than a second before the wreck waited for
+            // the one beside, gave up and drove into it
+            for (float seconds = 0.6f; seconds < 2.45f; seconds += 0.1f)
+            {
+                foreach (float along in new[] { -2f, 0f, 3f })
+                {
+                    SteeredCar car = Trapped(speed, seconds, traffic: true);
+                    SideObstacle beside = car.Others[0];
+                    beside.Along = along;
+                    car.Others[0] = beside;
+                    car.Tap(1).Wait(seconds + 0.3f);
+                    Assert.IsFalse(car.HitHazard, $"{seconds} s before, {along} m");
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void ConeAheadAndSomebodyBeside_TheCarFitsBetweenThem(float speed)
+        {
+            // Regression: it rubbed doors although there was room for it. Only
+            // where it gets too tight for that, a rub is better than a hit
+            foreach (float offset in new[] { -0.3f, 0f, 0.2f })
+            {
+                foreach (float held in new[] { 0.1f, 0.4f })
+                {
+                    for (float seconds = speed > 60f ? 0.8f : 0.7f; seconds < 2.45f; seconds += 0.1f)
+                    {
+                        var car = new SteeredCar(speed);
+                        car.Others.Add(Somebody(2));
+                        car.Others.Add(Hazard(seconds * speed + 2.45f, speed, PlayerSteering.LaneCentre(1) + offset,
+                            new float2(0.25f, 0.25f)));
+                        car.Hold(1f, held).Wait(seconds + 0.5f);
+                        string what = $"{seconds} s before, {offset} m, key held {held} s";
+                        Assert.IsFalse(car.HitHazard, what);
+                        Assert.Greater(car.LeastGap, 0f, what);
+                    }
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void SomebodyBeside_HalfASecondIsEnoughToDodge(float speed)
+        {
+            // Rubbing doors if it has to. The car's nose turns on the way over,
+            // and is straight again only a while after
+            foreach (float halfWidth in new[] { 0.25f, 0.35f, 0.6f })
+            {
+                foreach (float offset in new[] { -0.3f, -0.1f, 0.1f, 0.25f })
+                {
+                    foreach (float along in new[] { -3f, 0f, 3f })
+                    {
+                        for (float seconds = speed > 80f ? 0.8f : 0.5f; seconds < 1.55f; seconds += 0.1f)
+                        {
+                            var car = new SteeredCar(speed);
+                            car.Others.Add(Somebody(2, along));
+                            car.Others.Add(Hazard(seconds * speed + VehicleContact.PlayerHalfLength + halfWidth, speed,
+                                PlayerSteering.LaneCentre(1) + offset, halfWidth));
+                            car.Tap(1).Wait(seconds + 0.5f);
+                            Assert.IsFalse(car.HitHazard, $"{halfWidth} m, {offset} m, {along} m, {seconds} s before it");
+                        }
+                    }
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void ClearOfTheConeButForTheNose_TheCarWaitsForItToPass(float speed)
+        {
+            // Its sides are clear of the cone, its nose is still turned
+            float home = PlayerSteering.LaneCentre(1);
+            float offset = home + ClearOfACone + 0.05f;
+            var halfSize = new float2(VehicleContact.PlayerHalfWidth + 0.2f, VehicleContact.PlayerHalfLength);
+
+            SideRoom Room(float seconds)
+            {
+                SideRoom room = PlayerSteering.OpenRoad(offset);
+                SideObstacle cone = Hazard(seconds * speed + 2.45f, speed, home, 0.25f);
+                PlayerSteering.KeepClear(ref room, cone, offset, halfSize, 1, 6f, 0.15f, -1);
+                return room;
+            }
+
+            Assert.AreEqual(offset, Room(0.4f).Left, 1e-4f, "no time to get across in front of it");
+            Assert.AreEqual(-PlayerSteering.MaxRoadOffset, Room(0.9f).Left, "time enough");
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void ClearOfACone_TheCarDoesNotGoBackInFrontOfIt(float speed)
+        {
+            // Tapped or let go early: the car stays beside the one in the next
+            // lane until it is past the cone. Regression: it came home by itself
+            // and hit it
+            foreach (float held in new[] { 0.1f, 0.35f, 0.7f })
+            {
+                for (float seconds = 1.2f; seconds < 2.45f; seconds += 0.1f)
+                {
+                    var car = new SteeredCar(speed);
+                    car.Others.Add(Somebody(2));
+                    car.Others.Add(Hazard(seconds * speed + 2.45f, speed, PlayerSteering.LaneCentre(1), new float2(0.25f, 0.25f)));
+                    car.Hold(1f, held).Wait(seconds - held);
+                    string what = $"{seconds} s before, key held {held} s";
+                    Assert.IsFalse(car.Wait(0.3f).HitHazard, what);
+                    Assert.Greater(car.LeastGap, 0f, what);
+                    Assert.AreEqual(0f, car.Wait(2f).From(1), 0.02f, $"{what}: home afterwards");
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void KeyLetGoBeforeTheWreck_TheDodgeGoesOn(float speed)
+        {
+            // Regression: held longer than a tap and let go, it was forgotten at
+            // once, and the car came back in front of what it was dodging
+            foreach (float held in new[] { 0.3f, 0.5f, 0.8f })
+            {
+                for (float seconds = 1.5f; seconds < 1.95f + held; seconds += 0.1f)
+                {
+                    SteeredCar car = Trapped(speed, seconds, traffic: true);
+                    car.Hold(1f, held).Wait(seconds + 0.3f - held);
+                    Assert.IsFalse(car.HitHazard, $"{seconds} s before, key held {held} s");
+                }
+            }
+        }
+
+        [Test]
+        public void ConeInFrontOfAWreck_TheRoomForTheConeIsNotEnough()
+        {
+            foreach (float speed in PlayedSpeeds)
+            {
+                SteeredCar car = Trapped(speed, 1.1f, traffic: true);
+                car.Others.Add(Hazard(0.7f * speed + 2.45f, speed, PlayerSteering.LaneCentre(1), new float2(0.25f, 0.25f)));
+                car.Tap(1).Wait(1.5f);
+                Assert.IsFalse(car.HitHazard, $"{speed} m/s");
+            }
+        }
+
         [TestCase(45f)]
         [TestCase(60f)]
         [TestCase(75f)]
@@ -543,6 +973,20 @@ namespace Nightflow.Tests
                 car.Others.Add(Somebody(2, 0f, closing));
                 car.Others.Add(Hazard(impact * speed + 4.6f, speed, PlayerSteering.LaneCentre(1), new float2(1f, 2.4f)));
                 Assert.Less(car.Until(c => c.From(1) > 1.95f, Key(1)), impact, $"{closing} m/s slower");
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void PushingPast_TheOtherKeyIsTheFreeSide(float speed)
+        {
+            // Towards the car beside first, then to the side where nobody is.
+            // Regression: that brought the car home, in front of the wreck
+            for (float seconds = 0.8f; seconds < 1.05f; seconds += 0.05f)
+            {
+                SteeredCar car = Trapped(speed, 0.45f + seconds, traffic: true);
+                car.Tap(1).Wait(0.35f).Tap(-1).Wait(2f);
+                Assert.IsFalse(car.HitHazard, $"{seconds} s before it");
+                Assert.Less(car.Lanes.CurrentLane, 2, $"{seconds} s before it");
             }
         }
 
@@ -665,6 +1109,26 @@ namespace Nightflow.Tests
                 Assert.Greater(held.Lanes.CurrentLane, 1);
                 Assert.Less(held.MaxUsage, tapped + 0.05f, $"{speed} m/s");
                 Assert.IsFalse(held.LostControl);
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void MakingRoomForASiren_TheLaneChangeStillEnds(float speed)
+        {
+            // The car comes to rest beside the middle of its lane. Regression: it
+            // stayed in both lanes for the siren, which then never came past
+            foreach (float push in new[] { -VehicleDynamics.MaxYieldOffset, VehicleDynamics.MaxYieldOffset })
+            {
+                foreach (float held in new[] { 0.1f, 0.45f })
+                {
+                    var car = new SteeredCar(speed) { YieldRequest = push };
+                    car.Wait(0.3f).Hold(1f, held);
+                    float seconds = held + car.Until(c => !c.Steering.ChangingLanes, Key(0));
+                    string what = $"pushed {push} m, key held {held} s";
+                    Assert.Less(seconds, 1f, what);
+                    Assert.AreEqual(2, car.Lanes.CurrentLane, what);
+                    Assert.AreEqual(push, car.Wait(1f).From(2), 0.05f, what);
+                }
             }
         }
 

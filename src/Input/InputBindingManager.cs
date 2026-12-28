@@ -234,15 +234,7 @@ namespace Nightflow.Input
         /// </summary>
         public bool IsActionDown(InputAction action)
         {
-            var keys = keyboardBindings?.GetBinding(action);
-            if (keys != null &&
-                (WentDown(keys.GetPrimaryKeyCode()) ||
-                 WentDown(keys.GetAlternateKeyCode())))
-            {
-                return true;
-            }
-
-            return GamepadButtons.WentDown(GetGamepadButton(action));
+            return KeyWentDown(action) || GamepadButtons.WentDown(GetGamepadButton(action));
         }
 
         /// <summary>
@@ -289,6 +281,14 @@ namespace Nightflow.Input
                     IsHeld(keys.GetAlternateKeyCode()));
         }
 
+        private bool KeyWentDown(InputAction action)
+        {
+            var keys = keyboardBindings?.GetBinding(action);
+            return keys != null &&
+                   (WentDown(keys.GetPrimaryKeyCode()) ||
+                    WentDown(keys.GetAlternateKeyCode()));
+        }
+
         private string GetGamepadButton(InputAction action)
         {
             return gamepadBindings?.GetBinding(action)?.GamepadButton;
@@ -323,7 +323,9 @@ namespace Nightflow.Input
                 catch { }
             }
 
-            float digital = steeringKeys.Axis(left, right);
+            float digital = steeringKeys.Axis(
+                left, KeyWentDown(InputAction.SteerLeft),
+                right, KeyWentDown(InputAction.SteerRight));
             return Mathf.Abs(analogSteer) > Mathf.Abs(digital) ? analogSteer : digital;
         }
 

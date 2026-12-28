@@ -114,7 +114,7 @@ namespace Nightflow.Systems
 
             foreach (var (laneFollower, velocity, input, driftState, steeringState, transform, entity) in
                 SystemAPI.Query<RefRW<LaneFollower>, RefRW<Velocity>, RefRO<PlayerInput>,
-                               RefRO<DriftState>, RefRO<SteeringState>, RefRW<WorldTransform>>()
+                               RefRO<DriftState>, RefRW<SteeringState>, RefRW<WorldTransform>>()
                     .WithAll<PlayerVehicleTag, Autopilot, EmergencyDetection>()
                     .WithNone<CrashedTag>()
                     .WithEntityAccess())
@@ -197,7 +197,7 @@ namespace Nightflow.Systems
 
                 // The hands move the car until the autopilot has taken over and
                 // it has settled in its lane
-                bool settled = math.abs(currentLateral - currentLaneOffset) < PlayerSteering.ArrivedWithin &&
+                bool settled = math.abs(currentLateral - currentLaneOffset - _avoid) < PlayerSteering.ArrivedWithin &&
                                math.abs(velocity.ValueRO.Lateral) < PlayerSteering.ArrivedSpeed;
                 bool driven = !timedChange && !slides &&
                               (steeredChange || !autopilot.ValueRO.Enabled || (!_held && !settled));
@@ -243,11 +243,11 @@ namespace Nightflow.Systems
                 // tyres give). A change the way the yield points takes it over:
                 // it fades out with the blend, and when the change ends the
                 // state keeps exactly what was still applied (none after a
-                // completed change, all of it after an aborted one), so the
-                // target never jumps. A yield pointing back at the lane being
-                // left stays applied: fading it would add its width to the
-                // change, and it sits on the inner side of the new lane, so it
-                // can never reach the edge
+                // completed change, the rest if the player takes the wheel on
+                // the way), so the target never jumps. A yield pointing back at
+                // the lane being left stays applied: fading it would add its
+                // width to the change, and it sits on the inner side of the new
+                // lane, so it can never reach the edge
                 if (!timedChange && _wasTimedChange)
                     _avoid *= _changeYieldShare;
                 _wasTimedChange = timedChange;
@@ -273,6 +273,7 @@ namespace Nightflow.Systems
                     _changeYieldShare = 1f - blend;
                     targetVelocityFeed += fadeVelocity;
                 }
+                steeringState.ValueRW.Yield = _avoidApplied;
 
                 // Outside the lane's own motion: what keeps the car in it where
                 // a bend heads away from +Z

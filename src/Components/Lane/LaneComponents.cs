@@ -15,7 +15,7 @@ namespace Nightflow.Components
         /// <summary>Reference to the Lane entity being followed.</summary>
         public Entity LaneEntity;
 
-        /// <summary>Base magnetism strength (ω). Typically 6-12.</summary>
+        /// <summary>Share of the lane magnetism that is left (0 to 1; side damage lowers it to 0.5).</summary>
         public float MagnetStrength;
 
         /// <summary>Where the vehicle is across the road (m from the road's centre line, + = right).</summary>

@@ -62,7 +62,7 @@ The driver's hands move the car, not a spring: `PlayerSteering`, fed by `Steerin
 - **A press** (`|s| > 0.35`; it lasts until the wheel is back below 0.28) moves the car at once. Nothing refuses it
 - **A tap** is worth one lane, from where the car is. Two taps are two lanes, never more than two ahead
 - **Held on**, the car keeps going across the road. Each lane it comes to catches it a little: half the sideways speed in its middle, let go 1.5 m past it. So a key held a moment too long (up to ~0.85 s) is still one lane
-- **The other way**, at any time, takes the car back to the lane it came from
+- **The other way**, at any time, takes the car back to the lane it came from. While it only leans over and waits for room, it has not left its lane: then the press is the lane on the other side. It never means the place right in front of something: with less than 1 s to go (2 s while the car only waits) the car goes on to the lane beyond it if it gets across in time. If not, or if there is no lane beyond, it waits beside it and comes back when it is past
 - **Below 0.35** the car leans inside its lane, up to 0.9 m
 - **At the edge of the road** it leans out to 6 m from the centre line while the wheel is held, and comes back
 - A gentle press of a stick takes the car over gently
@@ -70,10 +70,10 @@ The driver's hands move the car, not a spring: `PlayerSteering`, fed by `Steerin
 `LaneFollower.CurrentLane` is the lane the car leaves and `TargetLane` the one next to it; `SteeringState.GoalLane` is where it is going.
 
 ### Others on the Road
-The car goes as far over as it can without touching anybody (0.25 m of air) and waits there: as long as the wheel is held; after a tap for 0.6 s, or up to 1.5 s if the gap opens by then. It goes on as soon as there is room. A gap that is open right now can be used, however short it is. On the side the driver is not steering to, and behind the car, it looks 1.2 s ahead.
+The car goes as far over as it can without touching anybody (0.25 m of air) and waits there: as long as the wheel is held; after a tap for 0.6 s, or up to 1.5 s if the gap opens by then; and with the wheel let go too, as long as something in its own path is less than 2 s ahead. It goes on as soon as there is room. A gap that is open right now can be used, however short it is, if the car gets across it in time; getting going sideways, or turning round first, takes a part of that. On the side the driver is not steering to, and behind the car, it looks 1.2 s ahead; 2 s for what it drives up to, so it does not go back in front of a cone it has just got clear of.
 
 - What is in the car's own path never holds it: the driver must be able to steer out of it
-- Trapped, with something less than 1 s ahead that it would hit hard and a traffic car beside it, the car pushes past and they rub doors. Never against an emergency vehicle, nor where a corner would hit instead of the doors
+- Trapped, with something less than 1 s ahead that it would hit hard and a traffic car beside it, the car pushes past and they rub doors, unless it gets clear in time in the room there is, as between a cone and a car. Its nose is turned on the way over and needs 0.4 s to get straight again. Never against an emergency vehicle, nor where a corner would hit instead of the doors
 
 ### Motion
 ```

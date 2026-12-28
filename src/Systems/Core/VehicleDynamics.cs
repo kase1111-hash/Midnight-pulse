@@ -230,7 +230,7 @@ namespace Nightflow.Systems
         /// </summary>
         public const float CurveLoadShare = 1f / 3f;
 
-        /// <summary>Share of the lane spring's acceleration counted as tyre load at speed.</summary>
+        /// <summary>Share of the sideways acceleration (lane spring or driver's hands) counted as tyre load at speed.</summary>
         public const float LaneLoadScale = 0.5f;
 
         /// <summary>Lane changes below this speed put (almost) no load on the tyres.</summary>
@@ -239,7 +239,7 @@ namespace Nightflow.Systems
         /// <summary>Speed span over which the lane-change load share grows by LaneLoadScale.</summary>
         public const float LaneLoadReferenceSpeed = 40f;
 
-        /// <summary>Lane-spring acceleration counted toward load is clamped to this (m/s^2).</summary>
+        /// <summary>Sideways acceleration counted toward load is clamped to this (m/s^2).</summary>
         public const float MaxSpringLoad = 60f;
 
         /// <summary>How quickly tyre load builds and fades (1/s).</summary>
@@ -588,13 +588,13 @@ namespace Nightflow.Systems
             return CurveLoadShare * speed * speed * signedCurvature;
         }
 
-        /// <summary>Share of the lane spring's acceleration that loads the tyres at this speed.</summary>
+        /// <summary>Share of the sideways acceleration (lane spring or driver's hands) that loads the tyres at this speed.</summary>
         public static float LaneLoadFactor(float speed)
         {
             return LaneLoadScale * math.max(0f, speed - LaneLoadSpeedOffset) / LaneLoadReferenceSpeed;
         }
 
-        /// <summary>Signed lateral tyre load (m/s^2): the curve plus a speed-weighted share of the lane spring.</summary>
+        /// <summary>Signed lateral tyre load (m/s^2): the curve plus a speed-weighted share of the lane spring or the driver's hands.</summary>
         public static float TractionDemand(float springAccel, float curveAccel, float speed)
         {
             float spring = math.clamp(springAccel, -MaxSpringLoad, MaxSpringLoad);
@@ -619,7 +619,7 @@ namespace Nightflow.Systems
 
         /// <summary>
         /// Lane-frame lateral acceleration the tyres actually deliver. Within grip
-        /// the lane spring gets what it asks for; past the limit the whole tyre
+        /// the car gets what it asks for; past the limit the whole tyre
         /// force is scaled back, so the car runs wide of the curve and lags the
         /// lane it wanted.
         /// </summary>
@@ -726,8 +726,8 @@ namespace Nightflow.Systems
         /// The emergency yield during a lane change that takes it over
         /// (LaneChangeTakesYield): the change itself moves the car, so the
         /// yield fades out with the lane-change blend and the car ends the
-        /// change exactly in its new lane (or, run backwards by an abort, hands
-        /// the yield back). Returns the share to add to the lane target;
+        /// change exactly in its new lane (or keeps what is left of it when the
+        /// player takes the wheel). Returns the share to add to the lane target;
         /// <paramref name="fadeVelocity"/> is its rate, which is smooth (the
         /// blend's rate starts and ends at zero), so it is fed to the spring
         /// with the blend's own velocity and the damper never sees the target

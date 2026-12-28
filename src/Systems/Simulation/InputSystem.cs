@@ -83,6 +83,7 @@ namespace Nightflow.Systems
                     .WithAll<PlayerVehicleTag>())
             {
                 autopilot.ValueRW.HumanInputDetected = hasPlayerInput;
+                autopilot.ValueRW.HumanSteer = processedSteer;
 
                 if (autopilot.ValueRO.Enabled)
                 {

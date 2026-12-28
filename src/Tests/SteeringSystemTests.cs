@@ -107,6 +107,22 @@ namespace Nightflow.Tests
                 return car;
             }
 
+            /// <summary>A cone, so far from the centre line of the road (m, + = right).</summary>
+            public Entity AddCone(float offset, float ahead)
+            {
+                Entity cone = AddWreck(1, ahead);
+                RoadPoint road = Drive.RoadAt(Drive.Position.z + ahead);
+                Drive.Change(cone, (ref WorldTransform transform) =>
+                    transform.Position = road.Middle + road.Right * offset + road.Up * 0.5f);
+                Drive.Change(cone, (ref CollisionShape shape) => shape.Size = new float3(0.25f, 0.4f, 0.25f));
+                Drive.Change(cone, (ref Hazard hazard) =>
+                {
+                    hazard.LateralOffset = offset;
+                    hazard.HalfSize = 0.25f;
+                });
+                return cone;
+            }
+
             public Entity AddWreck(int lane, float ahead)
             {
                 Entity wreck = Drive.Entities.CreateEntity(typeof(HazardTag), typeof(Hazard), typeof(WorldTransform),
@@ -169,7 +185,10 @@ namespace Nightflow.Tests
         [TestCase(110f, false)]
         [TestCase(60f, true)]
         [TestCase(80f, true)]
-        public void SteeredCar_DoesWhatTheSystemsDo(float speed, bool winding)
+        [TestCase(45f, false, true)]
+        [TestCase(75f, false, true)]
+        [TestCase(110f, false, true)]
+        public void SteeredCar_DoesWhatTheSystemsDo(float speed, bool winding, bool worn = false)
         {
             // Whatever a driver does with the wheel (until s, how far it is turned)
             var wheel = new (float Until, float Steer)[]
@@ -185,6 +204,25 @@ namespace Nightflow.Tests
             using (var trip = new Trip(speed, seed: 3, late: winding))
             {
                 var car = new SteeredCar(speed);
+                if (worn)
+                {
+                    // Both sides wrecked, the tyres worn, a siren to make room
+                    // for, and the sensitivity at its highest
+                    const float tyres = 0.4f;
+                    trip.Drive.Change(trip.Car, (ref LaneFollower lanes) => lanes.MagnetStrength = 0.5f);
+                    trip.Drive.Change(trip.Car, (ref EmergencyDetection siren) =>
+                        siren.AvoidanceOffset = VehicleDynamics.MaxYieldOffset);
+                    trip.Drive.Change(trip.Car, (ref PlayerInput input) => input.SteerSensitivity = 2f);
+                    ComponentHealth health = ComponentHealth.FullHealth;
+                    health.Tires = tyres;
+                    trip.Drive.Entities.AddComponentData(trip.Car, health);
+
+                    car.Lanes.MagnetStrength = 0.5f;
+                    car.YieldRequest = VehicleDynamics.MaxYieldOffset;
+                    car.Quickness = 1f;
+                    car.GripShare = VehicleDynamics.GripShare(tyres, false, 1f, false);
+                }
+
                 var entities = new List<Entity>();
                 foreach (var other in others)
                 {
@@ -231,6 +269,41 @@ namespace Nightflow.Tests
                 TestContext.WriteLine($"{speed} m/s: {worst:0.000} m apart, waited {waited:0.00} s");
                 Assert.AreEqual(car.MaxUsage, trip.MaxUsage, 0.05f);
                 Assert.IsEmpty(trip.Hits);
+            }
+        }
+
+        [Test]
+        public void SteeredCar_DoesWhatTheSystemsDo_InFrontOfACone()
+        {
+            // Over and back again: whether it gets across in front of the cone
+            // or waits beside it depends on how fast it goes sideways by then
+            const float speed = 45f;
+            for (float seconds = 0.8f; seconds < 1.65f; seconds += 0.05f)
+            {
+                using (var trip = new Trip(speed, seed: 3))
+                {
+                    float ahead = seconds * speed;
+                    Entity cone = trip.AddCone(PlayerSteering.LaneCentre(1), ahead);
+                    var car = new SteeredCar(speed);
+                    car.Others.Add(new SideObstacle
+                    {
+                        Closing = speed, Offset = PlayerSteering.LaneCentre(1), GoalOffset = PlayerSteering.LaneCentre(1),
+                        HalfSize = 0.25f
+                    });
+                    while (car.Time < seconds + 0.5f)
+                    {
+                        SideObstacle other = car.Others[0];
+                        other.Along = trip.Ahead(cone);
+                        car.Others[0] = other;
+
+                        float steer = car.Time < 0.1f - 0.5f * Dt ? 1f
+                            : car.Time > 0.4f - 0.5f * Dt && car.Time < 0.5f - 0.5f * Dt ? -1f : 0f;
+                        trip.Step(steer);
+                        car.Step(steer);
+                        Assert.AreEqual(car.From(0), trip.From(0), 0.002f, $"{seconds} s, at {car.Time:0.00} s");
+                    }
+                    Assert.AreEqual(car.Lanes.CurrentLane, trip.Lanes.CurrentLane, $"{seconds} s");
+                }
             }
         }
 
@@ -321,6 +394,90 @@ namespace Nightflow.Tests
                         Assert.Less(math.abs(trip.Ahead(other)), 40f, $"{closing} m/s: as soon as there is room");
                         Assert.IsEmpty(trip.Hits, $"{closing} m/s");
                     }
+                }
+            }
+        }
+
+        [Test]
+        public void SomebodyPullingIntoTheLaneBeside_IsWaitedFor()
+        {
+            foreach (float speed in new[] { 40f, 60f })
+            {
+                using (var trip = new Trip(speed))
+                {
+                    // Still two lanes away, but on the way to the same one
+                    Entity other = trip.AddCar(3, 0f, speed);
+                    trip.Drive.Change(other, (ref LaneFollower lanes) => lanes.TargetLane = 2);
+                    trip.Tap(1);
+                    trip.Hold(0f, 0.3f);
+                    Assert.IsFalse(trip.Steering.ChangingLanes, $"{speed} m/s");
+                    Assert.Greater(trip.From(1), 0.8f, $"{speed} m/s: it leans over");
+                    Assert.Less(trip.From(1), 1.6f, $"{speed} m/s: no further than there is room");
+                }
+            }
+        }
+
+        [TestCase(-1.3f)]
+        [TestCase(-0.8f)]
+        [TestCase(-0.4f)]
+        public void ConeOffTheMiddleOfTheNextLane_IsNotDrivenInto(float offset)
+        {
+            using (var trip = new Trip(20f))
+            {
+                Entity cone = trip.AddCone(PlayerSteering.LaneCentre(2) + offset, 14f);
+                while (trip.Ahead(cone) > -3f)
+                    trip.Step(1f);
+                Assert.IsFalse(trip.Drive.Get<Hazard>(cone).Hit);
+                trip.Hold(1f, 1f);
+                Assert.Greater(trip.Lanes.CurrentLane, 1, "and on once it is past");
+            }
+        }
+
+        [Test]
+        public void ConeAheadAndSomebodyBeside_TheCarFitsBetweenThem()
+        {
+            foreach (float speed in new[] { 35f, 55f, 80f })
+            {
+                foreach (int direction in new[] { -1, 1 })
+                {
+                    // Tapped, or let go on the way: it stays there until it is past
+                    foreach (float held in new[] { 0.1f, 0.6f })
+                    {
+                        using (var trip = new Trip(speed))
+                        {
+                            trip.AddCar(1 + direction, 0.5f, speed);
+                            Entity cone = trip.AddCone(PlayerSteering.LaneCentre(1), 1.8f * speed + 2.45f);
+                            trip.Hold(direction, held);
+                            while (trip.Ahead(cone) > -3f)
+                                trip.Step(0f);
+
+                            string what = $"{speed} m/s, {direction}, key held {held} s";
+                            Assert.IsFalse(trip.Drive.Get<Hazard>(cone).Hit, what);
+                            Assert.IsEmpty(trip.Hits, what);
+                            trip.Hold(0f, 1.5f);
+                            Assert.AreEqual(0f, trip.From(1), 0.05f, what);
+                        }
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void MakingRoomForASiren_TheLaneChangeStillEnds()
+        {
+            // Regression: the car stayed in both lanes for as long as it made
+            // room, and the siren could not come past
+            foreach (float aside in new[] { -VehicleDynamics.MaxYieldOffset, VehicleDynamics.MaxYieldOffset })
+            {
+                using (var trip = new Trip(45f))
+                {
+                    trip.Drive.Change(trip.Car, (ref EmergencyDetection siren) => siren.AvoidanceOffset = aside);
+                    trip.Tap(1);
+                    trip.Hold(0f, 0.9f);
+                    Assert.IsFalse(trip.Steering.ChangingLanes, $"{aside} m aside");
+                    Assert.AreEqual(2, trip.Lanes.CurrentLane, $"{aside} m aside");
+                    trip.Hold(0f, 1f);
+                    Assert.AreEqual(aside, trip.From(2), 0.05f, $"{aside} m aside");
                 }
             }
         }
@@ -590,6 +747,72 @@ namespace Nightflow.Tests
             }
         }
 
+        [Test]
+        public void TheAutopilotDoesNotChangeLanes_IntoSomebody()
+        {
+            foreach (float ahead in new[] { -6f, 0f, 6f })
+            {
+                // In that lane, or only just pulling into it
+                foreach (int from in new[] { 2, 3 })
+                {
+                    using (var trip = new Trip(45f))
+                    {
+                        Entity other = trip.AddCar(from, ahead, 45f);
+                        trip.Drive.Change(other, (ref LaneFollower lanes) => lanes.TargetLane = 2);
+                        trip.Autopilot(true);
+                        trip.Hold(0f, 0.5f);
+                        for (float t = 0f; t < 1f; t += Dt)
+                        {
+                            trip.Drive.Change(trip.Car, (ref SteeringState steering) =>
+                            {
+                                steering.LaneChangeRequested = true;
+                                steering.LaneChangeDirection = 1;
+                            });
+                            trip.Step(0f);
+                            Assert.IsFalse(trip.Steering.ChangingLanes, $"{ahead} m ahead, from lane {from}");
+                        }
+                    }
+                }
+            }
+        }
+
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void TheTapThatTakesTheWheel_AlreadySteers(int direction)
+        {
+            using (var drive = new Drive(seed: 1))
+            {
+                drive.Add<GameStateSystem>();
+                drive.Add<SteeringSystem>();
+                drive.AddDriving();
+                drive.Change(drive.All<GameState>()[0], (ref GameState game) => game.CurrentMenu = MenuState.None);
+                for (int i = 0; i < 10; i++)
+                    drive.Step();
+                Assert.IsTrue(drive.Get<Autopilot>(drive.Car).Enabled);
+                int lane = drive.Get<LaneFollower>(drive.Car).CurrentLane;
+
+                // What InputSystem says about a key that is up again by the next
+                // frame. Regression: that tap only took the wheel
+                void Key(int down)
+                {
+                    drive.Change(drive.Car, (ref Autopilot autopilot) =>
+                    {
+                        autopilot.HumanInputDetected = down != 0;
+                        autopilot.HumanSteer = down;
+                    });
+                    drive.Step(0.05f);
+                }
+
+                Key(direction);
+                Assert.IsFalse(drive.Get<Autopilot>(drive.Car).Enabled);
+                drive.Change(drive.Car, (ref PlayerInput input) => input.Steer = 0f);
+                for (int i = 0; i < 25; i++)
+                    Key(0);
+                Assert.AreEqual(lane + direction, drive.Get<LaneFollower>(drive.Car).CurrentLane);
+                Assert.IsFalse(drive.Get<SteeringState>(drive.Car).ChangingLanes);
+            }
+        }
+
         // The handbrake is on from one time to another, the key held for a while
         // before the other one is (s)
         private static float FurthestWithTheHandbrake(Trip trip, float on, float off, float key, float otherKey,
@@ -730,6 +953,64 @@ namespace Nightflow.Tests
         #endregion
 
         #region What the rest of the game makes of it
+
+        [Test]
+        public void ShovedAside_WithNobodyAtTheWheel()
+        {
+            using (var trip = new Trip(45f))
+            {
+                trip.AddCar(1, -5.5f, 60f, siren: true);
+                for (float t = 0f; t < 1f && trip.Hits.Count == 0; t += Dt)
+                    trip.Step(0f);
+                Assert.AreEqual(1, trip.Hits.Count);
+
+                float seconds = 0f;
+                for (; math.abs(trip.From(1)) < 1.9f && seconds < 2f; seconds += Dt)
+                    trip.Step(0f);
+                Assert.Less(seconds, 0.6f, "out of its way as quickly as a key takes it");
+            }
+        }
+
+        [TestCase(30f)]
+        [TestCase(45f)]
+        [TestCase(75f)]
+        public void SwervingRoundACar_AtTheLastMoment_IsAClosePass(float speed)
+        {
+            // Beside it already while the lane they were both in still counts as
+            // the player's. Regression: only a pass from the next lane counted
+            foreach (float held in new[] { 0.1f, 0.6f })
+            {
+                using (var trip = new Trip(speed))
+                {
+                    trip.Drive.Add<RiskEventSystem>();
+                    Entity other = trip.AddCar(1, 4.2f + 0.45f * 20f, speed - 20f);
+                    trip.Hold(1f, held);
+                    while (trip.Ahead(other) > -5.5f)
+                        trip.Step(0f);
+                    Assert.IsEmpty(trip.Hits, $"key held {held} s");
+                    Assert.AreEqual(1, trip.Drive.Get<ScoreSummary>(trip.Car).ClosePasses, $"key held {held} s");
+                }
+            }
+        }
+
+        [Test]
+        public void PassingInTheMiddleOfTheNextLane_IsNoClosePass()
+        {
+            // However close behind the other car the player has pulled out
+            foreach (float ahead in new[] { 9f, 30f })
+            {
+                using (var trip = new Trip(45f))
+                {
+                    trip.Drive.Add<RiskEventSystem>();
+                    Entity other = trip.AddCar(1, ahead, 42f);
+                    trip.Tap(1);
+                    while (trip.Ahead(other) > -5.5f)
+                        trip.Step(0f);
+                    Assert.IsEmpty(trip.Hits);
+                    Assert.AreEqual(0, trip.Drive.Get<ScoreSummary>(trip.Car).ClosePasses, $"pulled out {ahead} m behind");
+                }
+            }
+        }
 
         [TestCase(1f)]
         [TestCase(3f)]

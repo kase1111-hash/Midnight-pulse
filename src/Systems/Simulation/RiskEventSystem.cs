@@ -339,12 +339,6 @@ namespace Nightflow.Systems
                 float lateralDist = math.abs(laneFollower.ValueRO.LateralOffset - playerLateral);
                 int entityId = entity.Index;
 
-                // Check if this vehicle is in our tracking zone
-                bool inZone = forwardDist < ClosePassZoneStart &&
-                              forwardDist > ClosePassZoneEnd &&
-                              lateralDist < ClosePassLateralMax &&
-                              laneFollower.ValueRO.CurrentLane != playerLane;
-
                 // Find if we're already tracking this vehicle
                 int trackedIndex = -1;
                 for (int i = 0; i < _trackedPassEntityIds.Length; i++)
@@ -356,18 +350,20 @@ namespace Nightflow.Systems
                     }
                 }
 
+                // Check if this vehicle is in our tracking zone
+                bool inZone = forwardDist < ClosePassZoneStart &&
+                              forwardDist > ClosePassZoneEnd &&
+                              lateralDist < ClosePassLateralMax;
+
                 if (inZone)
                 {
-                    float currentMinDist = lateralDist;
-
-                    if (trackedIndex >= 0)
-                    {
-                        // Update minimum distance: how close it was side by side,
-                        // not how close in front of it the player pulls in
-                        currentMinDist = _trackedPassMinDistance[trackedIndex];
-                        if (forwardDist > -ClosePassLength)
-                            currentMinDist = math.min(currentMinDist, lateralDist);
-                    }
+                    // How close it was side by side, not how close behind or in
+                    // front of it the player changes lanes
+                    float currentMinDist = trackedIndex >= 0
+                        ? _trackedPassMinDistance[trackedIndex]
+                        : ClosePassLateralMax;
+                    if (math.abs(forwardDist) < ClosePassLength)
+                        currentMinDist = math.min(currentMinDist, lateralDist);
 
                     // Add to still-tracked list
                     if (stillTrackedIds.Length < MaxTrackedPasses)

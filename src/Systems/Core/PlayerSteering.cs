@@ -61,8 +61,18 @@ namespace Nightflow.Systems
         public float LeftRubbing;
         public float RightRubbing;
 
-        /// <summary>How long until the car runs into something in its own path (s).</summary>
+        /// <summary>
+        /// How long until the car runs into something in its own path (s), and
+        /// where it is clear of that on the driver's side (m from the centre line).
+        /// </summary>
         public float Impact;
+        public float Clear;
+
+        /// <summary>
+        /// How long until something comes up in the middle of the lane the car is
+        /// in (s), if the car would be there in front of it.
+        /// </summary>
+        public float HomeImpact;
     }
 
     /// <summary>Hardest the car accelerates to the left and to the right (m/s^2).</summary>
@@ -117,13 +127,14 @@ namespace Nightflow.Systems
         // A press is fresh this long (s): it moves the car whatever else it is doing
         private const float FreshSeconds = 0.3f;
 
-        // A tap waits this long for room (s), and up to PressSeconds if it can
-        // see that the gap opens by then
+        // A tap waits this long for room (s), up to PressSeconds if the gap opens
+        // by then, and while the car would run into something: it stays clear of
+        // that until it is past
         private const float PatienceSeconds = 0.6f;
         private const float PressSeconds = 1.5f;
 
         // Held longer than this (s) against somebody and let go again: that was
-        // leaning on them, not a lane change
+        // leaning on them, not a lane change (unless something is right ahead)
         private const float LeanSeconds = 0.4f;
 
         // Furthest a lane change goes on from the lane the car is in (lanes)
@@ -180,8 +191,10 @@ namespace Nightflow.Systems
         public const float ArrivedSpeed = 1.5f;
 
         // A press counts from the lane the car is about to leave behind: it has
-        // done so when it is this far past the middle (share of a lane)
+        // done so when it is this far past the middle (share of a lane). While it
+        // only leans over and waits for room, it is still in its lane
         private const float PressDeadBand = 0.25f;
+        private const float WaitingDeadBand = 0.5f;
 
         /// <summary>Furthest the car steers off the centre line (m): short of the road's soft edge.</summary>
         public const float MaxRoadOffset = 6f;
@@ -196,19 +209,25 @@ namespace Nightflow.Systems
         private const float SideAir = 0.25f;
         private const float AlongAir = 0.5f;
 
-        // Time the car takes to get going when it crosses somebody's path (s)
-        private const float CrossStart = 0.15f;
+        // How long the car takes to answer the wheel, and until its nose is
+        // straight again after it has moved over (s)
+        private const float ReactTime = 0.05f;
+        private const float StraightTime = 0.4f;
 
-        // How far ahead (s) it looks out for those the driver is not steering at
+        // How far ahead (s) it looks out for those the driver is not steering at.
+        // Further for what it drives up to: it does not go back to the middle of
+        // its lane in front of a cone it has just got clear of
         private const float LookAheadSeconds = 1.2f;
+        private const float LookFurtherSeconds = 2f;
 
         // Cars that overlap by less (m) only rub doors: neither is in the other's way
         private const float RubDepth = 0.4f;
 
-        // Pushing past: only when the car runs into something within this time (s),
-        // the lane beside it opens less than this (s) before, and it closes in
-        // fast enough (m/s) for the hit to be worse than rubbing doors
-        private const float PushPastSeconds = 1f;
+        // What the car runs into within this time (s) is right ahead of it. Only
+        // then does it push past somebody beside it, if the lane there opens less
+        // than this (s) before, and if it closes in fast enough (m/s) for the hit
+        // to be worse than rubbing doors
+        private const float RightAheadSeconds = 1f;
         private const float PushPastMargin = 0.35f;
         private const float HarmlessClosing = 8f;
 
@@ -300,7 +319,7 @@ namespace Nightflow.Systems
         /// While a change is under way CurrentLane is the lane the car leaves and
         /// TargetLane the one next to it, whatever GoalLane is: they move on
         /// together as the car crosses the middle of a lane. While the car waits
-        /// for room there is no lane change, only a WishDirection.
+        /// for room there is no lane change, only a WishDirection and a GoalLane.
         /// </summary>
         /// <param name="pressed">What TurnWheel said this frame.</param>
         /// <param name="sideSpeed">Sideways speed (m/s, + = right).</param>
@@ -310,24 +329,36 @@ namespace Nightflow.Systems
             int held = steering.WheelDirection;
             float rest = RestOffset(lanes.LateralOffset, sideSpeed, grip);
 
-            if (pressed && steering.ChangingLanes)
+            if (pressed)
             {
+                bool waiting = !steering.ChangingLanes && steering.WishDirection != 0;
+                if (!steering.ChangingLanes && !waiting)
+                    steering.GoalLane = lanes.CurrentLane;
+
                 // A change that is not the driver's own is taken over from where
                 // the car is
-                int goal = steering.Steered
-                    ? GoalAfterPress(steering.GoalLane, rest, held)
-                    : LaneBehind(LanePosition(rest), held) + held;
+                int goal = steering.ChangingLanes && !steering.Steered
+                    ? LaneBehind(LanePosition(rest), held, PressDeadBand) + held
+                    : GoalAfterPress(steering.GoalLane, rest, held, waiting ? WaitingDeadBand : PressDeadBand);
+                // Home is no way out if something comes up there: the driver means
+                // the lane on the other side of it
+                if (waiting && goal == lanes.CurrentLane && room.HomeImpact < LookFurtherSeconds)
+                    goal += held;
                 goal = math.clamp(goal, lanes.CurrentLane - MaxLanesAhead, lanes.CurrentLane + MaxLanesAhead);
-                Start(ref steering, ref lanes, math.clamp(goal, 0, numLanes - 1));
-            }
-            else if (pressed)
-            {
-                int goal = GoalAfterPress(lanes.CurrentLane + steering.WishDirection, rest, held);
-                steering.WishDirection = goal == lanes.CurrentLane ? 0 : held;
+
+                if (steering.ChangingLanes)
+                {
+                    Start(ref steering, ref lanes, math.clamp(goal, 0, numLanes - 1));
+                }
+                else
+                {
+                    steering.WishDirection = goal == lanes.CurrentLane ? 0 : held;
+                    steering.GoalLane = goal;
+                }
             }
 
             if (steering.ChangingLanes && steering.Steered)
-                CarryOn(ref steering, ref lanes, sideSpeed, room);
+                CarryOn(ref steering, ref lanes, sideSpeed, room, numLanes);
 
             if (!steering.ChangingLanes)
                 Wish(ref steering, ref lanes, rest, room, numLanes);
@@ -344,19 +375,19 @@ namespace Nightflow.Systems
         // way, or from the last lane it has left behind. So a press the other
         // way takes the car back to the lane it came from, however far it has
         // got; or to the lane beyond while it has hardly left the middle
-        private static int GoalAfterPress(int goal, float rest, int direction)
+        private static int GoalAfterPress(int goal, float rest, int direction, float deadBand)
         {
             float position = LanePosition(rest);
-            int from = (goal - position) * direction > 0f ? goal : LaneBehind(position, direction);
+            int from = (goal - position) * direction > 0f ? goal : LaneBehind(position, direction, deadBand);
             return from + direction;
         }
 
         // The last lane whose middle a car going this way has left behind
-        private static int LaneBehind(float position, int direction)
+        private static int LaneBehind(float position, int direction, float deadBand)
         {
             return direction < 0
-                ? (int)math.floor(position - PressDeadBand) + 1
-                : (int)math.ceil(position + PressDeadBand) - 1;
+                ? (int)math.floor(position - deadBand) + 1
+                : (int)math.ceil(position + deadBand) - 1;
         }
 
         // Whether the car fits into this lane, on this side of it
@@ -390,13 +421,22 @@ namespace Nightflow.Systems
             steering.LaneChangeAborting = false;
         }
 
-        private static void CarryOn(ref SteeringState steering, ref LaneFollower lanes, float sideSpeed, in SideRoom room)
+        private static void CarryOn(ref SteeringState steering, ref LaneFollower lanes, float sideSpeed,
+            in SideRoom room, int numLanes)
         {
             float offset = lanes.LateralOffset;
             int side = lanes.TargetLane - lanes.CurrentLane;
 
             if (steering.LaneChangeAborting)
             {
+                // On in front of what is right ahead in the lane it started from
+                int beyond = lanes.CurrentLane - side;
+                if (steering.GoalLane == lanes.CurrentLane && room.HomeImpact < RightAheadSeconds &&
+                    beyond >= 0 && beyond < numLanes)
+                {
+                    steering.GoalLane = beyond;
+                }
+
                 // Back past the lane it started from, and on to the other side
                 if (steering.GoalLane != lanes.CurrentLane && (offset - LaneCentre(lanes.CurrentLane)) * side <= 0f)
                 {
@@ -422,12 +462,13 @@ namespace Nightflow.Systems
             }
 
             // Over at the middle of its lane: at once with the wheel still held
-            // (Wish takes the car on from there), or once it has settled
+            // (Wish takes the car on from there), or once it has settled, as far
+            // beside the middle as it makes room for a siren
             float toGo = LaneCentre(steering.GoalLane) - offset;
             int heading = steering.LaneChangeAborting ? -side : side;
             bool arrived = steering.WheelDirection == heading
                 ? toGo * heading <= 0f
-                : math.abs(toGo) < ArrivedWithin && math.abs(sideSpeed) < ArrivedSpeed;
+                : math.abs(toGo + steering.Yield) < ArrivedWithin && math.abs(sideSpeed) < ArrivedSpeed;
             if (arrived)
                 Stop(ref steering, ref lanes, steering.GoalLane);
         }
@@ -441,13 +482,17 @@ namespace Nightflow.Systems
             {
                 // A press that only takes the car back into its lane goes on
                 // from there if the wheel stays turned
-                if (!fresh)
+                if (!fresh && steering.WishDirection != held)
+                {
                     steering.WishDirection = held;
+                    steering.GoalLane = lanes.CurrentLane + held;
+                }
             }
             else if (steering.WishDirection != 0)
             {
                 float opens = steering.WishDirection < 0 ? room.LeftOpens : room.RightOpens;
-                bool waits = steering.PressLeft > PressSeconds - PatienceSeconds || steering.PressLeft > opens;
+                bool waits = steering.PressLeft > PressSeconds - PatienceSeconds ||
+                             steering.PressLeft > opens || room.Impact < LookFurtherSeconds;
                 if (!waits)
                     steering.WishDirection = 0;
             }
@@ -472,7 +517,11 @@ namespace Nightflow.Systems
             // until it would no longer come to rest in it
             bool leaving = (LanePosition(rest) - lanes.CurrentLane) * direction > 0.5f;
             if (held == 0 || fresh || leaving)
-                Start(ref steering, ref lanes, next);
+            {
+                // Two presses made meanwhile take it on to the lane after that
+                bool further = (steering.GoalLane - next) * direction > 0;
+                Start(ref steering, ref lanes, further ? math.clamp(steering.GoalLane, 0, numLanes - 1) : next);
+            }
         }
 
         // =====================================================================
@@ -491,14 +540,15 @@ namespace Nightflow.Systems
                 Right = right,
                 LeftRubbing = left,
                 RightRubbing = right,
-                Impact = float.MaxValue
+                Impact = float.MaxValue,
+                HomeImpact = float.MaxValue
             };
         }
 
         /// <summary>
-        /// The side the driver is steering to, by the press, the held wheel or
-        /// the lane change under way: -1, 0 or +1. What comes up there is for the
-        /// driver to judge (see KeepClear).
+        /// The side the driver is steering to, by the held wheel, a press that
+        /// waits or the lane change under way: -1, 0 or +1. What comes up there
+        /// is for the driver to judge (see KeepClear).
         /// </summary>
         public static int DriversSide(in SteeringState steering, in LaneFollower lanes)
         {
@@ -507,9 +557,7 @@ namespace Nightflow.Systems
                 int side = lanes.TargetLane - lanes.CurrentLane;
                 return steering.LaneChangeAborting ? -side : side;
             }
-            return steering.WheelDirection == 0 && JustPressed(steering)
-                ? steering.WishDirection
-                : steering.WheelDirection;
+            return steering.WheelDirection == 0 ? steering.WishDirection : steering.WheelDirection;
         }
 
         /// <summary>
@@ -519,27 +567,42 @@ namespace Nightflow.Systems
         /// On the driver's side only while it crosses their path: a gap that is
         /// open now can be used, even if it is short and the car then has to
         /// brake or go on. On the other side, and for whoever comes from behind,
-        /// for the whole LookAheadSeconds. What is in the car's own path already
-        /// takes nothing away, or the driver could not steer out of it.
+        /// as far as it looks ahead. What is in the car's own path already takes
+        /// nothing away, or the driver could not steer out of it.
         /// </summary>
         /// <param name="offset">Where the car is (m from the centre line, + = right).</param>
         /// <param name="halfSize">Half the room the car takes up across and along the road (m).</param>
         /// <param name="lane">Lane the car is in.</param>
         /// <param name="sideSpeed">How fast it goes sideways (m/s), see FullSideSpeed.</param>
+        /// <param name="startTime">Time it loses until it does (s), see StartTime.</param>
         /// <param name="driversSide">See DriversSide.</param>
         public static void KeepClear(ref SideRoom room, in SideObstacle other, float offset, float2 halfSize,
-            int lane, float sideSpeed, int driversSide)
+            int lane, float sideSpeed, float startTime, int driversSide)
         {
             float touching = other.HalfSize.x + halfSize.x;
             float lengths = other.HalfSize.y + halfSize.y;
+
+            bool drivesUpToIt = other.Along > 0f && other.Closing > HarmlessClosing;
+            float impact = drivesUpToIt ? math.max(0f, other.Along - lengths) / other.Closing : float.MaxValue;
+
+            // The car's nose turns to the side it goes to, but is straight again by then
+            float straight = other.HalfSize.x + VehicleContact.PlayerHalfWidth;
+            float homeImpact = math.abs(other.Offset - LaneCentre(lane)) < straight ? impact : float.MaxValue;
 
             float overlap = touching - math.abs(other.Offset - offset);
             bool besideIt = math.abs(other.Along) <= lengths;
             if (overlap > 0f && !(overlap <= RubDepth && besideIt))
             {
-                if (other.Along > 0f && other.Closing > HarmlessClosing)
-                    room.Impact = math.min(room.Impact, math.max(0f, other.Along - lengths) / other.Closing);
-                return;
+                if (impact < room.Impact)
+                {
+                    room.Impact = impact;
+                    room.Clear = other.Offset + driversSide * touching;
+                }
+                if (math.abs(other.Offset - offset) < straight)
+                {
+                    room.HomeImpact = math.min(room.HomeImpact, homeImpact);
+                    return;
+                }
             }
 
             // Where it is or where it is going, whichever is nearer
@@ -551,14 +614,25 @@ namespace Nightflow.Systems
             float enter = (gap - touching) / sideSpeed;
             bool fromBehind = other.Along < 0f && other.Closing < 0f;
             float leave = side == driversSide && !fromBehind
-                ? (gap + touching) / sideSpeed + CrossStart
-                : math.max(LookAheadSeconds, enter);
+                ? (gap + touching) / sideSpeed + startTime
+                : math.max(drivesUpToIt ? LookFurtherSeconds : LookAheadSeconds, enter);
 
             float reach = lengths + AlongAir;
             float first = other.Along - other.Closing * enter;
             float last = other.Along - other.Closing * leave;
-            if (math.min(first, last) > reach || math.max(first, last) < -reach)
+            if (math.max(first, last) < -reach)
                 return;
+            if (math.min(first, last) > reach)
+            {
+                // It gets across in front of it. But in the last lane there is
+                // nowhere to go from there: it waits until what is right ahead is past
+                bool lastLane = LaneCentre(lane + side) * side > MaxRoadOffset;
+                if (!lastLane || homeImpact > RightAheadSeconds)
+                {
+                    room.HomeImpact = math.min(room.HomeImpact, homeImpact);
+                    return;
+                }
+            }
 
             float limit = at - side * (touching + SideAir);
 
@@ -595,11 +669,23 @@ namespace Nightflow.Systems
         /// <summary>
         /// Call once after everybody's KeepClear. With something right ahead and
         /// a traffic car beside it, waiting for that one to go means being hit:
-        /// steered at it, the car pushes past and they rub doors.
+        /// steered at it, the car pushes past and they rub doors. Not if the car
+        /// gets clear in the room there is, as for a cone.
         /// </summary>
-        public static void PushPast(ref SideRoom room, int driversSide)
+        /// <param name="offset">Where the car is (m from the centre line, + = right).</param>
+        /// <param name="halfSize">Half the room the car takes up across and along the road (m).</param>
+        /// <param name="driversSide">See DriversSide.</param>
+        public static void PushPast(ref SideRoom room, float offset, float2 halfSize, int driversSide)
         {
-            if (room.Impact > PushPastSeconds)
+            if (room.Impact > RightAheadSeconds)
+                return;
+
+            // It eases up to them, the slower the closer, and its nose gets straight again
+            float limit = driversSide < 0 ? room.Left : room.Right;
+            float swing = (halfSize.x - VehicleContact.PlayerHalfWidth) * math.saturate(room.Impact / StraightTime);
+            float toGo = (limit - offset) * driversSide + swing;
+            float spare = (limit - room.Clear) * driversSide + 2f * swing;
+            if (spare > 0f && math.log(toGo / spare) / WallRate < room.Impact)
                 return;
 
             if (driversSide < 0 && room.Impact < room.LeftOpens + PushPastMargin)
@@ -653,6 +739,18 @@ namespace Nightflow.Systems
         {
             return math.min(TopSideSpeed(speed, quickness),
                 math.sqrt(2f * BrakeShare * grip.Against(direction) * StopWithin));
+        }
+
+        /// <summary>
+        /// Time the car loses until it goes sideways at that speed (s), from the
+        /// one it has now: longer if it first has to turn round.
+        /// </summary>
+        /// <param name="fullSpeed">See FullSideSpeed.</param>
+        /// <param name="sideSpeed">Sideways speed now (m/s, + = right).</param>
+        public static float StartTime(float fullSpeed, float sideSpeed, in SideGrip grip, int direction)
+        {
+            float missing = math.max(0f, fullSpeed - sideSpeed * direction);
+            return ReactTime + missing * missing / (2f * grip.Against(-direction) * fullSpeed);
         }
 
         /// <summary>

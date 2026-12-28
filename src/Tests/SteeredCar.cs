@@ -55,8 +55,12 @@ namespace Nightflow.Tests
         /// <summary>Least air between the car's sides and those of anybody beside it (m).</summary>
         public float LeastGap = float.MaxValue;
 
+        /// <summary>Whether it has run into something that stands on the road (see CollisionSystem).</summary>
+        public bool HitHazard;
+
         private float _lean;
         private float _yield;
+        private quaternion _rotation = quaternion.identity;
 
         public SteeredCar(float speed, int lane = 1)
         {
@@ -111,10 +115,11 @@ namespace Nightflow.Tests
             bool pressed = PlayerSteering.TurnWheel(ref Steering, steer, frame);
             int driversSide = PlayerSteering.DriversSide(Steering, Lanes);
             float sideSpeed = PlayerSteering.FullSideSpeed(Speed, sideGrip, driversSide, Quickness);
+            float startTime = PlayerSteering.StartTime(sideSpeed, Lateral.Velocity, sideGrip, driversSide);
             SideRoom room = PlayerSteering.OpenRoad(Lanes.LateralOffset);
             foreach (SideObstacle other in Others)
-                PlayerSteering.KeepClear(ref room, other, Lanes.LateralOffset, size, Lanes.CurrentLane, sideSpeed, driversSide);
-            PlayerSteering.PushPast(ref room, driversSide);
+                PlayerSteering.KeepClear(ref room, other, Lanes.LateralOffset, size, Lanes.CurrentLane, sideSpeed, startTime, driversSide);
+            PlayerSteering.PushPast(ref room, Lanes.LateralOffset, size, driversSide);
             PlayerSteering.Steer(ref Steering, ref Lanes, pressed, Lateral.Velocity, sideGrip, room, NumLanes);
 
             // LaneMagnetismSystem
@@ -124,6 +129,7 @@ namespace Nightflow.Tests
             _lean = VehicleDynamics.LeanAt(leanBefore, desiredLean, frame);
             float lane = PlayerSteering.LaneCentre(Steering.ChangingLanes ? Steering.GoalLane : Lanes.CurrentLane);
             _yield = VehicleDynamics.StepAvoidance(_yield, YieldRequest, lane + _lean, GameConstants.RoadWidth * 0.5f, frame);
+            Steering.Yield = _yield;
 
             float goal = PlayerSteering.Plan(Steering, Lanes, steer, Speed, sideGrip, Quickness, out SideMotion motion);
             motion.Left = room.Left;
@@ -166,13 +172,26 @@ namespace Nightflow.Tests
             for (int i = 0; i < steps; i++)
                 slip = VehicleDynamics.StepYaw(ref Drift, yaw, h);
 
+            _rotation = math.slerp(_rotation, quaternion.RotateY(Drift.YawOffset), VehicleDynamics.Damp(20f, frame));
+
             for (int i = 0; i < Others.Count; i++)
             {
                 SideObstacle other = Others[i];
                 other.Along -= other.Closing * frame;
                 Others[i] = other;
-                if (math.abs(other.Along) < other.HalfSize.y + size.y)
+
+                bool stands = other.Closing >= Speed;
+                if (stands)
+                {
+                    HitHazard |= VehicleContact.BoxesTouch(
+                        new float3(other.Offset - Lateral.Offset, 0f, other.Along), _rotation,
+                        new float3(VehicleContact.PlayerHalfWidth, 0.6f, VehicleContact.PlayerHalfLength),
+                        quaternion.identity, new float3(other.HalfSize.x, 0.5f, other.HalfSize.y));
+                }
+                else if (math.abs(other.Along) < other.HalfSize.y + size.y)
+                {
                     LeastGap = math.min(LeastGap, math.abs(other.Offset - Lateral.Offset) - other.HalfSize.x - size.x);
+                }
             }
 
             Time += frame;
