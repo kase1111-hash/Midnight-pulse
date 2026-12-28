@@ -68,11 +68,20 @@ Shader "Nightflow/PostProcess/MotionBlur"
                 return 0.5 * closeness * (ndc * _BlurTravel.z - _BlurLens.xy * _BlurTravel.xy);
             }
 
+            // A pixel that is not a number would spread along every streak that
+            // crosses it, and the glow would make a white ball of that
+            bool IsNoColor(float3 color)
+            {
+                return AnyIsNaN(color) || AnyIsInf(color);
+            }
+
             half4 Frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float2 uv = input.texcoord;
                 half4 sharp = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_LinearClamp, uv, 0);
+                if (IsNoColor(sharp.rgb))
+                    sharp.rgb = 0.0;
 
                 float2 motion = ScreenMotion(uv) * (1.0 - OnCar(uv));
                 float streak = length(motion * float2(_BlurLens.z, 1.0));
@@ -94,7 +103,8 @@ Shader "Nightflow/PostProcess/MotionBlur"
                     total += weight;
                 }
 
-                return half4(sum / total, sharp.a);
+                float3 blurred = sum / total;
+                return half4(IsNoColor(blurred) ? sharp.rgb : blurred, sharp.a);
             }
             ENDHLSL
         }

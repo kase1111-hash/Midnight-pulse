@@ -50,7 +50,7 @@ namespace Nightflow.Systems.Presentation
         private Vector4[] _batchColorsBuffer;
         private const int BatchBufferSize = 1023; // Unity's maximum for DrawMeshInstanced
 
-        // Speed line width: physical up close, and never below a few pixels, so
+        // Speed line width: physical up close, and a few pixels at the near end, so
         // that lines far ahead stay visible. The bright core is about a third of it.
         private const float SpeedLineWidth = 0.03f;     // meters
         private const float SpeedLineMinPixels = 6f;
@@ -236,7 +236,10 @@ namespace Nightflow.Systems.Presentation
                 Vector3 toCamera = cameraPosition - (Vector3)p.Position;
                 Quaternion rotation = Quaternion.LookRotation(direction, toCamera);
 
-                float width = Mathf.Max(SpeedLineWidth, SpeedLineMinPixels * pixelSize * toCamera.magnitude);
+                // Its middle is up to 1.4 times as far away as its near end,
+                // which would come out that much too wide
+                float nearEnd = Mathf.Max(toCamera.magnitude - p.Size * 0.5f, 0f);
+                float width = Mathf.Max(SpeedLineWidth, SpeedLineMinPixels * pixelSize * nearEnd);
 
                 Matrix4x4 matrix = Matrix4x4.TRS(
                     p.Position,

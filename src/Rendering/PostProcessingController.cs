@@ -12,6 +12,7 @@ using Unity.Mathematics;
 using Nightflow.Components;
 using Nightflow.Config;
 using Nightflow.Save;
+using Nightflow.Systems;
 using Nightflow.Tags;
 using Nightflow.Utilities;
 using Nightflow.Systems.Presentation;
@@ -60,6 +61,7 @@ namespace Nightflow.Rendering
         private VolumeProfile _profile;
 
         // Post-processing overrides
+        private const float BloomLimit = 64f;
         private Bloom _bloom;
         private Vignette _vignette;
         private ChromaticAberration _chromaticAberration;
@@ -176,6 +178,12 @@ namespace Nightflow.Rendering
             _bloom.tint.overrideState = true;
             _bloom.highQualityFiltering.overrideState = true;
 
+            // Nothing in the game is this bright. A pixel that is not a number is
+            // taken for the limit, and with URP's own (65472) a single one would
+            // glow over half the screen
+            _bloom.clamp.overrideState = true;
+            _bloom.clamp.value = BloomLimit;
+
             // Vignette
             _vignette.active = true;
             _vignette.intensity.overrideState = true;
@@ -235,7 +243,7 @@ namespace Nightflow.Rendering
                 typeof(WorldTransform),
                 typeof(LaneFollower)
             );
-            _tunnelQuery = _entityManager.CreateEntityQuery(typeof(TunnelLighting));
+            _tunnelQuery = _entityManager.CreateEntityQuery(typeof(TrackSegment), typeof(TunnelData));
 
             _ecsInitialized = true;
         }
@@ -351,7 +359,6 @@ namespace Nightflow.Rendering
                               math.rotate(transform.Rotation, new float3(0f, ProceduralMeshRenderer.VehicleRideHeight, 0f)),
                 CarRotation = transform.Rotation,
                 LateralOffset = _entityManager.GetComponentData<LaneFollower>(player).LateralOffset,
-                Tunnel = _tunnelQuery.IsEmpty ? 0f : _tunnelQuery.GetSingleton<TunnelLighting>().TunnelBlend,
                 // Slow motion leaves shorter streaks
                 Shutter = ShutterSeconds * _motionBlurAmount * Mathf.Min(Time.timeScale, 1f),
                 Samples = GraphicsQuality.Current.BlurSamples
@@ -377,8 +384,24 @@ namespace Nightflow.Rendering
                 _motionBlurPass = new MotionBlurPass(shader);
             }
 
+            _motionBlurFrame.Tunnel = ReadTunnel(camera.transform.position.z);
             if (_motionBlurPass.Setup(camera, _motionBlurFrame))
                 camera.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(_motionBlurPass);
+        }
+
+        /// <summary>
+        /// How much of a tunnel is around the camera. Any of it left outside
+        /// would smear the stars and the skyline as if they were its ceiling.
+        /// </summary>
+        private float ReadTunnel(float cameraZ)
+        {
+            using var segments = _tunnelQuery.ToComponentDataArray<TrackSegment>(Unity.Collections.Allocator.Temp);
+            using var tunnels = _tunnelQuery.ToComponentDataArray<TunnelData>(Unity.Collections.Allocator.Temp);
+
+            float enclosure = 0f;
+            for (int i = 0; i < segments.Length; i++)
+                enclosure = Mathf.Max(enclosure, TunnelSystem.GetEnclosure(segments[i], tunnels[i], cameraZ));
+            return enclosure;
         }
 
         /// <summary>

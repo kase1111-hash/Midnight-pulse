@@ -114,7 +114,7 @@ Windows:
 | `--unity <path>` | `-UnityPath <path>` | Unity editor to use (or set `UNITY_PATH`) |
 | `--output <folder>` | `-Output <folder>` | Output folder, default `dist/webgl` |
 | `--development` | `-Development` | Uncompressed build with full error messages |
-| `--test` | | Run the EditMode tests instead of building |
+| `--test` | | Run the EditMode tests instead of building. Unity has no graphics device then and skips most of `ShaderTests`; the Test Runner in the editor runs them too |
 
 The first build takes a long time because Unity imports the packages and compiles C# to WebAssembly. Later builds reuse `.webgl-project/Library`.
 
@@ -148,7 +148,7 @@ The build compiles a Unity DOTS project with the following structure:
 | `src/Audio/` | Mix, sound bank and the synthesizer for every sound (`Synth/`) |
 | `src/Config/` | Game configuration |
 
-Total: **183 C# source files**, plus tests and editor scripts
+Total: **186 C# source files**, plus tests and editor scripts
 
 ## Customizing the Installer
 

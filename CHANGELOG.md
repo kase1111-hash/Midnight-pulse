@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### Start Screen
+- The web page opens on a picture of the game instead of an empty road. The title stands on a red pulse line, like on a heart monitor, that spikes between its words. Below it the player's car drives towards the city's skyline, and an ambulance with flashing lights overtakes
+- While the game loads, a bar fills in the place of the button, the road lights up towards the horizon, and the heart beats faster. **Start driving** moves into the picture while it fades to the game
+- It adapts to the window: an upright one has the title in two lines with the spike beside them, a phone on its side has text and button next to the cars. Nothing moves if the system asks for less motion
+- The page paints it itself, without image files or libraries (`build/webgl/WebGLTemplates/Nightflow/index.html`): once, as soon as it has asked for the game's files. After that all motion is up to the browser's compositor, so the picture stays smooth while the game loads
+
 #### Winding Road
 - The road has twists and turns, ups and downs. A run starts on a calm road; bends and hills build up slowly over about two and a half minutes, with straight stretches between them. Before, the road was almost straight and flat from beginning to end
 - **RoadPlan** - How the road winds, as pure logic (`RoadPlanTests`): bends from 350 m radius down to 150 m, slopes from 5% up to 11%, straight stretches from 4-7 s down to 3-5.5 s. Every bend, crest and dip is built for the speed the car will have when it gets there: holding the lane takes about half the grip, up to three quarters for a player who suddenly stays on the gas, and a hazard behind a crest or a bend comes into view in time
@@ -99,6 +105,17 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - `Hazard.Lane` (lane stored at spawn) and `ScoreSummary.HazardsHit`
 
 ### Fixed
+
+#### High Speed
+- Glowing white balls flew at the camera and covered the road. The speed lines' shader took the root of a negative number in pixels at the end of a line, and the glow spread each of these over up to half the screen. With edge smoothing (QUALITY Medium and up) it began with the first lines, at about 125 km/h, and at 300 km/h it was there all the time; on Low it flashed up for single frames. `ShaderTests` looks for such pixels
+- Should another shader ever draw a pixel that is not a number, it stays a dot: the motion blur does not smear it, and the glow has a limit
+- Speed lines came at the camera from all around it, also in front of the road. Now they hang beside the road, outside the barriers and high above the traffic, while the car passes them, and go out before they come close. They are blue, violet and cyan instead of white (`SpeedLinesTests`)
+- For two seconds after a tunnel, stars and skyline were smeared as if they were its ceiling. The motion blur went by the light, which changes slowly there; now it goes by where the camera is
+
+#### Loading the Web Page
+- **Enter** on the button of the start page did nothing visible: the game behind the page took the key and, after a few presses, began a run nobody saw. Now no key and no button of a game controller reaches the game before the start
+- When one of the game's files did not arrive, the progress of the others wrote over the error, and the page seemed to load forever. With Unity's own loader it said nothing at all. Now the message stays and says what to do
+- When the game could not start, Unity's message filled the page with places in the code. The page shows the first line; the rest is in the browser's console
 
 #### Between Two Runs
 - After a run, traffic, hazards and sirens on the road behind the menus stayed as frequent as at the end of that run, and the next run started among them. They thin out as soon as the run is over

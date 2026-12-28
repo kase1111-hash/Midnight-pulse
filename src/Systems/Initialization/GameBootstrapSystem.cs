@@ -467,37 +467,16 @@ namespace Nightflow.Systems
             ecb.AddComponent(speedLineEntity, new SpeedLineEffect
             {
                 IsActive = false,
-                Intensity = 0f,
-                SpeedThreshold = 55.5f,     // ~200 km/h
-                LineLength = 2.0f,
-                LineDensity = 30f,
-                LineColor = new float4(0.7f, 0.9f, 1f, 0.6f),  // Cyan-white
-                FadeSpeed = 3.0f
+                Intensity = 0f
             });
 
-            // Speed-line particle emitter + storage (SpeedLinesSystem / ParticleRenderSystem)
+            // Speed-line particle emitter + storage (ParticleRenderSystem). Length,
+            // color and speed of the lines are up to SpeedLinesSystem
             ecb.AddComponent(speedLineEntity, new ParticleEmitter
             {
                 Type = ParticleType.SpeedLine,
-                Position = float3.zero,
-                Direction = new float3(0f, 0f, -1f),
-                Spread = float3.zero,
-                EmissionRate = 0f,
-                EmissionAccumulator = 0f,
                 IsActive = true,
-                IsBurst = false,
-                BurstCount = 0,
-                MaxParticles = 200,
-                ColorStart = new float4(0.7f, 0.9f, 1f, 0.6f),
-                ColorEnd = new float4(0.7f, 0.9f, 1f, 0f),
-                SizeStart = 1f,
-                SizeEnd = 1f,
-                SpeedMin = 0f,
-                SpeedMax = 0f,
-                LifetimeMin = 0.3f,
-                LifetimeMax = 0.6f,
-                GravityMultiplier = 0f,
-                Drag = 0f
+                MaxParticles = 200
             });
             ecb.AddBuffer<Particle>(speedLineEntity);
             ecb.AddBuffer<ParticleSpawnRequest>(speedLineEntity);
@@ -557,11 +536,6 @@ namespace Nightflow.Systems
                 SmokeSpeed = 2f,
                 SmokeLifetime = 1.5f,
                 SmokeDrag = 2f,
-
-                // Speed line settings
-                SpeedLineThreshold = 55.5f,
-                SpeedLineMaxIntensity = 1f,
-                SpeedLineColor = new float4(0.8f, 0.9f, 1f, 0.5f),
 
                 // Global settings
                 MaxTotalParticles = 500,

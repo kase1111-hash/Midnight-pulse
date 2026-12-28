@@ -145,7 +145,7 @@ CityLightingState { WindowLightDensity: float, NeonIntensity: float }
 | Effect | Configuration |
 |--------|---------------|
 | Motion Blur | Intensity proportional to speed^2, from ~80 km/h |
-| Bloom | Additive glow for lights |
+| Bloom | Additive glow for lights. Nothing counts for more than 64 times white, so a faulty pixel stays a dot |
 | Chromatic Aberration | Subtle at high speed |
 | Vignette | Subtle darkening at edges |
 
@@ -154,6 +154,7 @@ CityLightingState { WindowLightDensity: float, NeonIntensity: float }
 ### Motion Blur
 URP's motion blur reads depth, and the wireframe world has none: it is drawn as transparent. `MotionBlurPass` works the distances out from the shape of the road instead: a flat road below the camera, walls at its edges, 8.7 m from the middle (outside only as high as the barriers), a ceiling in tunnels. With the car's velocity that gives each pixel its own motion, fast close to the car and none at the horizon. Bends and hills are left out: they only show further ahead, where the motion is small. The skyline, moon and stars above it stay sharp.
 
+- Walls and ceiling of a tunnel count while the camera is between them (`TunnelSystem.GetEnclosure`), not as long as the light needs to change
 - The player's car moves with the camera and stays sharp
 - It runs before bloom, so bright lines streak and then glow
 - Streaks are 12% of the screen's height at most, and shorter in slow motion
@@ -220,7 +221,7 @@ Everything solid is built from dark panels with glowing outlines. A panel is one
 |--------|-------------|
 | Tire Smoke | Drift-triggered smoke particles |
 | Sparks | Collision-triggered spark bursts |
-| Speed Lines | High-speed visual streaks |
+| Speed Lines | Thin streaks from ~120 km/h, outside the barriers and 5 to 14 m above the road, so they keep clear of the road and the cars for the next 50 m. None in tunnels |
 
 ---
 

@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Speed Lines Shader
-// Radial speed streaks for high-velocity effect
+// Thin streaks of light beside the road at high speed
 // ============================================================================
 
 Shader "Nightflow/SpeedLines"
@@ -104,8 +104,10 @@ Shader "Nightflow/SpeedLines"
                 lineShape = pow(lineShape, _LineFalloff);
 
                 // Length falloff (fade at ends)
-                float lengthFade = 1.0 - abs(uv.y - 0.5) * 2.0;
-                lengthFade = pow(lengthFade, 0.5);
+                // Multisampling can shade a pixel just past the end of the quad: the
+                // root of a negative number would be no number at all there, which
+                // the glow spreads over up to half the screen as a white ball
+                float lengthFade = sqrt(saturate(1.0 - abs(uv.y - 0.5) * 2.0));
 
                 // Combine
                 float alpha = lineShape * lengthFade * input.color.a;

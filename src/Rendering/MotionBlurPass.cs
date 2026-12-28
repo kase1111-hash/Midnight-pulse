@@ -23,7 +23,7 @@ namespace Nightflow.Rendering
         /// <summary>How far right of the middle of the road the car is (m).</summary>
         public float LateralOffset;
 
-        /// <summary>0 outside, 1 inside a tunnel.</summary>
+        /// <summary>How much of a tunnel is around the camera: 0 outside, 1 inside.</summary>
         public float Tunnel;
 
         /// <summary>How long the shutter stays open (s).</summary>
