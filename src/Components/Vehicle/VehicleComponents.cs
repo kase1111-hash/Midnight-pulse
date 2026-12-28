@@ -177,6 +177,12 @@ namespace Nightflow.Components
         /// <summary>Furthest the wheel was turned in that press (0 to 1).</summary>
         public float PressStrength;
 
+        /// <summary>Time since the player's last press (s).</summary>
+        public float SincePress;
+
+        /// <summary>Time since the car last had to wait for room on the way the player wants (s).</summary>
+        public float SinceWait;
+
         /// <summary>
         /// How much of the road on the left and on the right others take up (m,
         /// from PlayerSteering.MaxRoadOffset inwards). The car stops short of it.

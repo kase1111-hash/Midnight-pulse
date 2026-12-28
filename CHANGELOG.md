@@ -235,7 +235,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 #### Loose Steering
 The car sat in its lane as if on rails. A lane change was a fixed move of up to a second, which was refused whenever anything was in the next lane within a second or so of driving: in dense traffic, two presses out of three did nothing. So cones in plain sight could not be dodged. Now the driver's hands move the car (`PlayerSteering`):
 - Nothing refuses a press. The car moves at once and is out of the way of a cone after a quarter of a second, up to 60 m/s. At 45 m/s, steering 10 m before the cone is enough
-- A tap is worth one lane, a second tap another one, and the other key takes the car back at any time. Held on, the car keeps going across the road; each lane catches it only a little
+- A tap is worth one lane, a second tap another one (but not a tap made later because the car is still waiting for room), and the other key takes the car back at any time. Held on, the car keeps going across the road; each lane catches it only a little
 - Where somebody is in the way, the car goes over as far as it can without touching them, waits there and goes on as soon as there is room. Before, it leaned 0.9 m and stayed. From there, the other key is the lane on the other side at once
 - What is in the car's own path never holds it. Trapped between something right ahead and a car beside it, it squeezes past the car and they rub doors, instead of hitting what is ahead
 - Beside a cone it has just got clear of, the car stays there until the cone is past, also with the key let go or steered back too early

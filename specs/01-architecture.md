@@ -51,7 +51,7 @@ VehicleVelocity { Linear: float3, Angular: float3 }
 ```
 PlayerInput { Steer: float[-1,1], Throttle: float[0,1], Brake: float[0,1], Handbrake: bool }
 Autopilot { Enabled: bool, TargetSpeed: float, ResumeSpeed: float, LanePreference: int, Reason: AutopilotReason, HumanInputDetected: bool, HumanSteer: float }
-SteeringState { CurrentAngle: float, TargetAngle: float, Smoothness: float, ChangingLanes: bool, LaneChangeTimer: float, LaneChangeDuration: float, LaneChangeDir: int, LaneChangeAborting: bool, LaneChangeRequested: bool, LaneChangeDirection: int, Steered: bool, GoalLane: int, WheelDirection: int, WishDirection: int, PressLeft: float, PressStrength: float, Taken: float2, Yield: float }
+SteeringState { CurrentAngle: float, TargetAngle: float, Smoothness: float, ChangingLanes: bool, LaneChangeTimer: float, LaneChangeDuration: float, LaneChangeDir: int, LaneChangeAborting: bool, LaneChangeRequested: bool, LaneChangeDirection: int, Steered: bool, GoalLane: int, WheelDirection: int, WishDirection: int, PressLeft: float, PressStrength: float, SincePress: float, SinceWait: float, Taken: float2, Yield: float }
 LaneTransition { Active: bool, FromLane: Entity, ToLane: Entity, Progress: float, Duration: float, Direction: int }
 DriftState { YawOffset: float, YawRate: float, SlipAngle: float, IsDrifting: bool }
 SpeedTier { Tier: int, Multiplier: float }

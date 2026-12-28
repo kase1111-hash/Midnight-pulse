@@ -689,6 +689,32 @@ namespace Nightflow.Tests
         }
 
         [Test]
+        public void TheAutopilotTakesTheWheel_JustAfterTheCarHasWaited_ThenATapCounts()
+        {
+            using (var trip = new Trip(60f))
+            {
+                // Waits beside somebody who falls back, and goes
+                trip.AddCar(2, 0f, 52f);
+                trip.Tap(1);
+                trip.Hold(0f, 0.4f);
+                Assert.IsFalse(trip.Steering.ChangingLanes, "it still waits");
+                for (float t = 0f; t < 1f && !trip.Steering.ChangingLanes; t += Dt)
+                    trip.Step(0f);
+
+                trip.Autopilot(true);
+                trip.Hold(0f, 0.3f);
+                Assert.IsTrue(trip.Steering.ChangingLanes, "on its way");
+
+                // The tap that takes the wheel back is a new one
+                trip.Autopilot(false);
+                trip.Tap(1);
+                trip.Hold(0f, 1.6f);
+                Assert.AreEqual(3, trip.Lanes.CurrentLane);
+                Assert.AreEqual(0f, trip.From(3), 0.05f);
+            }
+        }
+
+        [Test]
         public void TheAutopilotTakesTheWheel_FromSomebodyLeaningOnACar()
         {
             // On the way over to it, or already beside it
@@ -908,6 +934,7 @@ namespace Nightflow.Tests
 
                     trip.Autopilot(false);
                     trip.Tap(direction);
+                    Assert.AreEqual(direction != 0, trip.Steering.Steered, what + ": the driver's hands");
                     trip.Hold(0f, 1.6f);
 
                     Assert.AreEqual(lane, trip.Lanes.CurrentLane, what);

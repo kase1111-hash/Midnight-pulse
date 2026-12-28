@@ -137,6 +137,12 @@ namespace Nightflow.Systems
         // leaning on them, not a lane change (unless something is right ahead)
         private const float LeanSeconds = 0.4f;
 
+        // Two taps this close together (s) are always two lanes. A later one is the
+        // same press again while the car waits for room, and until the driver can
+        // have seen it go, this long after (s): see MadeAgain
+        private const float DoubleTapSeconds = 0.4f;
+        private const float ReactionSeconds = 0.25f;
+
         // Furthest a lane change goes on from the lane the car is in (lanes)
         private const int MaxLanesAhead = 2;
 
@@ -261,7 +267,8 @@ namespace Nightflow.Systems
 
         /// <summary>
         /// Reads the wheel for this frame. True on the frame it is turned past
-        /// the lane-change threshold, or straight over to the other side.
+        /// the lane-change threshold, or straight over to the other side: a new
+        /// press, not one made again because the car waited for room.
         /// </summary>
         /// <param name="steer">PlayerInput.Steer (-1 to 1).</param>
         public static bool TurnWheel(ref SteeringState steering, float steer, float deltaTime)
@@ -274,13 +281,18 @@ namespace Nightflow.Systems
             bool pressed = now != 0 && now != was;
             if (pressed)
             {
-                steering.PressLeft = PressSeconds;
+                pressed = !MadeAgain(steering, now);
+                steering.SincePress = 0f;
                 steering.PressStrength = 0f;
+                if (!steering.ChangingLanes)
+                    steering.PressLeft = PressSeconds;
             }
             else
             {
                 steering.PressLeft = math.max(0f, steering.PressLeft - deltaTime);
             }
+            steering.SincePress += deltaTime;
+            steering.SinceWait += deltaTime;
 
             if (now != 0)
                 steering.PressStrength = math.max(steering.PressStrength, math.saturate(math.abs(steer)));
@@ -299,6 +311,7 @@ namespace Nightflow.Systems
             steering.WheelDirection = 0;
             steering.WishDirection = 0;
             steering.PressLeft = 0f;
+            steering.SinceWait = ReactionSeconds;
             if (steering.ChangingLanes && steering.Steered)
                 steering.GoalLane = steering.LaneChangeAborting ? lanes.CurrentLane : lanes.TargetLane;
         }
@@ -306,6 +319,14 @@ namespace Nightflow.Systems
         private static bool JustPressed(in SteeringState steering)
         {
             return steering.PressLeft > PressSeconds - FreshSeconds;
+        }
+
+        // Tapped again because nothing seems to happen: the car waits for room, or
+        // did until just now. That is the same press, not one lane more
+        private static bool MadeAgain(in SteeringState steering, int direction)
+        {
+            int goes = steering.Steered ? steering.LaneChangeDir : steering.WishDirection;
+            return goes == direction && steering.SincePress >= DoubleTapSeconds && steering.SinceWait < ReactionSeconds;
         }
 
         // =====================================================================
@@ -511,14 +532,17 @@ namespace Nightflow.Systems
             }
 
             if (!HasRoom(next, direction, room))
+            {
+                steering.SinceWait = 0f;
                 return;
+            }
 
             // Held on after the last lane change the car is still in its lane,
             // until it would no longer come to rest in it
             bool leaving = (LanePosition(rest) - lanes.CurrentLane) * direction > 0.5f;
             if (held == 0 || fresh || leaving)
             {
-                // Two presses made meanwhile take it on to the lane after that
+                // Two quick presses made meanwhile take it on to the lane after that
                 bool further = (steering.GoalLane - next) * direction > 0;
                 Start(ref steering, ref lanes, further ? math.clamp(steering.GoalLane, 0, numLanes - 1) : next);
             }

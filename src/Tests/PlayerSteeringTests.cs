@@ -569,6 +569,128 @@ namespace Nightflow.Tests
         }
 
         [TestCaseSource(nameof(PlayedSpeeds))]
+        public void TappedAgain_BecauseTheCarStillWaits_IsOneLane(float speed)
+        {
+            // Regression: it went right past the lane the driver was waiting for
+            foreach (float apart in new[] { 0.45f, 0.6f, 0.9f })
+            {
+                var car = new SteeredCar(speed, 0);
+                car.Others.Add(Somebody(1, 0f, 4f));
+                car.Tap(1).Wait(apart - 0.1f);
+                Assert.IsFalse(car.Steering.ChangingLanes, "it still waits");
+                car.Tap(1).Wait(3f);
+                Assert.AreEqual(1, car.Lanes.CurrentLane, $"{apart} s apart");
+                Assert.AreEqual(0f, car.From(1), 0.02f, $"{apart} s apart");
+                Assert.Less(car.MaxOffset, PlayerSteering.LaneCentre(1) + 0.1f, $"{apart} s apart");
+            }
+
+            // Nor does it take back the second lane asked for before, and a quick
+            // double tap is still two lanes
+            foreach (var (first, second) in new[] { (0.1f, 0.4f), (0.4f, 0.1f) })
+            {
+                var car = new SteeredCar(speed, 0);
+                car.Others.Add(Somebody(1, 0f, 4f));
+                car.Tap(1).Wait(first).Tap(1).Wait(second);
+                Assert.IsFalse(car.Steering.ChangingLanes, "it still waits");
+                car.Tap(1).Wait(3f);
+                Assert.AreEqual(2, car.Lanes.CurrentLane, $"{first} s, {second} s");
+                Assert.AreEqual(0f, car.From(2), 0.02f, $"{first} s, {second} s");
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void TappedAgain_BeforeTheDriverCanSeeItGo_IsOneLane(float speed)
+        {
+            // Nobody sees at once that the car has stopped waiting
+            foreach (float closing in new[] { 6f, 8f, 12f, 13f })
+            {
+                foreach (float after in new[] { Dt, 0.1f, 0.22f, 0.3f, 0.4f })
+                {
+                    // Not the first lane change of the trip
+                    SteeredCar car = new SteeredCar(speed).Tap(-1).Wait(1.5f);
+                    car.Others.Add(Somebody(1, 0f, closing));
+                    float waited = car.Until(c => c.Steering.ChangingLanes, Key(1, 0.1f));
+                    Assert.IsTrue(waited > 0.1f && waited < 1.5f, $"waited {waited} s");
+                    if (math.abs(waited + after - 0.4f) < 0.03f)
+                        continue;
+                    car.Wait(after).Tap(1);
+
+                    string what = $"{closing} m/s, waited {waited} s, {after} s after it went";
+                    bool doubleTap = waited + after < 0.4f;
+                    int lane = after < 0.25f && !doubleTap ? 1 : 2;
+                    Assert.AreEqual(lane, car.Steering.GoalLane, what);
+                    Assert.AreEqual(lane, car.Wait(3f).Lanes.CurrentLane, what);
+
+                    // The other key always counts
+                    car = new SteeredCar(speed).Tap(-1).Wait(1.5f);
+                    car.Others.Add(Somebody(1, 0f, closing));
+                    car.Tap(1).Wait(waited - 0.1f + after).Tap(-1);
+                    Assert.AreEqual(0, car.Steering.GoalLane, what + ", and back");
+                    Assert.AreEqual(0f, car.Wait(2f).From(0), 0.02f, what + ", and back");
+                }
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void TappedAgain_JustAfterItWent_IsAPressLikeAnyOther(float speed)
+        {
+            foreach (float after in new[] { Dt, 0.05f })
+            {
+                // Held a moment too long it is still one lane
+                foreach (float held in new[] { 0.1f, 0.3f, 0.35f, 0.4f })
+                {
+                    var car = new SteeredCar(speed, 0);
+                    car.Others.Add(Somebody(1, 0f, 8f));
+                    car.Until(c => c.Steering.ChangingLanes, Key(1, 0.1f));
+                    car.Wait(after).Hold(1f, held).Wait(3f);
+                    Assert.AreEqual(1, car.Lanes.CurrentLane, $"{after} s after it went, held {held} s");
+                }
+
+                // And with a second one right after it, two
+                var two = new SteeredCar(speed, 0);
+                two.Others.Add(Somebody(1, 0f, 8f));
+                two.Until(c => c.Steering.ChangingLanes, Key(1, 0.1f));
+                two.Wait(after).Hold(1f, 0.05f).Wait(0.05f).Tap(1).Wait(3f);
+                Assert.AreEqual(2, two.Lanes.CurrentLane, $"{after} s after it went, and again");
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void TappedAgain_HeldUpOnTheWay_IsNoLaneMore(float speed)
+        {
+            // Two lanes over, but somebody drives in the second one: the car
+            // waits beside them in the middle lane
+            foreach (float after in new[] { 0.05f, 0.1f, 0.2f, 0.35f, 0.6f, 9f })
+            {
+                var car = new SteeredCar(speed, 0);
+                car.Others.Add(Somebody(2, 0f, 3f));
+                car.Tap(1).Wait(0.1f).Tap(1);
+                car.Until(c => !c.Steering.ChangingLanes, Key(0));
+                Assert.AreEqual(1, car.Lanes.CurrentLane, "held up on the way");
+                if (after < 1f)
+                    car.Wait(after).Tap(1);
+                car.Wait(4f);
+                Assert.AreEqual(2, car.Lanes.CurrentLane, $"tapped again {after} s after that");
+                Assert.AreEqual(0f, car.From(2), 0.02f, $"tapped again {after} s after that");
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
+        public void TapAfterAHeldKey_IsOneLaneMore(float speed)
+        {
+            // Also just after the car has left the next lane too: nobody was in the
+            // way, so it is not one made again
+            foreach (float after in new[] { 0.05f, 0.1f, 0.2f, 0.3f })
+            {
+                var car = new SteeredCar(speed, 0);
+                car.Until(c => c.Lanes.CurrentLane == 1 && c.Lanes.TargetLane == 2, Key(1));
+                car.Wait(after).Tap(1).Wait(3f);
+                Assert.AreEqual(3, car.Lanes.CurrentLane, $"tapped {after} s after letting go");
+                Assert.AreEqual(0f, car.From(3), 0.02f, $"tapped {after} s after letting go");
+            }
+        }
+
+        [TestCaseSource(nameof(PlayedSpeeds))]
         public void SomebodyOnOneSide_ThenTheOtherKey_IsTheLaneOnTheOtherSide(float speed)
         {
             // Regression: the car only came back to the middle of its lane, in
@@ -577,7 +699,7 @@ namespace Nightflow.Tests
             {
                 foreach (float held in new[] { 0.1f, 0.3f, 1f })
                 {
-                    foreach (float pause in new[] { 0f, 0.05f, 0.3f })
+                    foreach (float pause in new[] { 0f, 0.05f, 0.3f, 0.4f })
                     {
                         // Already leaning on it, or still on the way over to it
                         var car = new SteeredCar(speed);
@@ -1065,6 +1187,8 @@ namespace Nightflow.Tests
                     Assert.IsTrue(lanes.CurrentLane >= 0 && lanes.CurrentLane <= 3, what);
                     Assert.IsTrue(lanes.TargetLane >= 0 && lanes.TargetLane <= 3, what);
                     Assert.AreEqual(car.Steering.ChangingLanes ? 1 : 0, math.abs(lanes.TargetLane - lanes.CurrentLane), what);
+                    if (car.Steering.ChangingLanes)
+                        Assert.IsTrue(car.Steering.WishDirection == 0 && car.Steering.PressLeft == 0f, what + ": it goes or it waits");
                     Assert.LessOrEqual(math.abs(car.Lateral.Offset), PlayerSteering.MaxRoadOffset + 0.1f, what);
                     Assert.LessOrEqual(math.abs(car.Lateral.Velocity), 1.25f * PlayerSteering.SideSpeed + 0.1f, what);
                 }

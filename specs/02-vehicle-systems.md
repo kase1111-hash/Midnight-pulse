@@ -60,7 +60,7 @@ The driver's hands move the car, not a spring: `PlayerSteering`, fed by `Steerin
 
 ### What the Wheel Means
 - **A press** (`|s| > 0.35`; it lasts until the wheel is back below 0.28) moves the car at once. Nothing refuses it
-- **A tap** is worth one lane, from where the car is. Two taps are two lanes, never more than two ahead
+- **A tap** is worth one lane, from where the car is. Two taps are two lanes, never more than two ahead. While the car waits for room, and until 0.25 s after it has gone, a tap more than 0.4 s after the last one only repeats it: the driver taps again because nothing seems to happen
 - **Held on**, the car keeps going across the road. Each lane it comes to catches it a little: half the sideways speed in its middle, let go 1.5 m past it. So a key held a moment too long (up to ~0.85 s) is still one lane
 - **The other way**, at any time, takes the car back to the lane it came from. While it only leans over and waits for room, it has not left its lane: then the press is the lane on the other side. It never means the place right in front of something: with less than 1 s to go (2 s while the car only waits) the car goes on to the lane beyond it if it gets across in time. If not, or if there is no lane beyond, it waits beside it and comes back when it is past
 - **Below 0.35** the car leans inside its lane, up to 0.9 m
