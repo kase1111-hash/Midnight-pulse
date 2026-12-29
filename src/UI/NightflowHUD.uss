@@ -54,6 +54,11 @@
     display: none;
 }
 
+/* Not to be seen or clicked, but it keeps its place: nothing around it moves */
+.invisible {
+    visibility: hidden;
+}
+
 /* HUD size setting: each panel scales towards the screen edge it sits on */
 .score-container { transform-origin: left top; }
 .left-panel { transform-origin: left top; }
@@ -1548,17 +1553,46 @@
     margin-bottom: var(--spacing-xl);
 }
 
+/* The words stand on the pulse line, which spikes in the gap between them.
+   MenuController.FitTitle sizes them, for windows that are too narrow for 72px */
 .game-title {
+    flex-direction: row;
+    justify-content: center;
+    align-self: stretch;
+    margin-bottom: var(--spacing-sm);
+}
+
+.title-word {
     font-size: 72px;
     color: var(--color-cyan);
     -unity-font-style: bold;
-    letter-spacing: 12px;
-    text-shadow:
-        0 0 20px rgba(0, 255, 255, 0.9),
-        0 0 40px rgba(0, 255, 255, 0.6),
-        0 0 60px rgba(0, 255, 255, 0.4),
-        0 0 80px rgba(0, 255, 255, 0.2);
-    margin-bottom: var(--spacing-sm);
+    letter-spacing: 12px;   /* Unity takes it as hundredths of the font size */
+    text-shadow: 0 0 20px rgba(0, 255, 255, 0.9);
+}
+
+#title-midnight {
+    margin-right: 72px;
+}
+
+/* Without the space after the last letter, or the title would not be in the middle */
+#title-pulse {
+    margin-right: -10.8px;
+}
+
+/* From one edge of the panel to the other */
+.pulse-line {
+    position: absolute;
+    left: -32px;
+    right: -32px;
+    top: 0;
+    bottom: 0;
+}
+
+/* The line itself, the pieces of the light that runs along it, and its head: a point, round which PulseLine draws them */
+.pulse-part {
+    position: absolute;
+    left: 0;
+    top: 0;
 }
 
 .game-subtitle {
@@ -1569,60 +1603,28 @@
     opacity: 0.8;
 }
 
-/* Title animation */
-@keyframes title-glow {
-    0% {
-        text-shadow:
-            0 0 20px rgba(0, 255, 255, 0.9),
-            0 0 40px rgba(0, 255, 255, 0.6),
-            0 0 60px rgba(0, 255, 255, 0.4);
-    }
-    50% {
-        text-shadow:
-            0 0 30px rgba(0, 255, 255, 1.0),
-            0 0 60px rgba(0, 255, 255, 0.8),
-            0 0 90px rgba(0, 255, 255, 0.5);
-    }
-    100% {
-        text-shadow:
-            0 0 20px rgba(0, 255, 255, 0.9),
-            0 0 40px rgba(0, 255, 255, 0.6),
-            0 0 60px rgba(0, 255, 255, 0.4);
-    }
-}
-
-.game-title.animated {
-    animation: title-glow 3s ease-in-out infinite;
-}
-
-/* Press Start Prompt */
-.press-start-container {
-    margin-top: var(--spacing-xl);
-    margin-bottom: var(--spacing-lg);
-}
-
+/* Press Start Prompt: in the middle of the room of the list */
 .press-start-text {
-    font-size: 20px;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    -unity-text-align: middle-center;
+    font-size: 28px;
     color: var(--color-white);
     -unity-font-style: bold;
     letter-spacing: 6px;
     text-shadow: 0 0 15px rgba(255, 255, 255, 0.6);
 }
 
-@keyframes press-start-blink {
-    0% { opacity: 1; }
-    50% { opacity: 0.3; }
-    100% { opacity: 1; }
-}
-
-.press-start-text.blink {
-    animation: press-start-blink 1.2s ease-in-out infinite;
-}
-
 /* Main Menu Items */
+.main-menu-body {
+    margin-top: var(--spacing-lg);
+}
+
 .main-menu-items {
     align-items: center;
-    margin-top: var(--spacing-lg);
 }
 
 .main-menu-item {
@@ -1634,6 +1636,7 @@
     border-color: rgba(0, 255, 255, 0.3);
     border-radius: 4px;
     align-items: center;
+    transition-property: background-color, border-color, scale;
     transition-duration: 0.2s;
 }
 

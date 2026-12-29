@@ -131,6 +131,7 @@ namespace Nightflow.Systems.UI
             // Sync to UIState
             uiState.ShowMainMenu = true;
             uiState.ShowPressStart = !mainMenu.InputReceived && mainMenu.ShowPressStart;
+            uiState.ShowMainMenuItems = mainMenu.InputReceived;
             uiState.MainMenuSelection = mainMenu.SelectedIndex;
 
             // Menu overlay only: the world keeps moving with the autopilot at the wheel

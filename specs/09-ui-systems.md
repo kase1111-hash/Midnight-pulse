@@ -59,6 +59,16 @@
 - No loading screens
 - Instant state changes
 
+### Title Screen
+- `PRESS START` blinks until the first key or click. Then the list takes its place: PLAY, LEADERBOARD, SETTINGS, CREDITS and, outside browsers, QUIT
+- The menu never changes its size. The list has its room from the start, and `PRESS START` stands in the middle of it. The one that does not show is `invisible`, which keeps its place in the layout, not `hidden`, which takes it out
+- The list opens a frame after the key. By then the press of a click on `PRESS START` has been handed out, so it does not also reach the item that appears under it. The release alone does nothing
+- The title stands on a red pulse line (`PulseLine`) like the one on the start page of the browser version: it spikes between the words, beats calmly before them and races after them. A light runs along it every 3 s
+- The line only gets new shapes when the size of the window changes. In a browser, Unity sends the buffers of the whole HUD to the graphics card in every frame, and shapes that change all the time would add several MB to them. So the light is a bright copy of the line in 128 pieces that only change their opacity, and a dot that is moved
+- The line has a transform of its own (`UsageHints.DynamicTransform`). Without it, Unity would copy all of these shapes once more when the menu closes, and add a buffer of 1.1 MB for that, which stays for the run. Dragging the edge of the window can still add such buffers, with or without the line, because the whole HUD is laid out anew in every frame then. Turning a phone once does not
+- These shapes have plain colors and no texture: in browsers that draw without a graphics card, textured shapes of the HUD can lose some of their triangles
+- In windows too narrow for the title at 72px (less than 920 wide, where the height is 860) it gets smaller, and the line with it
+
 ---
 
 ## Pause System

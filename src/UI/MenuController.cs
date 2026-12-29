@@ -38,7 +38,9 @@ namespace Nightflow.UI
         private Label highscoreLabel;
 
         // Main menu elements
-        private Label gameTitle;
+        private Label titleMidnight;
+        private Label titlePulse;
+        private PulseLine pulseLine;
         private Label pressStartText;
         private VisualElement mainMenuItems;
         private List<VisualElement> menuItemElements = new List<VisualElement>();
@@ -64,6 +66,9 @@ namespace Nightflow.UI
         #else
         private const int MainMenuItemCount = 5;
         #endif
+        private const float TitleSize = 72f;        // font size; it only gets smaller, in a narrow window
+        private const float TitleWidth = 11.6f;     // in font sizes
+        private const float TitleMargins = 84f;     // frame and padding of the menu, and 8 on both sides of the title
         private int lastRebindFrame = -1;
         private int selectedModeIndex;
 
@@ -100,7 +105,14 @@ namespace Nightflow.UI
             highscoreLabel = root.Q<Label>("highscore-text");
 
             // Main menu elements
-            gameTitle = root.Q<Label>("game-title");
+            titleMidnight = root.Q<Label>("title-midnight");
+            titlePulse = root.Q<Label>("title-pulse");
+            if (mainMenuOverlay != null && titleMidnight != null && titlePulse != null)
+            {
+                pulseLine = new PulseLine(titleMidnight, titlePulse);
+                titleMidnight.parent.Insert(0, pulseLine);      // behind the words
+                mainMenuOverlay.RegisterCallback<GeometryChangedEvent>(change => FitTitle(change.newRect.width));
+            }
             pressStartText = root.Q<Label>("press-start-text");
             mainMenuItems = root.Q<VisualElement>("main-menu-items");
             if (mainMenuItems != null)
@@ -373,6 +385,18 @@ namespace Nightflow.UI
             }
         }
 
+        /// <summary>
+        /// After the first key or click. MenuNavigationSystem opens the list for the next
+        /// frame. By then the press of a click has been handed out: it must not also reach
+        /// the item that appears under it, and its release alone does nothing there.
+        /// </summary>
+        public void LeavePressStart(Entity mainMenuEntity)
+        {
+            var mainMenuState = entityManager.GetComponentData<MainMenuState>(mainMenuEntity);
+            mainMenuState.InputReceived = true;
+            entityManager.SetComponentData(mainMenuEntity, mainMenuState);
+        }
+
         private void HandleMainMenuInput(ref Components.GameState gameState, Entity gameStateEntity)
         {
             var mainMenuQuery = entityManager.CreateEntityQuery(typeof(MainMenuState));
@@ -392,24 +416,7 @@ namespace Nightflow.UI
                                 UnityEngine.Input.GetMouseButtonDown(1);
 
                 if (anyInput)
-                {
-                    mainMenuState.InputReceived = true;
-                    entityManager.SetComponentData(mainMenuEntity, mainMenuState);
-
-                    if (mainMenuItems != null)
-                    {
-                        mainMenuItems.RemoveFromClassList("hidden");
-                    }
-                    if (pressStartText != null)
-                    {
-                        pressStartText.AddToClassList("hidden");
-                    }
-
-                    var uiStateEntity = uiStateQuery.GetSingletonEntity();
-                    var uiState = entityManager.GetComponentData<UIState>(uiStateEntity);
-                    uiState.ShowPressStart = false;
-                    entityManager.SetComponentData(uiStateEntity, uiState);
-                }
+                    LeavePressStart(mainMenuEntity);
             }
             else
             {
@@ -552,22 +559,12 @@ namespace Nightflow.UI
             if (mainMenuOverlay != null)
                 mainMenuOverlay.RemoveFromClassList("hidden");
 
-            if (gameTitle != null)
-                gameTitle.AddToClassList("animated");
+            pulseLine?.Run(Time.unscaledTimeAsDouble);
 
-            if (pressStartText != null)
-            {
-                if (state.ShowPressStart)
-                {
-                    pressStartText.style.display = DisplayStyle.Flex;
-                    pressStartText.AddToClassList("blink");
-                }
-                else
-                {
-                    pressStartText.RemoveFromClassList("blink");
-                    pressStartText.style.display = DisplayStyle.None;
-                }
-            }
+            // PRESS START blinks in the place of the list. Both always keep their room,
+            // or the menu would change its size whenever one of them comes or goes
+            pressStartText?.EnableInClassList("invisible", !state.ShowPressStart);
+            mainMenuItems?.EnableInClassList("invisible", !state.ShowMainMenuItems);
 
             for (int i = 0; i < menuItemElements.Count; i++)
             {
@@ -748,19 +745,16 @@ namespace Nightflow.UI
 
         private void OnPlayClicked()
         {
-            DismissPressStart();
             NavigateToMenu(MenuState.ModeSelect, showModeSelect: true);
         }
 
         private void OnLeaderboardClicked()
         {
-            DismissPressStart();
             NavigateToMenu(MenuState.Leaderboard);
         }
 
         private void OnCreditsClicked()
         {
-            DismissPressStart();
             NavigateToMenu(MenuState.Credits, showCredits: true);
         }
 
@@ -916,22 +910,16 @@ namespace Nightflow.UI
             gameStateQuery.Dispose();
         }
 
-        private void DismissPressStart()
+        /// <summary>A window that is too narrow for the title gets a smaller one, in the proportions of the style sheet.</summary>
+        private void FitTitle(float windowWidth)
         {
-            var mainMenuQuery = entityManager.CreateEntityQuery(typeof(MainMenuState));
-            if (!mainMenuQuery.IsEmpty)
-            {
-                var entity = mainMenuQuery.GetSingletonEntity();
-                var mainMenuState = entityManager.GetComponentData<MainMenuState>(entity);
-                mainMenuState.InputReceived = true;
-                entityManager.SetComponentData(entity, mainMenuState);
-            }
-            mainMenuQuery.Dispose();
+            if (windowWidth <= 0f)
+                return;     // hidden: it will be as large as it was
 
-            if (mainMenuItems != null)
-                mainMenuItems.RemoveFromClassList("hidden");
-            if (pressStartText != null)
-                pressStartText.AddToClassList("hidden");
+            float size = Mathf.Clamp((windowWidth - TitleMargins) / TitleWidth, 1f, TitleSize);
+            titleMidnight.style.fontSize = titlePulse.style.fontSize = size;    // the letter spacing goes with it
+            titleMidnight.style.marginRight = size;
+            titlePulse.style.marginRight = -PulseLine.SpaceAfterWord * size;
         }
 
         private void RequestUnpause()

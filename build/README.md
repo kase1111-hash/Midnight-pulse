@@ -148,7 +148,7 @@ The build compiles a Unity DOTS project with the following structure:
 | `src/Audio/` | Mix, sound bank and the synthesizer for every sound (`Synth/`) |
 | `src/Config/` | Game configuration |
 
-Total: **186 C# source files**, plus tests and editor scripts
+Total: **187 C# source files**, plus tests and editor scripts
 
 ## Customizing the Installer
 

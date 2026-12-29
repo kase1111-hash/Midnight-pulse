@@ -81,6 +81,7 @@ namespace Nightflow.Components
 
         // Title screen state
         public bool ShowPressStart;
+        public bool ShowMainMenuItems;  // The list that takes the place of PRESS START
         public int MainMenuSelection;
 
         // Pilot state (true while the autopilot drives; HUD shows the indicator)

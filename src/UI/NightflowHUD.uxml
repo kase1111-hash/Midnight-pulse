@@ -252,14 +252,22 @@
     <!-- Main Menu Overlay -->
     <ui:VisualElement name="main-menu-overlay" class="overlay">
         <ui:VisualElement name="main-menu-panel" class="menu-panel main-menu-panel">
-            <ui:Label name="game-title" text="MIDNIGHT PULSE" class="game-title" />
-            <ui:Label name="press-start-text" text="PRESS START" class="press-start-text blink" />
-            <ui:VisualElement name="main-menu-items" class="main-menu-items hidden">
-                <ui:Button name="menu-item-0" text="PLAY" class="menu-button main-menu-item selected" />
-                <ui:Button name="menu-item-1" text="LEADERBOARD" class="menu-button main-menu-item" />
-                <ui:Button name="menu-item-2" text="SETTINGS" class="menu-button main-menu-item" />
-                <ui:Button name="menu-item-3" text="CREDITS" class="menu-button main-menu-item" />
-                <ui:Button name="menu-item-4" text="QUIT" class="menu-button main-menu-item" />
+            <!-- The words stand on a red pulse line that spikes between them (PulseLine) -->
+            <ui:VisualElement name="game-title" class="game-title">
+                <ui:Label name="title-midnight" text="MIDNIGHT" class="title-word" />
+                <ui:Label name="title-pulse" text="PULSE" class="title-word" />
+            </ui:VisualElement>
+
+            <!-- PRESS START stands where the list will be, so the menu never changes its size -->
+            <ui:VisualElement name="main-menu-body" class="main-menu-body">
+                <ui:VisualElement name="main-menu-items" class="main-menu-items invisible">
+                    <ui:Button name="menu-item-0" text="PLAY" class="menu-button main-menu-item selected" />
+                    <ui:Button name="menu-item-1" text="LEADERBOARD" class="menu-button main-menu-item" />
+                    <ui:Button name="menu-item-2" text="SETTINGS" class="menu-button main-menu-item" />
+                    <ui:Button name="menu-item-3" text="CREDITS" class="menu-button main-menu-item" />
+                    <ui:Button name="menu-item-4" text="QUIT" class="menu-button main-menu-item" />
+                </ui:VisualElement>
+                <ui:Label name="press-start-text" text="PRESS START" picking-mode="Ignore" class="press-start-text" />
             </ui:VisualElement>
 
             <!-- Default controls, for players who arrive without a manual -->

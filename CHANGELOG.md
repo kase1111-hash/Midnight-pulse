@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - While the game loads, a bar fills in the place of the button, the road lights up towards the horizon, and the heart beats faster. **Start driving** moves into the picture while it fades to the game
 - It adapts to the window: an upright one has the title in two lines with the spike beside them, a phone on its side has text and button next to the cars. Nothing moves if the system asks for less motion
 - The page paints it itself, without image files or libraries (`build/webgl/WebGLTemplates/Nightflow/index.html`): once, as soon as it has asked for the game's files. After that all motion is up to the browser's compositor, so the picture stays smooth while the game loads
+- The title in the game's own menu stands on the same pulse line, with a light that runs along it (`PulseLine`, `PulseLineTests`)
 
 #### Winding Road
 - The road has twists and turns, ups and downs. A run starts on a calm road; bends and hills build up slowly over about two and a half minutes, with straight stretches between them. Before, the road was almost straight and flat from beginning to end
@@ -133,6 +134,11 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 
 #### Long Runs
 - Tens of kilometers into a run, lane markings sank into the road and lamps into the cars, because absolute positions are too coarse there. The shaders of the road, vehicles, hazards and lamps now place them relative to the camera (`CameraRelative.hlsl`)
+
+#### Title Screen
+- The menu shrank and grew whenever `PRESS START` blinked, and jumped to almost twice its height when the list opened. It always has the same size now, and `PRESS START` stands in the place of the list (`MenuTests`)
+- A click on `PRESS START` also pressed what appeared under it, and led straight to the high scores. It only opens the list now
+- Narrow windows cut the title off, a phone held upright after "MIDNIG". It gets smaller now to fit
 
 #### Displays on the HUD
 - The `MULTIPLIER UP!` pop-up stood to the right of the middle, and a driving hint moved off it when its text changed: Unity does not always work out a percentage `translate` again when an element changes its size. The multiplier shared a row with the score and moved to the right as that got longer. Multiplier, pop-up and hint now form one column, which the layout keeps in the middle, so they cannot cover each other either
