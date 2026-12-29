@@ -173,6 +173,7 @@ namespace Nightflow.Tests
             Assert.IsFalse(items.visible);
 
             menu.LeavePressStart(mainMenu);
+            menu.UpdateOverlays(entities.GetComponentData<UIState>(ui));
             Assert.AreNotSame(leaderboard, At(place), "the click is still on its way");
             Assert.IsFalse(items.visible);
 
