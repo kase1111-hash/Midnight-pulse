@@ -63,7 +63,7 @@ Damage: Reduces cap and rebuild rate
 - Score accrues per metre, so it grows with the momentum; the anti-exploit cap is a rate (5000/s), not a per-frame amount, so no speed or frame rate loses score
 - Braking stops score accumulation
 - Crashing ends score run
-- Score saved on crash/save action
+- After a crash, the run is saved by itself if it is one of the ten best of its mode
 
 ---
 

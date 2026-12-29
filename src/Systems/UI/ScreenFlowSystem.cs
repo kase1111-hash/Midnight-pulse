@@ -144,6 +144,20 @@ namespace Nightflow.Systems.UI
         }
 
         /// <summary>
+        /// Lets the score summary wait, for as long as this is called every frame:
+        /// neither the time nor the gas dismisses it. Afterwards it goes on like one that
+        /// has been up for a second, which is longer than the menu ignores the keys.
+        /// </summary>
+        public static void HoldSummary(ref GameState gameState)
+        {
+            if (gameState.CrashPhase == CrashFlowPhase.Summary)
+            {
+                gameState.CrashPhaseTimer = math.min(gameState.CrashPhaseTimer, GameConstants.CrashSummaryMinDuration * 0.5f);
+                gameState.DismissArmed = false;
+            }
+        }
+
+        /// <summary>
         /// Restart the run right now: from the summary this is the same as
         /// dismissing it; mid-run it ends the run, resets the car under a quick
         /// fade and hands it to the autopilot until the player moves a control.

@@ -74,6 +74,33 @@ namespace Nightflow.Tests
             Assert.AreEqual("MenuUp", Frame(ref stick, 0f, 0.52f));
         }
 
+        /// <summary>In the settings, down is the next row, but right changes it.</summary>
+        [Test]
+        public void SlantedPush_IsTheDirectionItTookFirst()
+        {
+            var stick = new MenuStick();
+            Assert.AreEqual("MenuDown", Frame(ref stick, 0.3f, -0.6f));
+            Assert.AreEqual("", Frame(ref stick, 0.8f, -0.6f), "even when it goes on further to the right");
+            Assert.AreEqual("", Frame(ref stick, 0f, 0f));
+
+            Assert.AreEqual("MenuRight", Frame(ref stick, 0.8f, -0.6f), "both at once: the one it is pushed further to");
+            Assert.AreEqual("", Frame(ref stick, 0.6f, -0.8f));
+            Assert.AreEqual("", Frame(ref stick, 0f, 0f));
+        }
+
+        [Test]
+        public void Push_IsHeldUntilItIsLetGo()
+        {
+            var stick = new MenuStick();
+            stick.Read(new Vector2(1f, 0f));
+            stick.Read(new Vector2(0.4f, 0f));
+            stick.Skip();
+            Assert.IsTrue(stick.IsHeld(InputAction.MenuRight));
+            Assert.IsFalse(stick.IsHeld(InputAction.MenuLeft));
+            stick.Read(new Vector2(0.2f, 0f));
+            Assert.IsFalse(stick.IsHeld(InputAction.MenuRight));
+        }
+
         /// <summary>An arrow key next to a stick that is still pushed took two steps.</summary>
         [Test]
         public void FramesWithoutAReading_PressNothing_AndLeaveItPushed()

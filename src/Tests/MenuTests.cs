@@ -1,18 +1,23 @@
 // Nightflow - Menu Tests
 // The menus as Unity lays them out, from the game's own layout and style sheet.
-// The title screen: its size, PRESS START, the list and the title. The pause
-// menu: what is selected, and which keys count
+// The title screen: its size, PRESS START, the list and the title. All others:
+// what is selected, and what the keys do with it
 
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using NUnit.Framework;
+using Unity.Core;
 using Unity.Entities;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Nightflow.Components;
+using Nightflow.Config;
+using Nightflow.Input;
 using Nightflow.Systems;
 using Nightflow.Systems.UI;
+using Nightflow.Tags;
 using Nightflow.UI;
 
 namespace Nightflow.Tests
@@ -21,17 +26,22 @@ namespace Nightflow.Tests
     public class MenuTests
     {
         private const float Height = 860f;  // of every window, in the units of the HUD
+        private const float FullHd = 1080f / Height;
 
         private World world;
         private GameObject screen;
         private PanelSettings settings;
         private VisualElement root;
         private MenuController menu;
+        private Save.SaveManager saves;
+        private static readonly PropertyInfo SaveManagerInUse = typeof(Save.SaveManager).GetProperty("Instance");
 
         [SetUp]
         public void SetUp()
         {
             world = new World("MenuTests");
+            crash = default;    // of the world of the test before
+            time = 0;
         }
 
         [TearDown]
@@ -40,6 +50,9 @@ namespace Nightflow.Tests
             world.Dispose();
             Object.DestroyImmediate(screen);
             Object.DestroyImmediate(settings);
+            if (saves != null)
+                Object.DestroyImmediate(saves.gameObject);
+            SaveManagerInUse.SetValue(null, null);
         }
 
         /// <summary>Opens the title screen in a window this wide.</summary>
@@ -62,6 +75,13 @@ namespace Nightflow.Tests
             menu.Initialize(root, world.EntityManager,
                 world.EntityManager.CreateEntityQuery(typeof(UIState)),
                 world.EntityManager.CreateEntityQuery(typeof(ScoreSummaryDisplay)));
+        }
+
+        /// <summary>Unity rounds to whole pixels, so in windows of some sizes things move that keep still in others.</summary>
+        private void Enlarge(float scale)
+        {
+            root.panel.GetType().GetProperty("scale", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(root.panel, scale);
+            At(Vector2.zero);
         }
 
         private static T Load<T>(string name) where T : Object
@@ -92,23 +112,39 @@ namespace Nightflow.Tests
         /// <summary>
         /// PRESS START left the layout whenever it blinked, and the list was not in it
         /// before it opened: the menu shrank and grew by a seventh, twice in three seconds.
+        /// Its items moved up and down with the thicker border of the selected one.
         /// </summary>
         [Test]
-        public void Menu_NeverChangesItsSize([Values(1529, 860, 397)] int width)
+        public void Menu_NeverChangesItsSize([Values(1529, 860, 397)] int width, [Values(1f, FullHd)] float scale)
         {
-            string[] parts = { "main-menu-panel", "game-title", "main-menu-items", "press-start-text", "menu-hints" };
+            string[] parts =
+            {
+                "main-menu-panel", "game-title", "main-menu-items", "press-start-text", "menu-hints",
+                "menu-item-0", "menu-item-1", "menu-item-2", "menu-item-3", "menu-item-4"
+            };
             Open(width);
+            Enlarge(scale);
             Show(pressStart: true);
             Rect[] places = parts.Select(Place).ToArray();
             Assert.Greater(places[0].width, 300f);
             Assert.Greater(places[0].height, 300f);
 
+            void AssertSamePlaces(string when)
+            {
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    Rect now = Place(parts[i]);
+                    Assert.Less((now.min - places[i].min).magnitude, 0.01f, $"{parts[i]}, {when}");
+                    Assert.Less((now.max - places[i].max).magnitude, 0.01f, $"{parts[i]}, {when}");
+                }
+            }
+
             Show(pressStart: false);
-            CollectionAssert.AreEqual(places, parts.Select(Place), "PRESS START is gone for a moment");
+            AssertSamePlaces("PRESS START is gone for a moment");
             for (int selected = 0; selected < 5; selected++)
             {
                 Show(list: true, selected: selected);
-                CollectionAssert.AreEqual(places, parts.Select(Place), "the list is open");
+                AssertSamePlaces($"the list is open on {selected}");
             }
         }
 
@@ -145,6 +181,26 @@ namespace Nightflow.Tests
             Show(pressStart: true);
             At(Vector2.zero);
             Assert.IsFalse(root.Q("main-menu-items").visible, "it only follows the state");
+        }
+
+        /// <summary>What is selected is white in every other menu, but cyan here.</summary>
+        [Test]
+        public void List_ShowsWhatIsSelected()
+        {
+            Open(1529);
+            root.Query().ForEach(part => part.style.transitionDuration = new List<TimeValue> { new TimeValue(0f) });
+            for (int selected = 0; selected < 5; selected++)
+            {
+                Show(list: true, selected: selected);
+                At(Vector2.zero);
+                for (int i = 0; i < 5; i++)
+                {
+                    IResolvedStyle style = root.Q($"menu-item-{i}").resolvedStyle;
+                    Assert.AreEqual(i == selected ? 3f : 2f, style.borderTopWidth);
+                    Assert.AreEqual(Color.cyan, (Color)(Vector4)((Vector4)style.borderTopColor + new Vector4(0f, 0f, 0f, 1f - style.borderTopColor.a)));
+                    Assert.AreEqual(i == selected ? 1f : 0.3f, style.borderTopColor.a, 0.01f);
+                }
+            }
         }
 
         /// <summary>
@@ -313,13 +369,12 @@ namespace Nightflow.Tests
             Assert.AreEqual(0f, dot.resolvedStyle.opacity, "only the tail is still on the line");
         }
 
-        #region Pause Menu
-
-        private static readonly string[] PauseItems =
-            { "resume-button", "restart-button", "settings-button", "pause-menu-button", "quit-button" };
+        #region Keys
 
         private Entity game, ui;
-        private SystemHandle flow;
+        private SystemHandle navigation, flow;
+        private SettingsUIController settingsScreen;
+        private double time;
 
         private GameState Game
         {
@@ -327,21 +382,139 @@ namespace Nightflow.Tests
             set => world.EntityManager.SetComponentData(game, value);
         }
 
-        /// <summary>Opens the screen in a run that has just been paused.</summary>
-        private void OpenPause()
+        /// <summary>Opens the screen in a game that is in this state.</summary>
+        private void OpenGame(GameState state)
         {
             Open(1529);
-            screen.AddComponent<SettingsUIController>();    // closed: a test does not start it
-            foreach (string item in PauseItems)
-                root.Q(item).style.transitionDuration = new List<TimeValue> { new TimeValue(0f) };
+            settingsScreen = screen.AddComponent<SettingsUIController>();    // closed: a test does not start it
+            root.Query().ForEach(part => part.style.transitionDuration = new List<TimeValue> { new TimeValue(0f) });
 
             var entities = world.EntityManager;
             game = entities.CreateEntity();
             ui = entities.CreateEntity();
-            entities.AddComponentData(game, new GameState { RunSuspended = true });
+            entities.AddComponentData(game, state);
             entities.AddComponentData(ui, new UIState());
+            navigation = world.CreateSystem<MenuNavigationSystem>();
             flow = world.CreateSystem<ScreenFlowSystem>();
             NextFrame();
+            NextFrame();
+        }
+
+        /// <summary>
+        /// One frame of the game: keys, picture, simulation. The picture still shows
+        /// what the simulation left behind in the frame before.
+        /// </summary>
+        private void NextFrame(int step = 0, int side = 0, bool confirm = false, bool escape = false, int held = 0,
+            bool cancel = false, bool pause = false)
+        {
+            const float Seconds = 0.02f;
+            UIState uiState = world.EntityManager.GetComponentData<UIState>(ui);
+            menu.HandleMenuInput(new MenuKeys
+            {
+                Step = step, Side = side, HeldSide = side != 0 ? side : held, Confirm = confirm,
+                Escape = escape, Cancel = cancel, Pause = pause, Seconds = Seconds
+            });
+            menu.UpdateOverlays(uiState);
+            At(Vector2.zero);
+
+            world.SetTime(new TimeData(time += Seconds, Seconds));
+            if (crash != default)
+                crash.Update(world.Unmanaged);
+            navigation.Update(world.Unmanaged);
+            flow.Update(world.Unmanaged);
+        }
+
+        /// <summary>What has the white frame on the open screen: a button, a mode, or a row by the name of its setting.</summary>
+        private string[] Selected()
+        {
+            return root.Query().ToList()
+                .Where(part => part.worldBound.height > 0f && part.resolvedStyle.borderTopColor == Color.white &&
+                               part.resolvedStyle.borderTopWidth > 1f && part.resolvedStyle.borderLeftWidth > 1f)
+                .Select(part => (Setting(part) ?? part).name).ToArray();
+        }
+
+        private static VisualElement Setting(VisualElement row)
+        {
+            return row.Query().Where(part => part is Slider || part is Toggle || part is DropdownField).First();
+        }
+
+        /// <summary>
+        /// UI Toolkit moves a focus of its own with the same keys, unless there is nothing
+        /// that can have it.
+        /// </summary>
+        [Test]
+        public void UnityHasNothingToMoveItsOwnFocusTo()
+        {
+            OpenGame(new GameState());
+            CollectionAssert.IsEmpty(root.Query().Where(part => part.focusable).ToList().Select(part => $"{part.name} {part.GetType().Name}"));
+        }
+
+        #endregion
+
+        #region Main Menu
+
+        private static readonly MenuState[] ScreensOfItems =
+            { MenuState.ModeSelect, MenuState.Leaderboard, MenuState.Settings, MenuState.Credits };
+
+        /// <summary>Opens the list of the title screen, and goes down to one of its items.</summary>
+        private void OpenMainMenu(int item = 0)
+        {
+            world.EntityManager.AddComponentData(world.EntityManager.CreateEntity(), new MainMenuState { InputReceived = true, ItemCount = 5 });
+            OpenGame(new GameState { CurrentMenu = MenuState.MainMenu });
+            settingsScreen.Initialize(root);
+            for (int i = 0; i < item; i++)
+                NextFrame(step: 1);
+            NextFrame();
+            Assert.AreEqual(item, SelectedItem());
+        }
+
+        private int SelectedItem()
+        {
+            return Enumerable.Range(0, 5).Single(i => root.Q($"menu-item-{i}").ClassListContains("selected"));
+        }
+
+        [Test]
+        public void Main_KeysGoRoundTheList([Values(1, -1)] int step)
+        {
+            OpenMainMenu();
+            for (int i = 1; i <= 6; i++)
+            {
+                NextFrame(step);
+                NextFrame();
+                Assert.AreEqual((i * step + 10) % 5, SelectedItem());
+            }
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu, "nothing was pressed");
+        }
+
+        /// <summary>Browsers keep Escape for leaving full screen, so Backspace has to lead back as well.</summary>
+        [Test]
+        public void Main_EnterOpensEveryScreen_AndEscapeOrBackspaceLeadsBack([Values(0, 1, 2, 3)] int item, [Values] bool escape)
+        {
+            OpenMainMenu(item);
+            NextFrame(confirm: true);
+            Assert.AreEqual(ScreensOfItems[item], Game.CurrentMenu);
+            NextFrame();
+            Assert.AreEqual(1, Selected().Length, "it opens with something selected");
+
+            NextFrame(escape: escape, cancel: !escape);
+            NextFrame();
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+            NextFrame();
+            CollectionAssert.IsEmpty(Selected(), "closed");
+            Assert.AreEqual(item, SelectedItem());
+        }
+
+        #endregion
+
+        #region Pause Menu
+
+        private static readonly string[] PauseItems =
+            { "resume-button", "restart-button", "settings-button", "pause-menu-button", "quit-button" };
+
+        /// <summary>Opens the screen in a run that has just been paused.</summary>
+        private void OpenPause()
+        {
+            OpenGame(new GameState { RunSuspended = true });
             Pause();
         }
 
@@ -352,27 +525,6 @@ namespace Nightflow.Tests
             Game = state;
             NextFrame();
             NextFrame();
-        }
-
-        /// <summary>
-        /// One frame of the game: keys, picture, simulation. The picture still shows
-        /// what the simulation left behind in the frame before.
-        /// </summary>
-        private void NextFrame(int step = 0, bool confirm = false)
-        {
-            UIState uiState = world.EntityManager.GetComponentData<UIState>(ui);
-            menu.HandleMenuInput();     // a test cannot press keys, so it hands them over itself
-            if (step != 0 || confirm)
-                menu.UsePauseMenu(Game, step, confirm);
-            menu.UpdateOverlays(uiState);
-            At(Vector2.zero);
-            flow.Update(world.Unmanaged);
-        }
-
-        /// <summary>The items that look selected.</summary>
-        private string[] Selected()
-        {
-            return PauseItems.Where(item => root.Q(item).resolvedStyle.borderTopColor == Color.white).ToArray();
         }
 
         /// <summary>
@@ -391,6 +543,38 @@ namespace Nightflow.Tests
             Assert.AreEqual(CrashFlowPhase.None, Game.CrashPhase, "the same run goes on");
             NextFrame();
             Assert.AreEqual(0f, Place("pause-panel").height, "hidden");
+        }
+
+        /// <summary>
+        /// Browsers keep Escape for leaving full screen, so P pauses as well. Enter in the
+        /// same frame was not meant for the menu, which nobody has seen yet.
+        /// </summary>
+        [Test]
+        public void Pause_OpensAndClosesWithEscapeAndP([Values] bool escape)
+        {
+            OpenGame(new GameState { PlayerControlActive = true });
+            NextFrame(escape: escape, pause: !escape, confirm: true);
+            Assert.AreEqual(MenuState.Pause, Game.CurrentMenu);
+            NextFrame();
+            CollectionAssert.AreEqual(new[] { "resume-button" }, Selected());
+
+            NextFrame(step: 1);
+            NextFrame(escape: escape, pause: !escape);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+            Assert.AreEqual(CrashFlowPhase.None, Game.CrashPhase, "the same run goes on");
+        }
+
+        /// <summary>Backspace and B lead back, but nothing is behind the road.</summary>
+        [Test]
+        public void Pause_ClosesWithBackspace_ButDoesNotOpenWithIt()
+        {
+            OpenGame(new GameState { PlayerControlActive = true });
+            NextFrame(cancel: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+
+            Pause();
+            NextFrame(cancel: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
         }
 
         /// <summary>S is the brake and also one step down: Enter together with it pressed RESTART.</summary>
@@ -487,14 +671,11 @@ namespace Nightflow.Tests
         public void Pause_UnityDoesNotMoveThroughItToo()
         {
             OpenPause();
-            VisualElement window = root.panel.visualTree;   // has no size in a test, so nothing would be above anything
-            window.style.width = root.style.width;
-            window.style.height = root.style.height;
-            At(Vector2.zero);
+            SizeWindow();
             for (int i = 0; i < 7; i++)
             {
                 using (NavigationMoveEvent move = NavigationMoveEvent.GetPooled(Vector2.up))
-                    window.SendEvent(move);
+                    root.panel.visualTree.SendEvent(move);
                 At(Vector2.zero);
                 Assert.IsNull(root.focusController.focusedElement);
                 CollectionAssert.AreEqual(new[] { "resume-button" }, Selected());
@@ -517,6 +698,993 @@ namespace Nightflow.Tests
             Game = state;
             NextFrame(confirm: true);
             Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+        }
+
+        #endregion
+
+        #region Settings
+
+        private static readonly string[][] SettingsOnTabs =
+        {
+            new[]
+            {
+                "bind-accelerate-primary", "bind-brake-primary", "bind-steer-left-primary", "bind-steer-right-primary",
+                "bind-handbrake-primary", "bind-pause-primary", "slider-sensitivity", "slider-deadzone",
+                "toggle-invert-steering", "toggle-vibration", "reset-controls"
+            },
+            new[]
+            {
+                "slider-master", "slider-music", "slider-sfx", "slider-engine", "slider-ambient", "slider-interface",
+                "toggle-mute-bg"
+            },
+            new[]
+            {
+                "toggle-fullscreen", "toggle-vsync", "dropdown-quality", "toggle-fps", "toggle-speedometer",
+                "toggle-damage", "dropdown-hud-scale"
+            },
+            new[]
+            {
+                "dropdown-speed-unit", "toggle-camera-shake", "slider-shake-intensity", "toggle-motion-blur",
+                "toggle-tutorials"
+            }
+        };
+
+        private static readonly string[] Tabs = { "tab-controls", "tab-audio", "tab-display", "tab-gameplay" };
+
+        /// <summary>Opens the settings from the pause menu, on this tab.</summary>
+        private void OpenSettings(int tab = 0)
+        {
+            OpenPause();
+            settingsScreen.Initialize(root);
+            NextFrame(step: 1);
+            NextFrame(step: 1);
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.Settings, Game.CurrentMenu);
+            NextFrame();
+            for (int i = 0; i < tab; i++)
+                NextFrame(side: 1);
+            CollectionAssert.AreEqual(new[] { Tabs[tab] }, Selected());
+        }
+
+        /// <summary>Opens the settings and goes down to one of them.</summary>
+        private T OpenSetting<T>(string name) where T : VisualElement
+        {
+            int tab = System.Array.FindIndex(SettingsOnTabs, settings => settings.Contains(name));
+            OpenSettings(tab);
+            for (int i = 0; i <= System.Array.IndexOf(SettingsOnTabs[tab], name); i++)
+                NextFrame(step: 1);
+            CollectionAssert.AreEqual(new[] { name }, Selected());
+            return root.Q<T>(name);
+        }
+
+        /// <summary>
+        /// Nothing was marked, and the arrow keys went wherever UI Toolkit found the next
+        /// thing, also out of the part of the list that shows.
+        /// </summary>
+        [Test]
+        public void Settings_KeysGoThroughEveryRow_AndItAlwaysShows([Values(1, -1)] int step, [Values(0, 1, 2, 3)] int tab)
+        {
+            OpenSettings(tab);
+            VisualElement list = root.Q<ScrollView>("settings-content").contentViewport;
+            IEnumerable<string> rows = SettingsOnTabs[tab].Append("settings-apply");
+            foreach (string name in (step > 0 ? rows : rows.Reverse()).Append(Tabs[tab]))
+            {
+                NextFrame(step);
+                CollectionAssert.AreEqual(new[] { name }, Selected());
+
+                VisualElement selected = root.Q(name);
+                if (!list.Contains(selected))
+                    continue;
+                VisualElement row = selected.parent.ClassListContains("tab-content") ? selected : selected.parent;
+                AssertShows(row, list);
+                int place = row.parent.IndexOf(row);
+                if (place > 0 && row.parent[place - 1] is Label heading)
+                    AssertShows(heading, list);
+                Assert.AreEqual(0f, root.Q<ScrollView>("settings-content").horizontalScroller.worldBound.height, "too wide");
+            }
+        }
+
+        private static void AssertShows(VisualElement part, VisualElement list)
+        {
+            string name = $"{part.name} {(part as Label)?.text}";
+            Assert.GreaterOrEqual(part.worldBound.yMin, list.worldBound.yMin, name);
+            Assert.LessOrEqual(part.worldBound.yMax, list.worldBound.yMax, name);
+            Assert.GreaterOrEqual(part.worldBound.xMin, list.worldBound.xMin, name);
+            Assert.LessOrEqual(part.worldBound.xMax, list.worldBound.xMax, name);
+        }
+
+        /// <summary>The frame always takes its room, or everything would jump with every key.</summary>
+        [Test]
+        public void Settings_NothingMovesWithTheSelection([Values(0, 1, 2, 3)] int tab, [Values(1f, FullHd)] float scale)
+        {
+            OpenSettings(tab);
+            Enlarge(scale);
+            VisualElement page = root.Q("settings-content").Q("unity-content-container");
+            Dictionary<VisualElement, Rect> Places()
+            {
+                return root.Q("settings-panel").Query().Where(part => part.worldBound.height > 0f && (part is Label || part is Button || part is Toggle || part is Slider)).ToList()
+                    .ToDictionary(part => part, part => page.Contains(part) ? page.WorldToLocal(part.worldBound) : part.worldBound);
+            }
+
+            Dictionary<VisualElement, Rect> places = Places();
+            Assert.Greater(places.Count, 15);
+            for (int i = 0; i < SettingsOnTabs[tab].Length + 2; i++)
+            {
+                NextFrame(step: 1);
+                foreach (KeyValuePair<VisualElement, Rect> now in Places())
+                    Assert.Less((now.Value.position - places[now.Key].position).magnitude, 0.01f, $"{now.Key.name} {(now.Key as TextElement)?.text}, {Selected()[0]} selected");
+            }
+        }
+
+        [Test]
+        public void Settings_LeftAndRight_OpenTheNextTab()
+        {
+            OpenSettings();
+            foreach (int side in new[] { 1, 1, 1, 1, -1, -1, -1, -1 })
+            {
+                int before = System.Array.FindIndex(Tabs, tab => root.Q(tab).ClassListContains("active"));
+                NextFrame(side: side);
+                int open = (before + side + Tabs.Length) % Tabs.Length;
+                CollectionAssert.AreEqual(new[] { Tabs[open] }, Selected());
+                for (int tab = 0; tab < Tabs.Length; tab++)
+                {
+                    Assert.AreEqual(tab == open, root.Q(Tabs[tab]).ClassListContains("active"));
+                    Assert.AreEqual(tab == open, root.Q(SettingsOnTabs[tab][0]).worldBound.height > 0f, Tabs[tab]);
+                }
+            }
+            NextFrame(confirm: true);
+            CollectionAssert.AreEqual(new[] { Tabs[0] }, Selected(), "it is open already");
+            Assert.AreEqual(MenuState.Settings, Game.CurrentMenu);
+        }
+
+        /// <summary>The white border goes on into the rows, so the open tab needs a look of its own.</summary>
+        [Test]
+        public void Settings_OpenTabLooksOpen([Values(0, 1, 2, 3)] int tab)
+        {
+            OpenSettings(tab);
+            AssertLooksOpen(Tabs, tab);
+            NextFrame(step: 1);
+            AssertLooksOpen(Tabs, tab);
+        }
+
+        private void AssertLooksOpen(string[] buttons, int open)
+        {
+            for (int i = 0; i < buttons.Length; i++)
+                Assert.AreEqual(i == open ? 0.2f : 0f, root.Q(buttons[i]).resolvedStyle.backgroundColor.a, 0.01f, buttons[i]);
+        }
+
+        [Test]
+        public void Settings_EveryTabStartsAtItsTop()
+        {
+            OpenSettings();
+            var list = root.Q<ScrollView>("settings-content");
+            foreach (string _ in SettingsOnTabs[0])
+                NextFrame(step: 1);
+            Assert.Greater(list.scrollOffset.y, 0f, "down at the last one");
+            NextFrame(step: 1);
+            NextFrame(step: 1);
+            NextFrame(side: 1);
+            Assert.AreEqual(0f, list.scrollOffset.y);
+        }
+
+        /// <summary>It was as high as what is on the tab, so the tabs jumped up and down.</summary>
+        [Test]
+        public void Settings_KeepTheirSizeOnEveryTab()
+        {
+            OpenSettings();
+            Rect panel = Place("settings-panel");
+            for (int tab = 0; tab < Tabs.Length; tab++)
+            {
+                NextFrame(side: 1);
+                Assert.AreEqual(panel, Place("settings-panel"));
+            }
+        }
+
+        /// <summary>The drop-downs were so low that "High" lost the lower part of its g.</summary>
+        [Test]
+        public void Settings_NoTextIsCutOff([Values(0, 1, 2, 3)] int tab)
+        {
+            OpenSettings(tab);
+            List<TextElement> texts = root.Q("settings-panel").Query<TextElement>()
+                .Where(part => part.worldBound.height > 0f && !string.IsNullOrEmpty(part.text)).ToList();
+            Assert.Greater(texts.Count, 10);
+            foreach (TextElement part in texts)
+            {
+                Vector2 needs = part.MeasureTextSize(part.text, 0f, VisualElement.MeasureMode.Undefined, 0f, VisualElement.MeasureMode.Undefined);
+                Assert.GreaterOrEqual(part.contentRect.width, needs.x - 1f, part.text);
+                Assert.GreaterOrEqual(part.contentRect.height, needs.y - 1f, part.text);
+            }
+        }
+
+        /// <summary>A browser has no use for two of them.</summary>
+        [Test]
+        public void Settings_KeysPassWhatThePlatformDoesNotHave()
+        {
+            OpenSettings(tab: 2);
+            root.Q("toggle-fullscreen").parent.style.display = DisplayStyle.None;
+            root.Q("toggle-vsync").parent.style.display = DisplayStyle.None;
+            NextFrame();
+            NextFrame(step: 1);
+            CollectionAssert.AreEqual(new[] { "dropdown-quality" }, Selected());
+        }
+
+        [Test]
+        public void Settings_EveryActionHasTwoKeysSideBySide()
+        {
+            OpenSetting<Button>("bind-accelerate-primary");
+            NextFrame(side: 1);
+            CollectionAssert.AreEqual(new[] { "bind-accelerate-alt" }, Selected());
+            NextFrame(side: 1);
+            CollectionAssert.AreEqual(new[] { "bind-accelerate-alt" }, Selected(), "the last one");
+            NextFrame(step: 1);
+            CollectionAssert.AreEqual(new[] { "bind-brake-alt" }, Selected(), "straight down");
+            NextFrame(side: -1);
+            CollectionAssert.AreEqual(new[] { "bind-brake-primary" }, Selected());
+            NextFrame(side: -1);
+            CollectionAssert.AreEqual(new[] { "bind-brake-primary" }, Selected(), "the first one");
+        }
+
+        /// <summary>APPLY and BACK are two in a row as well, but whoever comes down to them means APPLY.</summary>
+        [Test]
+        public void Settings_SecondKey_DoesNotLeadToBack()
+        {
+            OpenSetting<Button>("bind-pause-primary");
+            NextFrame(side: 1);
+            CollectionAssert.AreEqual(new[] { "bind-pause-alt" }, Selected());
+            foreach (string name in SettingsOnTabs[0].SkipWhile(name => name != "bind-pause-primary").Skip(1).Append("settings-apply"))
+            {
+                NextFrame(step: 1);
+                CollectionAssert.AreEqual(new[] { name }, Selected());
+            }
+        }
+
+        [Test]
+        public void Settings_EnterPressesTheSelectedButton_Once([Values("bind-pause-primary", "reset-controls")] string name)
+        {
+            var button = OpenSetting<Button>(name);
+            int presses = 0;
+            button.clicked += () => presses++;
+            NextFrame(confirm: true);
+            Assert.AreEqual(1, presses);
+            NextFrame();
+            Assert.AreEqual(1, presses);
+            CollectionAssert.AreEqual(new[] { name }, Selected());
+        }
+
+        [Test]
+        public void Settings_EnterPressesWhatIsHighlighted_WhateverElseIsPressedWithIt([Values(-1, 1)] int step)
+        {
+            var speedometer = OpenSetting<Toggle>("toggle-speedometer");
+            bool before = speedometer.value;
+            NextFrame(step, confirm: true);
+            Assert.AreEqual(!before, speedometer.value);
+            CollectionAssert.AreEqual(new[] { "toggle-speedometer" }, Selected());
+        }
+
+        [Test]
+        public void Settings_LeftAndRight_MoveASliderByFullSteps()
+        {
+            var music = OpenSetting<Slider>("slider-music");
+            var label = root.Q<Label>("value-music");
+            music.value = 0.72f;
+            foreach (string percent in new[] { "75%", "80%", "85%", "90%", "95%", "100%", "100%" })
+            {
+                NextFrame(side: 1);
+                Assert.AreEqual(percent, label.text);
+            }
+            NextFrame(side: -1);
+            Assert.AreEqual("95%", label.text);
+
+            music.value = 0.03f;
+            NextFrame(side: -1);
+            Assert.AreEqual("0%", label.text);
+            NextFrame(side: -1);
+            Assert.AreEqual("0%", label.text);
+        }
+
+        /// <summary>Its label has one digit after the point, so smaller steps would not show.</summary>
+        [Test]
+        public void Settings_EveryStepOfTheSensitivityShows()
+        {
+            var sensitivity = OpenSetting<Slider>("slider-sensitivity");
+            sensitivity.value = 0.5f;
+            var texts = new List<string>();
+            for (int i = 0; i < 15; i++)
+            {
+                NextFrame(side: 1);
+                texts.Add(root.Q<Label>("value-sensitivity").text);
+            }
+            CollectionAssert.AllItemsAreUnique(texts);
+            Assert.AreEqual(2f, sensitivity.value);
+        }
+
+        [Test]
+        public void Settings_HeldKey_MovesASliderAllTheWay_ButOnlyThatSlider()
+        {
+            var music = OpenSetting<Slider>("slider-music");
+            var sfx = root.Q<Slider>("slider-sfx");
+            music.value = sfx.value = 0f;
+            NextFrame(side: 1);
+            for (int i = 0; i < 100; i++)
+                NextFrame(held: 1);
+            Assert.AreEqual(1f, music.value);
+
+            NextFrame(step: 1, held: 1);
+            for (int i = 0; i < 100; i++)
+                NextFrame(held: 1);
+            CollectionAssert.AreEqual(new[] { "slider-sfx" }, Selected());
+            Assert.AreEqual(0f, sfx.value, "the key was meant for the one before");
+        }
+
+        /// <summary>Whoever steers right as they open the settings, or holds the key too long, must not race through the tabs.</summary>
+        [Test]
+        public void Settings_HeldKey_MovesNothingElse([Values("tab-controls", "dropdown-speed-unit")] string name)
+        {
+            if (name == Tabs[0])
+                OpenSettings();
+            else
+                OpenSetting<VisualElement>(name);
+            for (int i = 0; i < 100; i++)
+                NextFrame(held: 1);
+            CollectionAssert.AreEqual(new[] { name }, Selected(), "held since before");
+
+            NextFrame(side: 1);
+            string[] afterOnePress = Selected();
+            int choice = root.Q<DropdownField>("dropdown-speed-unit").index;
+            for (int i = 0; i < 100; i++)
+                NextFrame(held: 1);
+            CollectionAssert.AreEqual(afterOnePress, Selected());
+            Assert.AreEqual(choice, root.Q<DropdownField>("dropdown-speed-unit").index);
+        }
+
+        [Test]
+        public void Settings_SwitchGoesToTheSideOfTheKey_AndEnterFlipsIt()
+        {
+            var motionBlur = OpenSetting<Toggle>("toggle-motion-blur");
+            foreach (int side in new[] { -1, -1, 1, 1, -1 })
+            {
+                NextFrame(side: side);
+                Assert.AreEqual(side > 0, motionBlur.value);
+            }
+            NextFrame(confirm: true);
+            Assert.IsTrue(motionBlur.value);
+            NextFrame(confirm: true);
+            Assert.IsFalse(motionBlur.value);
+        }
+
+        [Test]
+        public void Settings_ChoiceChangesInPlace()
+        {
+            var quality = OpenSetting<DropdownField>("dropdown-quality");
+            int last = quality.choices.Count - 1;
+            quality.index = 0;
+            NextFrame(side: -1);
+            Assert.AreEqual(0, quality.index);
+            for (int i = 1; i <= last; i++)
+            {
+                NextFrame(side: 1);
+                Assert.AreEqual(quality.choices[i], quality.value);
+            }
+            NextFrame(side: 1);
+            Assert.AreEqual(last, quality.index);
+            NextFrame(confirm: true);
+            Assert.AreEqual(0, quality.index, "Enter goes round");
+            Assert.IsFalse(settingsScreen.IsListOpen);
+        }
+
+        [Test]
+        public void Settings_ApplyAndBack_LeadBackToTheMenuBefore([Values(0, 1)] int column)
+        {
+            OpenSettings(tab: 1);
+            NextFrame(step: -1);
+            CollectionAssert.AreEqual(new[] { "settings-apply" }, Selected());
+            for (int i = 0; i < column; i++)
+                NextFrame(side: 1);
+            CollectionAssert.AreEqual(new[] { column == 0 ? "settings-apply" : "settings-back" }, Selected());
+
+            NextFrame(confirm: true);
+            Assert.IsFalse(settingsScreen.IsVisible);
+            NextFrame();
+            NextFrame();
+            Assert.AreEqual(MenuState.Pause, Game.CurrentMenu);
+            CollectionAssert.AreEqual(new[] { "settings-button" }, Selected());
+
+            NextFrame(confirm: true);
+            NextFrame();
+            CollectionAssert.AreEqual(new[] { "tab-controls" }, Selected(), "they always open the same way");
+        }
+
+        [Test]
+        public void Settings_EscapeLeadsBack()
+        {
+            OpenSettings();
+            NextFrame(escape: true);
+            NextFrame();
+            Assert.IsFalse(settingsScreen.IsVisible);
+            Assert.AreEqual(MenuState.Pause, Game.CurrentMenu);
+        }
+
+        /// <summary>A click opens the list of a drop-down, and Unity works that with the same keys.</summary>
+        [Test]
+        public void Settings_LeaveTheKeysToAnOpenList()
+        {
+            var quality = OpenSetting<DropdownField>("dropdown-quality");
+            string choice = quality.value;
+            var list = new GenericDropdownMenu();
+            list.AddItem("Low", false, () => { });
+            list.DropDown(quality.worldBound, quality);
+            Assert.IsTrue(settingsScreen.IsListOpen);
+
+            NextFrame(step: 1);
+            NextFrame(side: 1);
+            NextFrame(confirm: true);
+            NextFrame(escape: true);
+            CollectionAssert.AreEqual(new[] { "dropdown-quality" }, Selected());
+            Assert.AreEqual(choice, quality.value);
+            Assert.IsTrue(settingsScreen.IsVisible);
+
+            root.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName).RemoveFromHierarchy();
+            Assert.IsFalse(settingsScreen.IsListOpen);
+            NextFrame(step: 1);
+            CollectionAssert.AreEqual(new[] { "toggle-fps" }, Selected());
+        }
+
+        /// <summary>After a turn of the mouse wheel nobody could see what Enter would press.</summary>
+        [Test]
+        public void Settings_KeysOnlyShowWhatTheWheelHasHidden()
+        {
+            var reset = OpenSetting<Button>("reset-controls");
+            int presses = 0;
+            reset.clicked += () => presses++;
+            HideWithTheWheel(reset);
+            NextFrame(confirm: true);
+            Assert.AreEqual(0, presses);
+            AssertShows(reset, root.Q<ScrollView>("settings-content").contentViewport);
+            NextFrame(confirm: true);
+            Assert.AreEqual(1, presses);
+
+            var deadzone = root.Q<Slider>("slider-deadzone");
+            for (int i = 0; i < 3; i++)
+                NextFrame(step: -1);
+            CollectionAssert.AreEqual(new[] { "slider-deadzone" }, Selected());
+            float before = deadzone.value;
+            HideWithTheWheel(deadzone);
+            NextFrame(side: 1);
+            Assert.AreEqual(before, deadzone.value);
+            AssertShows(deadzone.parent, root.Q<ScrollView>("settings-content").contentViewport);
+            NextFrame(side: 1);
+            Assert.Greater(deadzone.value, before);
+        }
+
+        private void HideWithTheWheel(VisualElement setting)
+        {
+            var list = root.Q<ScrollView>("settings-content");
+            list.scrollOffset = Vector2.zero;
+            At(Vector2.zero);
+            Assert.Greater(setting.worldBound.yMin, list.contentViewport.worldBound.yMax);
+        }
+
+        /// <summary>The mouse and the keys work on the same thing.</summary>
+        [Test]
+        public void Settings_PressSelectsWhatItIsOn()
+        {
+            OpenSettings();
+            SizeWindow();
+            // The keys would scroll up to the heading of the first one
+            root.Q<ScrollView>("settings-content").scrollOffset = new Vector2(0f, 45f);
+            At(Vector2.zero);
+
+            foreach (string name in new[]
+                     {
+                         "bind-accelerate-primary", "bind-brake-alt", "bind-handbrake-primary", "tab-gameplay", "toggle-camera-shake", "slider-shake-intensity",
+                         "tab-audio", "slider-music", "slider-master", "settings-back"
+                     })
+            {
+                Vector2 place = root.Q(name).worldBound.center;
+                Press(EventType.MouseDown, place);
+                CollectionAssert.AreEqual(new[] { name }, Selected());
+                Assert.AreEqual(place, root.Q(name).worldBound.center, "it stays under the mouse");
+                Press(EventType.MouseUp, place);
+            }
+            Assert.IsFalse(settingsScreen.IsVisible, "BACK");
+        }
+
+        /// <summary>Between the buttons is nothing, but the name of a setting is a part of it.</summary>
+        [Test]
+        public void Settings_PressBesideAButton_ChangesNothing()
+        {
+            OpenSettings(tab: 1);
+            SizeWindow();
+            Press(EventType.MouseDown, root.Q("slider-music").parent.Q<Label>().worldBound.center);
+            CollectionAssert.AreEqual(new[] { "slider-music" }, Selected());
+
+            Rect buttons = root.Q("settings-buttons").worldBound, apply = root.Q("settings-apply").worldBound;
+            Assert.Greater(apply.yMin, buttons.yMin + 2f);
+            Press(EventType.MouseDown, new Vector2(apply.center.x, buttons.yMin + 1f));
+            CollectionAssert.AreEqual(new[] { "slider-music" }, Selected());
+        }
+
+        /// <summary>The window has no size in a test, so nothing would be above anything, nor under the mouse.</summary>
+        private void SizeWindow()
+        {
+            VisualElement window = root.panel.visualTree;
+            window.style.width = root.style.width;
+            window.style.height = root.style.height;
+            At(Vector2.zero);
+        }
+
+        private void Press(EventType type, Vector2 place)
+        {
+            var mouse = new Event { type = type, mousePosition = place, clickCount = 1 };
+            if (type == EventType.MouseDown)
+                using (PointerDownEvent down = PointerDownEvent.GetPooled(mouse))
+                    root.panel.visualTree.SendEvent(down);
+            else
+                using (PointerUpEvent up = PointerUpEvent.GetPooled(mouse))
+                    root.panel.visualTree.SendEvent(up);
+            At(Vector2.zero);
+        }
+
+        #endregion
+
+        #region Mode Selection
+
+        private static readonly string[] Modes = { "mode-nightflow", "mode-redline", "mode-ghost", "mode-freeflow" };
+        private Entity modeOfTheRun;
+
+        private GameMode ModeOfTheRun => world.EntityManager.GetComponentData<GameModeState>(modeOfTheRun).CurrentMode;
+
+        private void OpenModes()
+        {
+            modeOfTheRun = world.EntityManager.CreateEntity();
+            world.EntityManager.AddComponentData(modeOfTheRun, new GameModeState());
+            OpenGame(new GameState { CurrentMenu = MenuState.ModeSelect });
+        }
+
+        private void AssertModes(int chosen, string selected)
+        {
+            CollectionAssert.AreEqual(new[] { Modes[chosen] }, Modes.Where(card => root.Q(card).ClassListContains("selected")));
+            CollectionAssert.AreEqual(new[] { selected }, Selected());
+            for (int i = 0; i < Modes.Length; i++)
+                Assert.AreEqual(i == chosen ? 1f : 0.5f, root.Q(Modes[i]).resolvedStyle.borderTopColor.a, 0.01f, Modes[i]);
+        }
+
+        [Test]
+        public void Modes_LeftAndRightChoose_AndEnterStarts([Values(1, -1)] int side)
+        {
+            OpenModes();
+            for (int i = 0; i <= 5; i++)
+            {
+                if (i > 0)
+                    NextFrame(side: side);
+                int chosen = (i * side + 8) % 4;
+                AssertModes(chosen, Modes[chosen]);
+            }
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+            Assert.AreEqual(side > 0 ? GameMode.Redline : GameMode.Freeflow, ModeOfTheRun);
+        }
+
+        /// <summary>BACK could only be clicked.</summary>
+        [Test]
+        public void Modes_UpAndDownLeadToTheButtons_AndToTheModesAgain([Values(1, -1)] int step)
+        {
+            OpenModes();
+            NextFrame(side: 1);
+            NextFrame(step);
+            AssertModes(1, "mode-start");
+            NextFrame(side: -1);
+            AssertModes(1, "mode-start");
+            NextFrame(side: 1);
+            AssertModes(1, "mode-back");
+            NextFrame(side: 1);
+            AssertModes(1, "mode-back");
+            NextFrame(step);
+            AssertModes(1, "mode-redline");
+
+            NextFrame(step);
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+            Assert.AreEqual(GameMode.Redline, ModeOfTheRun);
+        }
+
+        [Test]
+        public void Modes_TwoDirectionsAtOnce_AreOneStep()
+        {
+            OpenModes();
+            NextFrame(step: 1, side: 1);
+            AssertModes(0, "mode-start");
+            NextFrame(step: 1, side: 1);
+            AssertModes(0, "mode-nightflow");
+        }
+
+        /// <summary>
+        /// Whoever starts a run steers right away, and in a slow browser both keys fall
+        /// into one frame. Enter and D started the mode next to the selected one.
+        /// </summary>
+        [Test]
+        public void Modes_EnterPressesWhatIsHighlighted_WhateverElseIsPressedWithIt(
+            [Values("mode-redline", "mode-start", "mode-back")] string highlighted, [Values(-1, 1)] int way, [Values] bool sideways)
+        {
+            OpenModes();
+            NextFrame(side: 1);
+            if (highlighted != "mode-redline")
+                NextFrame(step: 1);
+            if (highlighted == "mode-back")
+                NextFrame(side: 1);
+            AssertModes(1, highlighted);
+
+            NextFrame(step: sideways ? 0 : way, side: sideways ? way : 0, confirm: true);
+            Assert.AreEqual(highlighted == "mode-back" ? MenuState.MainMenu : MenuState.None, Game.CurrentMenu);
+            Assert.AreEqual(highlighted == "mode-back" ? GameMode.Nightflow : GameMode.Redline, ModeOfTheRun);
+        }
+
+        [Test]
+        public void Modes_EscapeLeadsBack_AlsoTogetherWithEnter()
+        {
+            OpenModes();
+            NextFrame(escape: true, confirm: true);
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+        }
+
+        [Test]
+        public void Modes_BackLeadsBack_AndTheyOpenOnTheModeAgain()
+        {
+            OpenModes();
+            NextFrame(side: -1);
+            NextFrame(step: 1);
+            NextFrame(side: 1);
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+
+            OpenAgain(MenuState.ModeSelect);
+            AssertModes(3, "mode-freeflow");
+        }
+
+        [Test]
+        public void Modes_KeysGoOnFromTheCardThatWasClicked()
+        {
+            OpenModes();
+            SizeWindow();
+            NextFrame(step: 1);
+            Vector2 ghost = root.Q("mode-ghost").worldBound.center;
+            Press(EventType.MouseDown, ghost);
+            Press(EventType.MouseUp, ghost);
+            NextFrame();
+            AssertModes(2, "mode-ghost");
+            Press(EventType.MouseUp, Vector2.zero);     // the card under the mouse is bright, too
+            NextFrame(side: 1);
+            AssertModes(3, "mode-freeflow");
+        }
+
+        #endregion
+
+        #region High Scores and Credits
+
+        private void OpenScreen(MenuState menuState)
+        {
+            OpenGame(new GameState { CurrentMenu = menuState });
+        }
+
+        /// <summary>From the main menu, so that it reads its runs again.</summary>
+        private void OpenAgain(MenuState menuState)
+        {
+            Game = new GameState { CurrentMenu = MenuState.MainMenu };
+            NextFrame();
+            Game = new GameState { CurrentMenu = menuState };
+            NextFrame();
+            NextFrame();
+        }
+
+        /// <summary>The runs on this machine. The game does not start this SaveManager, so it leaves the files alone.</summary>
+        private void SaveRuns(int nightflow, int redline = 0)
+        {
+            var runs = new Save.LeaderboardData();
+            for (int i = 0; i < nightflow; i++)
+                runs.NightflowScores.Add(new Save.HighScoreEntry("ACE", 1234567 - i, Save.GameMode.Nightflow));
+            for (int i = 0; i < redline; i++)
+                runs.RedlineScores.Add(new Save.HighScoreEntry("ZED", 5 - i, Save.GameMode.Redline));
+            runs.AllScores.AddRange(runs.NightflowScores.Concat(runs.RedlineScores));
+
+            if (saves == null)
+                saves = new GameObject("Saves").AddComponent<Save.SaveManager>();
+            SaveManagerInUse.SetValue(null, saves);
+            typeof(Save.SaveManager).GetField("saveData", BindingFlags.Instance | BindingFlags.NonPublic)
+                .SetValue(saves, new Save.NightflowSaveData { Leaderboard = runs });
+        }
+
+        private List<VisualElement> Runs()
+        {
+            return root.Query(className: "leaderboard-entry").Where(row => row.visible).ToList();
+        }
+
+        /// <summary>Enter did nothing before an arrow key had been pressed.</summary>
+        [TestCase(MenuState.Leaderboard, "leaderboard-back")]
+        [TestCase(MenuState.Credits, "credits-back")]
+        public void HighScoresAndCredits_OpenOnBack_SoEnterAloneLeaves(MenuState menuState, string back)
+        {
+            OpenScreen(menuState);
+            CollectionAssert.AreEqual(new[] { back }, Selected());
+            if (menuState == MenuState.Leaderboard)
+                Assert.Greater(root.Q("leaderboard-entries").childCount, 0, "the runs, or that there are none");
+            foreach (int side in new[] { 1, -1 })
+            {
+                NextFrame(side: side);
+                CollectionAssert.AreEqual(new[] { back }, Selected(), "nothing beside it");
+            }
+
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+        }
+
+        private static readonly string[] Filters = { "filter-all", "filter-nightflow", "filter-redline" };
+
+        /// <summary>No key led to them.</summary>
+        [Test]
+        public void HighScores_FiltersOpenWithTheKeys([Values(1, -1)] int step, [Values(1f, FullHd)] float scale)
+        {
+            OpenScreen(MenuState.Leaderboard);
+            Enlarge(scale);
+            Rect[] places = Filters.Select(Place).ToArray();
+            NextFrame(step);
+            int open = 0;
+            foreach (int side in new[] { 0, 1, 1, 1, -1, -1, -1 })
+            {
+                NextFrame(side: side);
+                open = (open + side + Filters.Length) % Filters.Length;
+                CollectionAssert.AreEqual(new[] { Filters[open] }, Selected());
+                CollectionAssert.AreEqual(new[] { Filters[open] }, Filters.Where(filter => root.Q(filter).ClassListContains("active")));
+                CollectionAssert.AreEqual(places, Filters.Select(Place), "the frame always takes its room");
+                AssertLooksOpen(Filters, open);
+            }
+            NextFrame(confirm: true);
+            CollectionAssert.AreEqual(new[] { Filters[open] }, Selected());
+            Assert.AreEqual(MenuState.Leaderboard, Game.CurrentMenu, "it is open already");
+
+            NextFrame(step);
+            CollectionAssert.AreEqual(new[] { "leaderboard-back" }, Selected());
+            AssertLooksOpen(Filters, open);
+        }
+
+        /// <summary>The bar with the filters is much wider than they are.</summary>
+        [Test]
+        public void HighScores_PressBesideTheFilters_ChangesNothing()
+        {
+            OpenScreen(MenuState.Leaderboard);
+            SizeWindow();
+            Press(EventType.MouseDown, Place("filter-redline").center);
+            Press(EventType.MouseUp, Place("filter-redline").center);
+            CollectionAssert.AreEqual(new[] { "filter-redline" }, Selected());
+
+            Rect bar = Place("leaderboard-filters"), first = Place("filter-all");
+            Assert.Greater(first.xMin, bar.xMin + 10f);
+            Press(EventType.MouseDown, new Vector2(bar.xMin + 5f, bar.center.y));
+            CollectionAssert.AreEqual(new[] { "filter-redline" }, Selected());
+        }
+
+        /// <summary>
+        /// With six runs or more, Unity squeezed the whole screen together: it was higher than
+        /// the window. Borders are at least a pixel thick, so small windows need more room.
+        /// </summary>
+        [Test]
+        public void HighScores_TenRunsFitOnTheScreen([Values(1f, FullHd, 400f / Height)] float scale)
+        {
+            OpenScreen(MenuState.MainMenu);
+            Enlarge(scale);
+            string[] parts = { "leaderboard-header", "leaderboard-filters", "filter-all", "leaderboard-table-header", "leaderboard-footer", "leaderboard-back" };
+            float[] Heights(int runs)
+            {
+                SaveRuns(runs);
+                OpenAgain(MenuState.Leaderboard);
+                return parts.Select(part => Place(part).height).ToArray();
+            }
+
+            float[] natural = Heights(runs: 1), full = Heights(runs: 12);
+            for (int i = 0; i < parts.Length; i++)
+                Assert.AreEqual(natural[i], full[i], 1.01f / scale, parts[i]);     // a pixel
+            Assert.Greater(Place("leaderboard-panel").yMin, 10f);
+            Assert.Less(Place("leaderboard-panel").yMax, Height - 10f);
+
+            Assert.AreEqual(10, Runs().Count);
+            foreach (VisualElement row in Runs())
+                row.Query<Label>().ForEach(label =>
+                {
+                    Assert.GreaterOrEqual(label.worldBound.yMin, row.worldBound.yMin, label.text);
+                    Assert.LessOrEqual(label.worldBound.yMax, row.worldBound.yMax, label.text);
+                });
+        }
+
+        /// <summary>
+        /// The screen was only as high and as wide as its runs, so a filter with fewer
+        /// of them moved all filters away from under the mouse.
+        /// </summary>
+        [Test]
+        public void HighScores_KeepTheirSizeWithEveryFilter([Values(0, 1, 3, 10)] int nightflow, [Values(0, 2)] int redline,
+            [Values(1f, FullHd)] float scale)
+        {
+            SaveRuns(nightflow, redline);
+            OpenScreen(MenuState.Leaderboard);
+            Enlarge(scale);
+            string[] parts = Filters.Append("leaderboard-panel").Append("leaderboard-table-header").Append("leaderboard-back").ToArray();
+            Rect[] places = parts.Select(Place).ToArray();
+            NextFrame(step: 1);
+            foreach (int runs in new[] { Mathf.Min(nightflow + redline, 10), nightflow, redline })
+            {
+                CollectionAssert.AreEqual(places, parts.Select(Place));
+                CollectionAssert.AreEqual(Enumerable.Range(1, runs).Select(rank => rank.ToString()), Runs().Select(row => row.Q<Label>().text));
+
+                var message = root.Q(className: "leaderboard-message");
+                Assert.AreEqual(runs == 0, message != null, "that there are none");
+                if (message != null)
+                    Assert.LessOrEqual(message.worldBound.yMax, Place("leaderboard-entries").yMax + 0.01f);
+                NextFrame(side: 1);
+            }
+        }
+
+        [Test]
+        public void HighScores_KeepTheFilter_ButOpenOnBackAgain()
+        {
+            OpenScreen(MenuState.Leaderboard);
+            NextFrame(step: 1);
+            NextFrame(side: 1);
+            CollectionAssert.AreEqual(new[] { "filter-nightflow" }, Selected());
+
+            OpenAgain(MenuState.Leaderboard);
+            CollectionAssert.AreEqual(new[] { "leaderboard-back" }, Selected());
+            NextFrame(step: 1);
+            CollectionAssert.AreEqual(new[] { "filter-nightflow" }, Selected());
+        }
+
+        #endregion
+
+        #region Game Over
+
+        private static readonly Autopilot Nothing = default;
+        private static readonly Autopilot Gas = new Autopilot { HumanInputDetected = true, HumanThrottle = 1f };
+        private static readonly Autopilot Brake = new Autopilot { HumanInputDetected = true, HumanSteer = 0.2f };
+
+        private SystemHandle crash;
+        private Entity driver;
+
+        /// <summary>Opens the screen after a crash, with the panel that has just come up.</summary>
+        private void OpenGameOver()
+        {
+            crash = world.CreateSystem<GameStateSystem>();
+            driver = world.EntityManager.CreateEntity(typeof(PlayerVehicleTag), typeof(Autopilot));
+            OpenGame(new GameState { CrashPhase = CrashFlowPhase.Summary });
+            CollectionAssert.AreEqual(new[] { "retry-button" }, Selected());
+        }
+
+        /// <summary>What the player does with the car, for as long as these frames take.</summary>
+        private void Drive(Autopilot controls, float seconds)
+        {
+            world.EntityManager.SetComponentData(driver, controls);
+            for (float passed = 0f; passed < seconds; passed += 0.02f)
+                NextFrame();
+        }
+
+        [Test]
+        public void GameOver_OpensOnRetry_SoEnterAloneStartsAgain()
+        {
+            OpenGameOver();
+            Drive(Nothing, seconds: 0.6f);
+            NextFrame(confirm: true);
+            Assert.AreEqual(CrashFlowPhase.Reset, Game.CrashPhase);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+        }
+
+        /// <summary>No key led to it.</summary>
+        [Test]
+        public void GameOver_DownLeadsToTheMainMenu_AndUpBack()
+        {
+            OpenGameOver();
+            Drive(Nothing, seconds: 0.6f);
+            foreach (int step in new[] { -1, 1, 1, -1, -1, 1 })
+            {
+                NextFrame(step);
+                CollectionAssert.AreEqual(new[] { step > 0 ? "menu-button" : "retry-button" }, Selected());
+            }
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+        }
+
+        /// <summary>Down is the brake as well.</summary>
+        [Test]
+        public void GameOver_EnterPressesWhatIsHighlighted_WhateverElseIsPressedWithIt([Values(-1, 1)] int step)
+        {
+            OpenGameOver();
+            Drive(Nothing, seconds: 0.6f);
+            NextFrame(step, confirm: true);
+            Assert.AreEqual(CrashFlowPhase.Reset, Game.CrashPhase);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+        }
+
+        [Test]
+        public void GameOver_AlwaysOpensOnRetry()
+        {
+            OpenGameOver();
+            Drive(Nothing, seconds: 0.6f);
+            NextFrame(step: 1);
+            NextFrame(escape: true);
+            Assert.AreEqual(CrashFlowPhase.Reset, Game.CrashPhase, "Escape drives on, whatever is selected");
+            NextFrame();
+            Game = new GameState { CrashPhase = CrashFlowPhase.Summary };
+            NextFrame();
+            NextFrame();
+            CollectionAssert.AreEqual(new[] { "retry-button" }, Selected());
+        }
+
+        /// <summary>Whoever still brakes or pulls the handbrake as the panel comes up did not choose anything on it.</summary>
+        [Test]
+        public void GameOver_LeavesTheKeysToTheCarForAMoment()
+        {
+            OpenGameOver();
+            NextFrame(step: 1);
+            CollectionAssert.AreEqual(new[] { "retry-button" }, Selected());
+            NextFrame(confirm: true);
+            Assert.AreEqual(CrashFlowPhase.Summary, Game.CrashPhase);
+        }
+
+        /// <summary>Whoever wants a break after a crash does not want to be driving.</summary>
+        [Test]
+        public void GameOver_StaysOpenForThePauseKey()
+        {
+            OpenGameOver();
+            Drive(Nothing, seconds: 0.6f);
+            NextFrame(cancel: true, pause: true);
+            Assert.AreEqual(CrashFlowPhase.Summary, Game.CrashPhase);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+        }
+
+        /// <summary>
+        /// A stick on its way down is the brake long before it is a step down. It closed
+        /// the panel before MAIN MENU could be selected.
+        /// </summary>
+        [Test]
+        public void GameOver_StaysOpenForTheBrake()
+        {
+            OpenGameOver();
+            Drive(Nothing, seconds: 3f);
+            Drive(Brake, seconds: 1f);
+            NextFrame(step: 1);
+            CollectionAssert.AreEqual(new[] { "menu-button" }, Selected());
+        }
+
+        [Test]
+        public void GameOver_WaitsOnMainMenu()
+        {
+            OpenGameOver();
+            Drive(Nothing, seconds: 1f);
+            NextFrame(step: 1);
+            for (int i = 0; i < 5; i++)
+            {
+                Drive(Gas, seconds: 1f);
+                Drive(Nothing, seconds: 1f);
+            }
+            Assert.AreEqual(CrashFlowPhase.Summary, Game.CrashPhase);
+            CollectionAssert.AreEqual(new[] { "menu-button" }, Selected());
+
+            // Up is the gas: the press that leads back to RETRY does not drive on yet
+            world.EntityManager.SetComponentData(driver, Gas);
+            NextFrame(step: -1);
+            Drive(Gas, seconds: 3f);
+            Assert.AreEqual(CrashFlowPhase.Summary, Game.CrashPhase);
+            CollectionAssert.AreEqual(new[] { "retry-button" }, Selected());
+            Drive(Nothing, seconds: 0.1f);
+            Drive(Gas, seconds: 0.1f);
+            Assert.AreNotEqual(CrashFlowPhase.Summary, Game.CrashPhase);
+        }
+
+        [Test]
+        public void GameOver_OnRetry_GoesOnByItself_OrWithTheGas([Values] bool gas)
+        {
+            OpenGameOver();
+            Drive(Nothing, seconds: GameConstants.CrashSummaryMinDuration);
+            Assert.AreEqual(CrashFlowPhase.Summary, Game.CrashPhase);
+            Drive(gas ? Gas : Nothing, seconds: 0.1f);
+            Assert.AreEqual(!gas, Game.CrashPhase == CrashFlowPhase.Summary);
+            Drive(Nothing, seconds: GameConstants.CrashSummaryAutoDismissDuration);
+            Assert.AreNotEqual(CrashFlowPhase.Summary, Game.CrashPhase);
         }
 
         #endregion

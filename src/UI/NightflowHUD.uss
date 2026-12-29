@@ -738,7 +738,7 @@
     scale: 1.05 1.05;
 }
 
-.menu-button:focus,
+/* What Enter presses. It has a white border on every screen but the main menu */
 .menu-button.selected {
     background-color: rgba(0, 255, 255, 0.2);
     border-color: #FFFFFF;
@@ -746,11 +746,6 @@
 
 .menu-button:active {
     background-color: rgba(0, 255, 255, 0.4);
-}
-
-.menu-button.primary {
-    background-color: rgba(0, 255, 255, 0.2);
-    border-color: var(--color-cyan);
 }
 
 /* ============================================================================
@@ -881,6 +876,11 @@
     border-color: rgba(0, 255, 255, 0.5);
 }
 
+.mode-card.nightflow:hover,
+.mode-card.nightflow.selected {
+    border-color: var(--color-cyan);
+}
+
 .mode-card.redline {
     border-color: rgba(255, 50, 50, 0.5);
 }
@@ -909,6 +909,11 @@
 .mode-card.freeflow.selected {
     border-color: #66FF99;
     background-color: rgba(100, 255, 150, 0.15);
+}
+
+/* The keys are on the modes, and not on START or BACK */
+.mode-grid.selected > .mode-card.selected {
+    border-color: #FFFFFF;
 }
 
 .mode-name {
@@ -1056,7 +1061,7 @@
    Classic arcade high score table aesthetic
    ============================================================================ */
 .leaderboard-panel {
-    min-width: 520px;
+    min-width: 600px;       /* enough for every mode and score, so that no filter makes it wider */
     background-color: rgba(5, 5, 15, 0.92);
     border-width: 3px;
     border-color: var(--color-cyan);
@@ -1068,7 +1073,7 @@
 
 .leaderboard-header {
     align-items: center;
-    margin-bottom: var(--spacing-lg);
+    margin-bottom: var(--spacing-md);
     padding-bottom: var(--spacing-md);
     border-bottom-width: 2px;
     border-bottom-color: rgba(0, 255, 255, 0.3);
@@ -1100,10 +1105,10 @@
 }
 
 .filter-tab {
-    padding: var(--spacing-xs) var(--spacing-md);
+    padding: 3px 15px;
     margin: 0 2px;
     background-color: transparent;
-    border-width: 1px;
+    border-width: 2px;      /* the selection only changes its color, so nothing moves */
     border-color: rgba(0, 255, 255, 0.2);
     border-radius: 3px;
     color: var(--color-text-secondary);
@@ -1129,7 +1134,8 @@
 .filter-tab.redline.active {
     background-color: rgba(255, 50, 50, 0.2);
     border-color: #FF3333;
-    color: #FF3333;
+    color: #FF9999;
+    text-shadow: 0 0 10px rgba(255, 50, 50, 0.4);   /* cyan made the word unreadable */
 }
 
 .filter-tab.ghost.active {
@@ -1142,6 +1148,11 @@
     background-color: rgba(100, 255, 150, 0.2);
     border-color: #66FF99;
     color: #66FF99;
+}
+
+.filter-tab.selected,
+.filter-tab.active.selected {
+    border-color: #FFFFFF;
 }
 
 /* Score Table */
@@ -1190,12 +1201,17 @@
     -unity-text-align: middle-right;
 }
 
-/* Score Entry Row */
+/* As high as the message, which leaves its place to the rows */
+.leaderboard-entries {
+    min-height: 88px;
+}
+
+/* Score Entry Row. Ten of them have to fit on the screen */
 .leaderboard-entry {
     flex-direction: row;
     align-items: center;
-    padding: var(--spacing-sm);
-    margin: 2px 0;
+    padding: 3px var(--spacing-sm);
+    margin: 1px 0;
     background-color: rgba(0, 20, 30, 0.5);
     border-radius: 4px;
     border-width: 1px;
@@ -1231,6 +1247,18 @@
 .leaderboard-entry.rank-3 {
     background-color: rgba(205, 127, 50, 0.08);
     border-color: rgba(205, 127, 50, 0.3);
+}
+
+/* Without the room that Unity leaves above and below a label */
+.entry-rank,
+.entry-initials,
+.entry-score,
+.entry-speed,
+.entry-distance {
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
 }
 
 /* Rank Number */
@@ -1317,6 +1345,9 @@
 
 /* Shown when no run has been saved yet */
 .leaderboard-message {
+    position: absolute;
+    left: 0;
+    right: 0;
     font-size: 14px;
     color: var(--color-text-secondary);
     -unity-text-align: middle-center;
@@ -1441,7 +1472,7 @@
 .leaderboard-footer {
     flex-direction: row;
     justify-content: center;
-    margin-top: var(--spacing-lg);
+    margin-top: var(--spacing-md);
     padding-top: var(--spacing-md);
     border-top-width: 1px;
     border-top-color: rgba(0, 255, 255, 0.2);
@@ -1464,6 +1495,11 @@
 .leaderboard-button:hover {
     background-color: rgba(0, 255, 255, 0.2);
     scale: 1.05 1.05;
+}
+
+.leaderboard-button.selected {
+    background-color: rgba(0, 255, 255, 0.2);
+    border-color: #FFFFFF;
 }
 
 .leaderboard-button.primary {
@@ -1630,7 +1666,8 @@
 
 .main-menu-item {
     width: 280px;
-    padding: var(--spacing-md) var(--spacing-xl);
+    height: 56px;       /* with the thicker border of the selection, too: nothing moves */
+    padding: 0 var(--spacing-xl);
     margin: var(--spacing-xs) 0;
     background-color: transparent;
     border-width: 2px;
@@ -1891,7 +1928,18 @@
     flex-direction: row;
     justify-content: space-between;
     align-items: center;
-    padding: var(--spacing-sm) 0;
+    /* The frame of the selected row always takes its room, so nothing moves with
+       it. On the sides it stands in the padding of the tab */
+    margin: 0 -8px;
+    padding: 6px;
+    border-width: 2px;
+    border-color: transparent;
+    border-radius: 4px;
+}
+
+.settings-row.selected {
+    background-color: rgba(0, 255, 255, 0.03);
+    border-color: #FFFFFF;
 }
 
 .settings-label {
@@ -1960,13 +2008,6 @@
 .settings-dropdown {
     width: 160px;
     height: 28px;
-    background-color: rgba(0, 0, 0, 0.4);
-    border-width: 1px;
-    border-color: rgba(0, 255, 255, 0.4);
-    border-radius: 4px;
-    padding: 0 var(--spacing-sm);
-    color: var(--color-cyan);
-    font-size: 15px;
 }
 
 .settings-buttons {
@@ -2058,10 +2099,10 @@
 }
 
 .settings-tab {
-    padding: var(--spacing-sm) var(--spacing-md);
+    padding: 7px 15px;
     margin: 0 2px;
     background-color: transparent;
-    border-width: 1px;
+    border-width: 2px;      /* the selection only changes its color, so nothing moves */
     border-color: transparent;
     border-radius: 4px;
     color: var(--color-text-secondary);
@@ -2076,11 +2117,15 @@
     color: var(--color-cyan);
 }
 
-.settings-tab.selected {
+.settings-tab.active {
     background-color: rgba(0, 255, 255, 0.2);
     border-color: var(--color-cyan);
     color: var(--color-cyan);
     text-shadow: var(--glow-cyan);
+}
+
+.settings-tab.selected {
+    border-color: #FFFFFF;
 }
 
 /* Scroll bars: a thin neon bar in place of Unity's grey one with arrows */
@@ -2113,9 +2158,9 @@
 }
 
 /* Settings Content Scroll */
+/* The same height on every tab, or the tabs would jump */
 .settings-content {
-    flex-grow: 1;
-    max-height: 400px;
+    height: 400px;
     padding: var(--spacing-sm);
     background-color: rgba(0, 0, 0, 0.2);
     border-radius: 6px;
@@ -2181,6 +2226,12 @@
     background-color: rgba(255, 0, 255, 0.15);
 }
 
+.binding-key.selected,
+.binding-key.selected:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+    border-color: #FFFFFF;
+}
+
 .binding-key.listening {
     background-color: rgba(255, 255, 0, 0.2);
     border-color: var(--color-yellow);
@@ -2203,11 +2254,6 @@
     margin-left: var(--spacing-sm);
 }
 
-/* Toggle Row */
-.toggle-row {
-    padding: var(--spacing-sm) 0;
-}
-
 /* Settings Reset Button */
 .settings-button.reset {
     margin-top: var(--spacing-lg);
@@ -2217,6 +2263,11 @@
 
 .settings-button.reset:hover {
     background-color: rgba(255, 136, 0, 0.2);
+}
+
+.settings-button.reset.selected {
+    background-color: rgba(255, 136, 0, 0.1);
+    border-color: #FFFFFF;
 }
 
 /* Rebind Prompt Overlay */
@@ -2312,7 +2363,7 @@
     border-width: 1px;
     border-color: rgba(0, 255, 255, 0.4);
     border-radius: 4px;
-    padding: 4px 8px;
+    padding: 0 8px;
     color: var(--color-cyan);
     font-size: 15px;
 }

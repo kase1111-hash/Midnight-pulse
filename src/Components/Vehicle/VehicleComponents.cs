@@ -101,6 +101,12 @@ namespace Nightflow.Components
         /// takes the wheel already steers.
         /// </summary>
         public float HumanSteer;
+
+        /// <summary>
+        /// The human's gas in that frame (0 to 1). It also leads on from the
+        /// crash summary to the next run.
+        /// </summary>
+        public float HumanThrottle;
     }
 
     /// <summary>

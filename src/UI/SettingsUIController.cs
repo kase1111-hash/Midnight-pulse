@@ -24,6 +24,7 @@ namespace Nightflow.UI
         private VisualElement root;
         private VisualElement settingsOverlay;
         private VisualElement settingsPanel;
+        private ScrollView settingsContent;
 
         // Tabs
         private Button tabControls;
@@ -35,10 +36,14 @@ namespace Nightflow.UI
         private VisualElement displayContent;
         private VisualElement gameplayContent;
 
+        // What the keys work on
+        private RowSelection selection;
+
         // Rebind prompt
         private VisualElement rebindPrompt;
         private Label rebindText;
         private Label rebindTimer;
+        private Label rebindHint;
 
         // Binding buttons (action -> (primary, alternate))
         private Dictionary<InputAction, (Button primary, Button alternate)> bindingButtons;
@@ -100,7 +105,10 @@ namespace Nightflow.UI
 
         private void Start()
         {
-            InitializeUI();
+            if (uiDocument != null && uiDocument.rootVisualElement != null)
+            {
+                Initialize(uiDocument.rootVisualElement);
+            }
             SubscribeToEvents();
         }
 
@@ -109,16 +117,13 @@ namespace Nightflow.UI
             UnsubscribeFromEvents();
         }
 
-        private void InitializeUI()
+        /// <summary>Connects the controls. Called once, before anything else.</summary>
+        public void Initialize(VisualElement root)
         {
-            if (uiDocument == null || uiDocument.rootVisualElement == null)
-            {
-                return;
-            }
-
-            root = uiDocument.rootVisualElement;
+            this.root = root;
             settingsOverlay = root.Q<VisualElement>("settings-overlay");
             settingsPanel = root.Q<VisualElement>("settings-panel");
+            settingsContent = root.Q<ScrollView>("settings-content");
 
             if (settingsOverlay == null)
             {
@@ -141,6 +146,7 @@ namespace Nightflow.UI
             rebindPrompt = root.Q<VisualElement>("rebind-prompt");
             rebindText = root.Q<Label>("rebind-text");
             rebindTimer = root.Q<Label>("rebind-timer");
+            rebindHint = root.Q<Label>("rebind-hint");
 
             // Initialize binding buttons
             InitializeBindingButtons();
@@ -200,6 +206,7 @@ namespace Nightflow.UI
 
             // Setup callbacks
             SetupCallbacks();
+            selection = new RowSelection(settingsOverlay, root.Q("settings-tabs"), settingsContent, root.Q("settings-buttons"));
 
             // Start hidden
             Hide();
@@ -332,6 +339,7 @@ namespace Nightflow.UI
 
             // Select first tab
             SwitchTab(0);
+            selection.SelectTabs();
         }
 
         public void Hide()
@@ -358,6 +366,18 @@ namespace Nightflow.UI
 
         #endregion
 
+        #region Keys
+
+        /// <summary>
+        /// Whether a click has opened the list of a drop-down. UI Toolkit works it with
+        /// the same keys, so meanwhile they are not for the settings.
+        /// </summary>
+        public bool IsListOpen => root.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName) != null;
+
+        public void UseKeys(in MenuKeys keys) => selection.Use(keys);
+
+        #endregion
+
         #region Tab Management
 
         private void SwitchTab(int tabIndex)
@@ -375,20 +395,14 @@ namespace Nightflow.UI
             SetTabContentVisible(audioContent, tabIndex == 1);
             SetTabContentVisible(displayContent, tabIndex == 2);
             SetTabContentVisible(gameplayContent, tabIndex == 3);
+
+            // Every tab starts at its top
+            if (settingsContent != null) settingsContent.scrollOffset = Vector2.zero;
         }
 
-        private void UpdateTabButton(Button button, bool selected)
+        private void UpdateTabButton(Button button, bool open)
         {
-            if (button == null) return;
-
-            if (selected)
-            {
-                button.AddToClassList("selected");
-            }
-            else
-            {
-                button.RemoveFromClassList("selected");
-            }
+            button?.EnableInClassList("active", open);
         }
 
         private void SetTabContentVisible(VisualElement content, bool visible)
@@ -535,6 +549,12 @@ namespace Nightflow.UI
             {
                 string actionName = InputBindingManager.GetActionDisplayName(action);
                 rebindText.text = $"Press a key for {actionName}...";
+            }
+
+            var bindingManager = InputBindingManager.Instance;
+            if (rebindHint != null && bindingManager != null)
+            {
+                rebindHint.text = $"{bindingManager.GetControlName(InputAction.Cancel)} to cancel";
             }
         }
 

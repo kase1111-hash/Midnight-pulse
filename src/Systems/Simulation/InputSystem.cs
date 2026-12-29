@@ -57,6 +57,7 @@ namespace Nightflow.Systems
                 foreach (var autopilot in SystemAPI.Query<RefRW<Autopilot>>().WithAll<PlayerVehicleTag>())
                 {
                     autopilot.ValueRW.HumanInputDetected = false;
+                    autopilot.ValueRW.HumanThrottle = 0f;
                 }
                 return;
             }
@@ -84,6 +85,7 @@ namespace Nightflow.Systems
             {
                 autopilot.ValueRW.HumanInputDetected = hasPlayerInput;
                 autopilot.ValueRW.HumanSteer = processedSteer;
+                autopilot.ValueRW.HumanThrottle = processedThrottle;
 
                 if (autopilot.ValueRO.Enabled)
                 {

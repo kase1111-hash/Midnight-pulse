@@ -20,26 +20,45 @@ namespace Nightflow.Input
         private const float LetGoPoint = 0.3f;
 
         // On each axis -1, 0 (let go) or 1
-        private Vector2 _now;
-        private Vector2 _before;
+        private Vector2 _held;
+        // The same, but only for a push that began this frame
+        private Vector2 _pressed;
 
         /// <summary>Where the stick points (-1 to 1, + = right and up). Call once a frame, menu or not.</summary>
         public void Read(Vector2 stick)
         {
-            _before = _now;
-            _now = new Vector2(Pushed(stick.x, _before.x), Pushed(stick.y, _before.y));
+            Vector2 before = _held;
+            _held = new Vector2(Pushed(stick.x, before.x), Pushed(stick.y, before.y));
+            _pressed = new Vector2(_held.x == before.x ? 0f : _held.x, _held.y == before.y ? 0f : _held.y);
+
+            // A push is one direction, the first it took. No thumb goes quite straight,
+            // and in the settings down leads to the next row, but right changes it
+            if (_held.x != 0f && _held.y != 0f)
+            {
+                bool bothNew = _pressed.x != 0f && _pressed.y != 0f;
+                bool sideways = Mathf.Abs(stick.x) > Mathf.Abs(stick.y);
+                _pressed = !bothNew ? Vector2.zero
+                    : sideways ? new Vector2(_pressed.x, 0f)
+                    : new Vector2(0f, _pressed.y);
+            }
         }
 
         /// <summary>To be called in place of Read in a frame that cannot tell where the stick is: it stays where it was.</summary>
         public void Skip()
         {
-            _before = _now;
+            _pressed = Vector2.zero;
         }
 
         /// <summary>Whether it was pushed this frame, in the direction of a menu action.</summary>
         public bool WentDown(InputAction action)
         {
-            return Towards(action, _now) > 0f && Towards(action, _before) <= 0f;
+            return Towards(action, _pressed) > 0f;
+        }
+
+        /// <summary>Whether it is pushed in the direction of a menu action, since whenever.</summary>
+        public bool IsHeld(InputAction action)
+        {
+            return Towards(action, _held) > 0f;
         }
 
         private static float Pushed(float place, float before)

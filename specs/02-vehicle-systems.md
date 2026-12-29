@@ -321,7 +321,6 @@ Only the pad last touched, and only while the player is driving with it: the aut
 
 ### Activation
 - After crash recovery
-- After score save
 - Manual toggle
 
 ### Behavior

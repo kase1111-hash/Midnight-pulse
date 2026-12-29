@@ -37,8 +37,9 @@ namespace Nightflow.Input
         private bool isRebinding;
         private InputAction rebindingAction;
         private bool rebindingPrimary;
-        private float rebindTimeout = 10f;
-        private float rebindTimer;
+        private const float RebindTimeout = 10f;    // seconds
+        private const float RebindDelay = 0.3f;
+        private float rebindStart;                  // Time.unscaledTime
 
         // Input detection
         private float lastKeyboardInputTime;
@@ -231,13 +232,12 @@ namespace Nightflow.Input
 
         /// <summary>
         /// Check if an action is currently pressed on the keyboard or a gamepad.
+        /// The left stick counts for the menu directions.
         /// </summary>
         public bool IsActionPressed(InputAction action)
         {
-            if (IsKeyPressed(action))
-                return true;
-
-            return GamepadButtons.IsHeld(GetGamepadButton(action));
+            return IsKeyPressed(action) || GamepadButtons.IsHeld(GetGamepadButton(action)) ||
+                   menuStick.IsHeld(action);
         }
 
         /// <summary>
@@ -405,7 +405,7 @@ namespace Nightflow.Input
             isRebinding = true;
             rebindingAction = action;
             rebindingPrimary = primary;
-            rebindTimer = rebindTimeout;
+            rebindStart = Time.unscaledTime;
 
             OnRebindStarted?.Invoke(action);
             return true;
@@ -424,19 +424,26 @@ namespace Nightflow.Input
 
         private void UpdateRebinding()
         {
-            rebindTimer -= Time.unscaledDeltaTime;
-            if (rebindTimer <= 0f)
+            if (RebindTimeRemaining <= 0f)
             {
                 CancelRebinding();
                 return;
             }
 
-            // Check for cancel (Escape)
-            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+            // Check for cancel. Also Backspace, because Escape leaves full screen in some
+            // browsers, and B: a gamepad has no other key to press
+            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape) || IsActionDown(InputAction.Cancel))
             {
                 CancelRebinding();
                 return;
             }
+
+            // The Enter that has just asked for a new key is not the new key, nor is
+            // the second one of whoever pressed it twice. What shows up in this frame
+            // can have been pressed as early as the frame before
+            float frameBefore = Time.unscaledTime - Time.unscaledDeltaTime;
+            if (frameBefore - rebindStart < RebindDelay)
+                return;
 
             // Check for any key press
             if (UnityEngine.Input.anyKeyDown)
@@ -564,7 +571,7 @@ namespace Nightflow.Input
         public InputMode DetectedInputMode => detectedInputMode;
         public bool IsRebinding => isRebinding;
         public InputAction RebindingAction => rebindingAction;
-        public float RebindTimeRemaining => rebindTimer;
+        public float RebindTimeRemaining => rebindStart + RebindTimeout - Time.unscaledTime;
 
         public void SetInputMode(InputMode mode)
         {

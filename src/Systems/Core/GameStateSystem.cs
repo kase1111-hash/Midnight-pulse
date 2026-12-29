@@ -61,9 +61,11 @@ namespace Nightflow.Systems
             // =============================================================
 
             bool humanInput = false;
+            bool gas = false;
             foreach (var autopilot in SystemAPI.Query<RefRO<Autopilot>>().WithAll<PlayerVehicleTag>())
             {
                 humanInput = autopilot.ValueRO.HumanInputDetected;
+                gas = autopilot.ValueRO.HumanThrottle > GameConstants.AutopilotTakeoverThreshold;
                 break;
             }
 
@@ -71,12 +73,13 @@ namespace Nightflow.Systems
             // Crash Flow State Machine
             // =============================================================
 
-            // A driving control still held from the crash must be released
-            // before it can dismiss the summary (keys and buttons dismiss it
-            // through the menu controller on their own press)
+            // The gas dismisses the summary, but not while it is still held from the
+            // crash. No other driving control does: the brake is also the way down to
+            // MAIN MENU, and a stick pushed there steers a little, too. (Keys and
+            // buttons dismiss it through the menu controller on their own press)
             bool dismissArmed = gameState.ValueRO.DismissArmed;
             bool dismissInput = GameFlowLogic.TakeoverIntent(
-                humanInput, gameState.ValueRO.CrashPhase != CrashFlowPhase.Summary, ref dismissArmed);
+                gas, gameState.ValueRO.CrashPhase != CrashFlowPhase.Summary, ref dismissArmed);
             gameState.ValueRW.DismissArmed = dismissArmed;
 
             if (gameState.ValueRO.CrashPhase != CrashFlowPhase.None)

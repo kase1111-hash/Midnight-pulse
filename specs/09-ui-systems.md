@@ -69,6 +69,15 @@
 - These shapes have plain colors and no texture: in browsers that draw without a graphics card, textured shapes of the HUD can lose some of their triangles
 - In windows too narrow for the title at 72px (less than 920 wide, where the height is 860) it gets smaller, and the line with it
 
+### Keys in Menus
+- Every menu shows what is selected, with a white border (cyan in the main menu), and Enter, Space or A presses it at once. The high scores and the credits open on BACK, the settings on their tabs, the pause menu on RESUME, the crash summary on RETRY, the mode selection on the mode
+- `MenuController` reads the keys for all menus (`MenuKeys`) and hands them to the one that is open. Nothing in the HUD can take UI Toolkit's own focus: that moves on for as long as a key is down, so with the gas still pressed it would race through a menu, and it hardly shows
+- Arrows, W A S D, the left stick and, in browsers, the D-pad. One press is one step, and a stick has to come back before it counts again (`MenuStick`)
+- The settings and the high scores are screens of rows (`RowSelection`). Up and down lead from row to row, and round. Left and right change what is selected: tabs and filters open at once and go round, a slider goes to the next full 5 % (the sensitivity to the next 0.1) and keeps going while the key is held (`KeyRepeat`), a switch goes on to the right and off to the left, a drop-down takes the neighbour. Enter flips a switch, takes the next choice of a drop-down, asks for a new key, or clicks a button
+- In the mode selection, left and right choose a mode, going round, and Enter starts it. Up and down lead to START and BACK, and to the modes again
+- In the settings, the high scores and the mode selection, a click or a tap selects what it is on, so that the keys go on from there. If the mouse wheel has scrolled the selection out of sight, the next Enter, left or right only shows it again, because nobody could know what it would change
+- The selection moves nothing. Borders take their room all the time, the list of the settings has the same height on every tab, and the high scores keep room for as many runs as ALL shows, whatever the filter
+
 ---
 
 ## Pause System
@@ -82,7 +91,7 @@
 - If the autopilot had to queue behind traffic, resuming brings the car back to the paused speed at 12 m/s², no faster than it can settle in behind the car ahead or reach a hazard in its lane in 3 s. The brake holds this off
 - Pause cannot catch a slide: asked for while the car is past its grip limit or well off line, the pause is held (the HUD shows `PAUSE QUEUED`; pressing again keeps it held) and opens once the car is back in hand; a crash drops it. A press in the half second after a held pause opens is ignored, so the second press of an impatient double-tap never resumes it straight away
 - The pause menu offers RESUME, RESTART, SETTINGS, MAIN MENU and, outside browsers, QUIT. It opens on RESUME, so Enter goes straight back to the run; a look into the settings does not move the selection. MAIN MENU abandons the run: the car is repaired under a quick fade, and the first input after Start begins a fresh run
-- Keys (arrows, W/S, left stick and, in browsers, the D-pad, then Enter, Space or A) are read by `MenuController`, like those of the main menu, and its buttons cannot be focused. UI Toolkit's own focus moves on for as long as a key is down, so with the gas still pressed it would race through the menu. One press is one step, and a stick has to come back before it counts again (`MenuStick`). Down leads round to RESUME, but up stops there: W and the stick are the gas as well, and whoever is on it again before Enter wants to drive on, not to land on MAIN MENU. In the half second after a held pause opens none of them count
+- Down leads round to RESUME, but up stops there: W and the stick are the gas as well, and whoever is on it again before Enter wants to drive on, not to land on MAIN MENU. In the half second after a held pause opens no key of the menu counts
 
 ---
 
@@ -95,7 +104,10 @@
    - Hold: 0.08s
    - Fade-out: 0.4s
 4. Quick fade to black (the fade covers the HUD and menus but sits under the summary panel)
-5. Score summary (breakdown + save option), shown on black; a driving control still held from the crash must be released before it can dismiss the summary
+5. Score summary (breakdown), shown on black
+   - It opens on RETRY, so Enter leads on to the next run. Down selects MAIN MENU, up goes back, and neither goes round. These keys only count once it has been open for half a second, because until then they are meant for the car. Escape drives on at any time, whatever is selected
+   - It goes on by itself after 7 s, or with the gas after 2 s. A gas pedal or key still held from the crash must be released first. Brake and steering do not dismiss it: S and the stick lead to MAIN MENU. Space and A, the handbrake, press what is selected
+   - It waits for as long as MAIN MENU is selected (`ScreenFlowSystem.HoldSummary`)
 6. Vehicle reset (no reload); the camera cuts to its chase position under the black so the fade-in reveals a settled view
 7. Autopilot resumes instantly, cruising at recovery speed
 
@@ -251,7 +263,7 @@ Deterministic via seeded PRNG and pure math
 - Region codes
 
 ### Submission
-- Automatic on crash/save
+- Automatic on a crash
 - Server validation via replay verification
 - Anti-cheat via deterministic simulation
 
@@ -291,7 +303,9 @@ FPS and frame times are in game time: in the slow motion after a crash, frames l
 
 ## Settings
 
-Changes count from APPLY on; volumes can be heard while the slider moves. Key bindings are saved at once.
+Changes count from APPLY on; volumes can be heard while the slider moves. BACK and Escape drop them. Key bindings are saved at once.
+
+A key's button asks for the new key for 10 s. Escape, Backspace or B on a gamepad cancel. In the first 0.3 s it takes nothing, so a second Enter does not become the new key.
 
 | Tab | Settings |
 |-----|----------|
@@ -353,6 +367,6 @@ Changes count from APPLY on; volumes can be heard while the slider moves. Key bi
 |--------|----------|
 | ScreenFlowSystem | Screen transitions and state |
 | HUDUpdateSystem | Score, speed, damage display |
-| MenuNavigationSystem | Menu input handling |
+| MenuNavigationSystem | Title screen, going from one menu to another |
 | PerformanceStatsSystem | Debug overlay |
 | WarningIndicatorSystem | Threat/damage warnings |

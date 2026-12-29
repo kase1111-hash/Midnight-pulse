@@ -117,7 +117,7 @@ The complete technical specification is organized into focused documents:
 2. Steer smoothly between lanes, speed up/down, handbrake drift
 3. Avoid/pass traffic, hazards, emergency vehicles
 4. Small hits damage vehicle -> handling degradation -> component failures
-5. Large hit or total failure -> crash -> fade -> score summary -> autopilot reset -> resume or save
+5. Large hit or total failure -> crash -> fade -> score summary -> autopilot reset -> resume
 
 ### Win Condition
 
@@ -214,7 +214,7 @@ Failure when Health < 0.1
 
 | Metric | Value |
 |--------|-------|
-| C# Files | 232 (39 of them tests) |
+| C# Files | 236 (40 of them tests) |
 | Component Files | 21 (60+ component types) |
 | Systems | 70+ |
 | Tags | 20+ |

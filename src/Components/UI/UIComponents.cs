@@ -139,8 +139,8 @@ namespace Nightflow.Components
         // handbrake or brake the player didn't mean. See GameFlowLogic.TakeoverIntent.
         public bool TakeoverArmed;
 
-        // Same rule for leaving the crash summary with a driving control: a
-        // throttle or steer still held from the crash must be released first.
+        // Same rule for leaving the crash summary with the gas: if it is still
+        // held from the crash, it must be released first.
         public bool DismissArmed;
 
         // Mirrored by GameStateSystem every frame: a scoring run is in progress

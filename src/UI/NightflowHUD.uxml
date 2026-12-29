@@ -303,7 +303,7 @@
             <ui:ScrollView name="credits-scroll" class="credits-scroll">
                 <ui:Label name="credits-content" text="MIDNIGHT PULSE&#10;&#10;A high-speed arcade racing experience&#10;&#10;Developed with Unity DOTS&#10;&#10;Thank you for playing!" class="credits-content" />
             </ui:ScrollView>
-            <ui:Button name="credits-back" text="BACK" class="menu-button" />
+            <ui:Button name="credits-back" text="BACK" class="menu-button selected" />
         </ui:VisualElement>
     </ui:VisualElement>
 
@@ -330,7 +330,7 @@
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement name="mode-buttons" class="settings-buttons">
-                <ui:Button name="mode-start" text="START" class="menu-button primary" />
+                <ui:Button name="mode-start" text="START" class="menu-button" />
                 <ui:Button name="mode-back" text="BACK" class="menu-button" />
             </ui:VisualElement>
         </ui:VisualElement>
@@ -415,7 +415,7 @@
 
             <ui:Label name="highscore-text" text="NEW HIGH SCORE!" class="highscore-text hidden" />
 
-            <ui:Button name="retry-button" text="RETRY" class="menu-button primary" />
+            <ui:Button name="retry-button" text="RETRY" class="menu-button" />
             <ui:Button name="menu-button" text="MAIN MENU" class="menu-button" />
         </ui:VisualElement>
     </ui:VisualElement>
@@ -427,7 +427,7 @@
 
             <!-- Tab Navigation -->
             <ui:VisualElement name="settings-tabs" class="settings-tabs">
-                <ui:Button name="tab-controls" text="CONTROLS" class="settings-tab selected" />
+                <ui:Button name="tab-controls" text="CONTROLS" class="settings-tab active" />
                 <ui:Button name="tab-audio" text="AUDIO" class="settings-tab" />
                 <ui:Button name="tab-display" text="DISPLAY" class="settings-tab" />
                 <ui:Button name="tab-gameplay" text="GAMEPLAY" class="settings-tab" />
@@ -490,12 +490,12 @@
                         <ui:Label name="value-deadzone" text="0.10" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-invert" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-invert" class="settings-row">
                         <ui:Label text="INVERT STEERING" class="settings-label" />
                         <ui:Toggle name="toggle-invert-steering" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-vibration" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-vibration" class="settings-row">
                         <ui:Label text="VIBRATION" class="settings-label" />
                         <ui:Toggle name="toggle-vibration" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -545,7 +545,7 @@
 
                     <ui:Label text="OPTIONS" class="settings-section-title" />
 
-                    <ui:VisualElement name="setting-mute-bg" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-mute-bg" class="settings-row">
                         <ui:Label text="MUTE IN BACKGROUND" class="settings-label" />
                         <ui:Toggle name="toggle-mute-bg" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -555,12 +555,12 @@
                 <ui:VisualElement name="display-tab-content" class="tab-content hidden">
                     <ui:Label text="RESOLUTION" class="settings-section-title" />
 
-                    <ui:VisualElement name="setting-fullscreen" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-fullscreen" class="settings-row">
                         <ui:Label text="FULLSCREEN" class="settings-label" />
                         <ui:Toggle name="toggle-fullscreen" value="true" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-vsync" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-vsync" class="settings-row">
                         <ui:Label text="V-SYNC" class="settings-label" />
                         <ui:Toggle name="toggle-vsync" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -570,19 +570,19 @@
                         <ui:DropdownField name="dropdown-quality" choices="Low,Medium,High,Ultra" index="2" class="settings-dropdown" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-fps" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-fps" class="settings-row">
                         <ui:Label text="SHOW FPS" class="settings-label" />
                         <ui:Toggle name="toggle-fps" class="settings-toggle" />
                     </ui:VisualElement>
 
                     <ui:Label text="HUD" class="settings-section-title" />
 
-                    <ui:VisualElement name="setting-speedometer" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-speedometer" class="settings-row">
                         <ui:Label text="SPEEDOMETER" class="settings-label" />
                         <ui:Toggle name="toggle-speedometer" value="true" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-damage" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-damage" class="settings-row">
                         <ui:Label text="DAMAGE INDICATOR" class="settings-label" />
                         <ui:Toggle name="toggle-damage" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -602,7 +602,7 @@
                         <ui:DropdownField name="dropdown-speed-unit" choices="km/h,mph" index="0" class="settings-dropdown" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-camera-shake" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-camera-shake" class="settings-row">
                         <ui:Label text="CAMERA SHAKE" class="settings-label" />
                         <ui:Toggle name="toggle-camera-shake" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -613,12 +613,12 @@
                         <ui:Label name="value-shake-intensity" text="100%" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-motion-blur" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-motion-blur" class="settings-row">
                         <ui:Label text="MOTION BLUR" class="settings-label" />
                         <ui:Toggle name="toggle-motion-blur" value="true" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-tutorials" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-tutorials" class="settings-row">
                         <ui:Label text="SHOW TUTORIALS" class="settings-label" />
                         <ui:Toggle name="toggle-tutorials" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -630,12 +630,12 @@
             <ui:VisualElement name="rebind-prompt" class="rebind-prompt hidden">
                 <ui:Label name="rebind-text" text="Press a key to bind..." class="rebind-text" />
                 <ui:Label name="rebind-timer" text="10" class="rebind-timer" />
-                <ui:Label text="ESC to cancel" class="rebind-hint" />
+                <ui:Label name="rebind-hint" text="ESC to cancel" class="rebind-hint" />
             </ui:VisualElement>
 
             <!-- Bottom Buttons -->
             <ui:VisualElement name="settings-buttons" class="settings-buttons">
-                <ui:Button name="settings-apply" text="APPLY" class="menu-button primary" />
+                <ui:Button name="settings-apply" text="APPLY" class="menu-button" />
                 <ui:Button name="settings-back" text="BACK" class="menu-button" />
             </ui:VisualElement>
         </ui:VisualElement>
