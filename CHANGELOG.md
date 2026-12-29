@@ -140,6 +140,12 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - A click on `PRESS START` also pressed what appeared under it, and led straight to the high scores. It only opens the list now
 - Narrow windows cut the title off, a phone held upright after "MIDNIG". It gets smaller now to fit
 
+#### Pause Menu
+- **Enter** did nothing until an arrow key had selected an item. The menu opens on RESUME now, so Enter goes straight back to the run
+- Whoever paused while still on the gas saw the selection race through the menu on its own, and Enter could end the run. Unity moves on for as long as a key is down; now only a new press counts, one step each, and up stops at RESUME, so being on the gas again before Enter is safe as well. In the half second after a pause that waited for a slide, keys still meant for the car are ignored
+- A look into the settings does not move the selection
+- Gamepads: the left stick works in the main menu and the mode selection too, and in browsers the D-pad in the pause menu (`MenuStick`, `MenuStickTests`)
+
 #### Displays on the HUD
 - The `MULTIPLIER UP!` pop-up stood to the right of the middle, and a driving hint moved off it when its text changed: Unity does not always work out a percentage `translate` again when an element changes its size. The multiplier shared a row with the score and moved to the right as that got longer. Multiplier, pop-up and hint now form one column, which the layout keeps in the middle, so they cannot cover each other either
 - Up to three `MULTIPLIER UP!` pop-ups piled up in front of the road ahead. Now there is one, right below the multiplier, and it stays on when the rounded multiplier jumps up again (`NotificationTests`). It no longer repeats the number: the live one is right above it, and at speed the two differed more than half of the time

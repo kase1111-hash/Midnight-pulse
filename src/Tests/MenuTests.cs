@@ -1,7 +1,9 @@
 // Nightflow - Menu Tests
-// The title screen as Unity lays it out, from the game's own layout and style
-// sheet: its size, PRESS START, the list and the title
+// The menus as Unity lays them out, from the game's own layout and style sheet.
+// The title screen: its size, PRESS START, the list and the title. The pause
+// menu: what is selected, and which keys count
 
+using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
 using Unity.Entities;
@@ -9,6 +11,7 @@ using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Nightflow.Components;
+using Nightflow.Systems;
 using Nightflow.Systems.UI;
 using Nightflow.UI;
 
@@ -309,6 +312,214 @@ namespace Nightflow.Tests
             At(Vector2.zero);
             Assert.AreEqual(0f, dot.resolvedStyle.opacity, "only the tail is still on the line");
         }
+
+        #region Pause Menu
+
+        private static readonly string[] PauseItems =
+            { "resume-button", "restart-button", "settings-button", "pause-menu-button", "quit-button" };
+
+        private Entity game, ui;
+        private SystemHandle flow;
+
+        private GameState Game
+        {
+            get => world.EntityManager.GetComponentData<GameState>(game);
+            set => world.EntityManager.SetComponentData(game, value);
+        }
+
+        /// <summary>Opens the screen in a run that has just been paused.</summary>
+        private void OpenPause()
+        {
+            Open(1529);
+            screen.AddComponent<SettingsUIController>();    // closed: a test does not start it
+            foreach (string item in PauseItems)
+                root.Q(item).style.transitionDuration = new List<TimeValue> { new TimeValue(0f) };
+
+            var entities = world.EntityManager;
+            game = entities.CreateEntity();
+            ui = entities.CreateEntity();
+            entities.AddComponentData(game, new GameState { RunSuspended = true });
+            entities.AddComponentData(ui, new UIState());
+            flow = world.CreateSystem<ScreenFlowSystem>();
+            NextFrame();
+            Pause();
+        }
+
+        private void Pause(bool held = false)
+        {
+            GameState state = Game;
+            GameFlowLogic.OpenPause(ref state, held);
+            Game = state;
+            NextFrame();
+            NextFrame();
+        }
+
+        /// <summary>
+        /// One frame of the game: keys, picture, simulation. The picture still shows
+        /// what the simulation left behind in the frame before.
+        /// </summary>
+        private void NextFrame(int step = 0, bool confirm = false)
+        {
+            UIState uiState = world.EntityManager.GetComponentData<UIState>(ui);
+            menu.HandleMenuInput();     // a test cannot press keys, so it hands them over itself
+            if (step != 0 || confirm)
+                menu.UsePauseMenu(Game, step, confirm);
+            menu.UpdateOverlays(uiState);
+            At(Vector2.zero);
+            flow.Update(world.Unmanaged);
+        }
+
+        /// <summary>The items that look selected.</summary>
+        private string[] Selected()
+        {
+            return PauseItems.Where(item => root.Q(item).resolvedStyle.borderTopColor == Color.white).ToArray();
+        }
+
+        /// <summary>
+        /// It opened with nothing selected, so Enter did nothing before an arrow key
+        /// had been pressed.
+        /// </summary>
+        [Test]
+        public void Pause_OpensOnResume_SoEnterAloneGoesOn()
+        {
+            OpenPause();
+            Assert.Greater(Place("pause-panel").height, 200f);
+            CollectionAssert.AreEqual(new[] { "resume-button" }, Selected());
+
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+            Assert.AreEqual(CrashFlowPhase.None, Game.CrashPhase, "the same run goes on");
+            NextFrame();
+            Assert.AreEqual(0f, Place("pause-panel").height, "hidden");
+        }
+
+        /// <summary>S is the brake and also one step down: Enter together with it pressed RESTART.</summary>
+        [TestCase(-1)]
+        [TestCase(1)]
+        public void Pause_EnterPressesWhatIsHighlighted_WhateverElseIsPressedWithIt(int step)
+        {
+            OpenPause();
+            NextFrame(step, confirm: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+            Assert.AreEqual(CrashFlowPhase.None, Game.CrashPhase, "the same run goes on");
+        }
+
+        /// <summary>
+        /// W and the stick are the gas as well. Up led from RESUME round to MAIN MENU, so
+        /// whoever was on the gas again before they pressed Enter lost the run.
+        /// </summary>
+        [Test]
+        public void Pause_GasBeforeEnter_StillGoesOn()
+        {
+            OpenPause();
+            NextFrame(step: -1);
+            NextFrame(step: -1);
+            CollectionAssert.AreEqual(new[] { "resume-button" }, Selected());
+
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+            Assert.AreEqual(CrashFlowPhase.None, Game.CrashPhase, "the same run goes on");
+        }
+
+        [Test]
+        public void Pause_KeysGoFromItemToItem()
+        {
+            OpenPause();
+            string[] downAndAround = PauseItems.Skip(1).Concat(PauseItems).ToArray();
+            foreach (string item in downAndAround)
+            {
+                NextFrame(step: 1);
+                CollectionAssert.AreEqual(new[] { item }, Selected());
+            }
+            foreach (string item in PauseItems.Reverse().Skip(1))
+            {
+                NextFrame(step: -1);
+                CollectionAssert.AreEqual(new[] { item }, Selected());
+            }
+            Assert.AreEqual(MenuState.Pause, Game.CurrentMenu, "nothing was pressed");
+        }
+
+        [TestCase("resume-button", MenuState.None, CrashFlowPhase.None)]
+        [TestCase("restart-button", MenuState.None, CrashFlowPhase.Reset)]
+        [TestCase("settings-button", MenuState.Settings, CrashFlowPhase.None)]
+        [TestCase("pause-menu-button", MenuState.MainMenu, CrashFlowPhase.Reset)]
+        [TestCase("quit-button", MenuState.Pause, CrashFlowPhase.None)]     // in the editor it ends the play mode only
+        public void Pause_EveryItemDoesWhatItSays(string item, MenuState menuAfter, CrashFlowPhase phaseAfter)
+        {
+            OpenPause();
+            foreach (string above in PauseItems.TakeWhile(other => other != item))
+                NextFrame(step: 1);
+            CollectionAssert.AreEqual(new[] { item }, Selected());
+
+            NextFrame(confirm: true);
+            Assert.AreEqual(menuAfter, Game.CurrentMenu);
+            Assert.AreEqual(phaseAfter, Game.CrashPhase);
+        }
+
+        [Test]
+        public void Pause_KeepsItsPlaceForTheSettings_ButTheNextOneOpensOnResume()
+        {
+            OpenPause();
+            NextFrame(step: 1);
+            NextFrame(step: 1);
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.Settings, Game.CurrentMenu);
+            NextFrame();
+            Assert.AreEqual(MenuState.Pause, Game.CurrentMenu, "back from the settings");
+            NextFrame();
+            Assert.Greater(Place("pause-panel").height, 200f);
+            CollectionAssert.AreEqual(new[] { "settings-button" }, Selected());
+
+            GameState state = Game;
+            GameFlowLogic.ResumeFromPause(ref state);
+            Game = state;
+            NextFrame();
+            NextFrame();
+            Pause();
+            CollectionAssert.AreEqual(new[] { "resume-button" }, Selected());
+        }
+
+        /// <summary>
+        /// UI Toolkit moves its focus for as long as a key is down. Whoever paused with W
+        /// down saw it race through the menu, and Enter could end the run.
+        /// </summary>
+        [Test]
+        public void Pause_UnityDoesNotMoveThroughItToo()
+        {
+            OpenPause();
+            VisualElement window = root.panel.visualTree;   // has no size in a test, so nothing would be above anything
+            window.style.width = root.style.width;
+            window.style.height = root.style.height;
+            At(Vector2.zero);
+            for (int i = 0; i < 7; i++)
+            {
+                using (NavigationMoveEvent move = NavigationMoveEvent.GetPooled(Vector2.up))
+                    window.SendEvent(move);
+                At(Vector2.zero);
+                Assert.IsNull(root.focusController.focusedElement);
+                CollectionAssert.AreEqual(new[] { "resume-button" }, Selected());
+            }
+        }
+
+        [Test]
+        public void Pause_ThatWaitedForASlide_LeavesTheKeysToTheCarForAMoment()
+        {
+            OpenPause();
+            Game = new GameState { RunSuspended = true };
+            NextFrame();
+            Pause(held: true);
+            NextFrame(step: 1, confirm: true);
+            CollectionAssert.AreEqual(new[] { "resume-button" }, Selected());
+            Assert.AreEqual(MenuState.Pause, Game.CurrentMenu);
+
+            GameState state = Game;
+            GameFlowLogic.UpdateHeldPause(ref state, false, GameFlowLogic.HeldPauseResumeGuard);
+            Game = state;
+            NextFrame(confirm: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+        }
+
+        #endregion
 
         /// <summary>The place on the line that the light reaches after this part of its way.</summary>
         private static Vector2 PlaceOn(PulseLine line, float part)

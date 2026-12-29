@@ -154,9 +154,11 @@ namespace Nightflow.Components
         public bool PlayerLosingControl;
         public bool PauseRequested;
 
-        // Seconds during which the pause key is ignored after a held pause
-        // opened on its own (a second press of the same request must not
-        // immediately resume it). See GameFlowLogic.TogglePause.
+        // Seconds during which the pause key and the keys of the pause menu are
+        // ignored after a held pause opened on its own: a second press of the
+        // same request must not immediately resume it, and keys still meant for
+        // the car must not press anything. See GameFlowLogic.TogglePause and
+        // MenuController.UsePauseMenu.
         public float PauseResumeGuard;
     }
 

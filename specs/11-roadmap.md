@@ -113,7 +113,7 @@ The ECS architecture supports clean upgrades:
 
 | Metric | Count |
 |--------|-------|
-| C# Files | 187 |
+| C# Files | 188 |
 | Component Files | 21 |
 | Component Types | 60+ |
 | Systems | 70+ |

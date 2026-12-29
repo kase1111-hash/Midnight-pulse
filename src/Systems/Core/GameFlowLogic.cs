@@ -202,7 +202,8 @@ namespace Nightflow.Systems
         /// <summary>
         /// After a held pause opens on its own, a pause/resume press this soon
         /// (s) is ignored: it was a second press of the same request, not a
-        /// request to resume the pause that just opened.
+        /// request to resume the pause that just opened. The keys of the pause
+        /// menu wait as long: until then they were meant for the car.
         /// </summary>
         public const float HeldPauseResumeGuard = 0.5f;
 

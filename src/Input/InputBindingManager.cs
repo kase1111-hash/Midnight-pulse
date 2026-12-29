@@ -31,6 +31,7 @@ namespace Nightflow.Input
         private InputBindingPreset gamepadBindings;
         private ControlSettings controlSettings;
         private SteeringKeys steeringKeys;
+        private MenuStick menuStick;
 
         // Rebinding state
         private bool isRebinding;
@@ -100,6 +101,10 @@ namespace Nightflow.Input
         private void Update()
         {
             GamepadButtons.Poll();
+            if (IsKeyboardMovingAxes())
+                menuStick.Skip();   // else a stick still pushed would count again once the key is up
+            else
+                menuStick.Read(LeftStick());
 
             if (isRebinding)
             {
@@ -191,17 +196,23 @@ namespace Nightflow.Input
 
         private bool HasGamepadInput()
         {
-            // The default Horizontal/Vertical axes also follow WASD and the
-            // arrow keys, so the axes only mean "gamepad" while those are up
-            if (!IsKeyboardMovingAxes() &&
-                (Mathf.Abs(UnityEngine.Input.GetAxisRaw("Horizontal")) > GamepadAxisThreshold ||
-                 Mathf.Abs(UnityEngine.Input.GetAxisRaw("Vertical")) > GamepadAxisThreshold))
-            {
-                return true;
-            }
+            Vector2 stick = LeftStick();
+            return Mathf.Abs(stick.x) > GamepadAxisThreshold ||
+                   Mathf.Abs(stick.y) > GamepadAxisThreshold ||
+                   IsGamepadInput();
+        }
 
-            // Check buttons
-            return IsGamepadInput();
+        /// <summary>
+        /// Where the left stick points. The default Horizontal/Vertical axes also
+        /// follow WASD and the arrow keys, so they only mean the stick while those
+        /// are up, and a steering wheel moves them with its pedals.
+        /// </summary>
+        private Vector2 LeftStick()
+        {
+            if (IsKeyboardMovingAxes() || IsWheelInput())
+                return Vector2.zero;
+
+            return new Vector2(UnityEngine.Input.GetAxisRaw("Horizontal"), UnityEngine.Input.GetAxisRaw("Vertical"));
         }
 
         private static bool IsKeyboardMovingAxes()
@@ -230,11 +241,13 @@ namespace Nightflow.Input
         }
 
         /// <summary>
-        /// Check if an action was just pressed this frame.
+        /// Check if an action was just pressed this frame. The left stick counts
+        /// for the menu directions.
         /// </summary>
         public bool IsActionDown(InputAction action)
         {
-            return KeyWentDown(action) || GamepadButtons.WentDown(GetGamepadButton(action));
+            return KeyWentDown(action) || GamepadButtons.WentDown(GetGamepadButton(action)) ||
+                   menuStick.WentDown(action);
         }
 
         /// <summary>

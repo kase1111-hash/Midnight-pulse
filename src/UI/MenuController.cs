@@ -45,6 +45,9 @@ namespace Nightflow.UI
         private VisualElement mainMenuItems;
         private List<VisualElement> menuItemElements = new List<VisualElement>();
 
+        // Pause menu elements
+        private List<VisualElement> pauseItemElements = new List<VisualElement>();
+
         // Score summary labels
         private Label summaryDistance;
         private Label summaryNearMisses;
@@ -61,16 +64,18 @@ namespace Nightflow.UI
         // Mode selection state
         private const int ModeCount = 4;
         #if UNITY_WEBGL && !UNITY_EDITOR
-        // A web page has nothing to quit to, so the last item (QUIT) is hidden
-        private const int MainMenuItemCount = 4;
+        // Of the main menu and the pause menu. A web page has nothing to quit to, so
+        // their last item (QUIT) is hidden
+        private const int MenuItemCount = 4;
         #else
-        private const int MainMenuItemCount = 5;
+        private const int MenuItemCount = 5;
         #endif
         private const float TitleSize = 72f;        // font size; it only gets smaller, in a narrow window
         private const float TitleWidth = 11.6f;     // in font sizes
         private const float TitleMargins = 84f;     // frame and padding of the menu, and 8 on both sides of the title
         private int lastRebindFrame = -1;
         private int selectedModeIndex;
+        private int selectedPauseItem;
 
         // Settings overlay bookkeeping (settings can open from main menu or pause)
         private SettingsUIController settingsController;
@@ -119,6 +124,8 @@ namespace Nightflow.UI
             {
                 mainMenuItems.Query<VisualElement>(className: "main-menu-item").ForEach(item => menuItemElements.Add(item));
             }
+
+            pauseOverlay?.Query<Button>().ForEach(item => pauseItemElements.Add(item));
 
             // Score summary
             summaryDistance = root.Q<Label>("summary-distance");
@@ -198,9 +205,12 @@ namespace Nightflow.UI
 
             // This class reads the keys for these screens itself. UI Toolkit
             // must not focus the same buttons, or Enter would also press
-            // whichever one it had focused.
+            // whichever one it had focused. It also takes keys that are still
+            // held: whoever paused with W down saw the focus race through the
+            // pause menu.
             Button[] keyDrivenButtons =
             {
+                resumeButton, restartButtonPause, settingsButton, mainMenuButtonPause, quitButtonPause,
                 playButton, leaderboardButton, settingsMenuButton, creditsButton, quitMenuButton,
                 modeStartButton, modeBackButton, retryButton, menuButton
             };
@@ -249,7 +259,11 @@ namespace Nightflow.UI
                 }
             }
 
-            if (BackOrPausePressed(gameState))
+            if (gameState.CurrentMenu == MenuState.None)
+                selectedPauseItem = 0;  // every pause opens on RESUME
+
+            bool backOrPause = BackOrPausePressed(gameState);
+            if (backOrPause)
             {
                 HandleEscapeKey(ref gameState, entity);
             }
@@ -261,6 +275,12 @@ namespace Nightflow.UI
             else if (gameState.CurrentMenu == MenuState.ModeSelect)
             {
                 HandleModeSelectInput();
+            }
+            else if (gameState.CurrentMenu == MenuState.Pause)
+            {
+                // Not in the frame that opens it: that key press is spent
+                if (!backOrPause)
+                    UsePauseMenu(gameState, StepPressed(), ConfirmPressed());
             }
             else if (gameState.CrashPhase == CrashFlowPhase.Summary && ConfirmPressed())
             {
@@ -306,6 +326,18 @@ namespace Nightflow.UI
         }
 
         /// <summary>
+        /// Whether Up/Down (or W/S) was pressed to move through a list: 1 is down, -1 up.
+        /// </summary>
+        private static int StepPressed()
+        {
+            if (UnityEngine.Input.GetKeyDown(KeyCode.DownArrow) || UnityEngine.Input.GetKeyDown(KeyCode.S) || ActionDown(InputAction.MenuDown))
+                return 1;
+            if (UnityEngine.Input.GetKeyDown(KeyCode.UpArrow) || UnityEngine.Input.GetKeyDown(KeyCode.W) || ActionDown(InputAction.MenuUp))
+                return -1;
+            return 0;
+        }
+
+        /// <summary>
         /// Left/Right (or A/D) cycles the mode cards; Enter starts. Driving keys
         /// are safe to reuse here: while a menu is open they never reach the car.
         /// </summary>
@@ -336,6 +368,47 @@ namespace Nightflow.UI
                 case 1: OnLeaderboardClicked(); break;
                 case 2: OnSettingsClicked(); break;
                 case 3: OnCreditsClicked(); break;
+                case 4: OnQuitClicked(); break;
+            }
+        }
+
+        /// <summary>
+        /// One frame of the pause menu: a step down (1) or up (-1), and whether the
+        /// selected item is pressed. RESUME is selected first, so Enter alone goes
+        /// back to the run. Down leads round to it again, but up stops there: W and
+        /// the stick are the gas as well, and whoever is on it again when they press
+        /// Enter wants to drive on, not to land on MAIN MENU.
+        /// </summary>
+        public void UsePauseMenu(in Components.GameState gameState, int step, bool confirm)
+        {
+            // It has just opened by itself after a slide: these keys were meant for the car
+            if (gameState.PauseResumeGuard > 0f)
+                return;
+
+            // Before any step, because it presses what the screen highlights: Enter
+            // together with the brake (S, also a step down) would press RESTART
+            if (confirm)
+            {
+                ActivatePauseItem(selectedPauseItem);
+                return;
+            }
+
+            int next = Mathf.Max(selectedPauseItem + step, 0) % MenuItemCount;
+            if (next != selectedPauseItem)
+            {
+                Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
+                selectedPauseItem = next;
+            }
+        }
+
+        private void ActivatePauseItem(int index)
+        {
+            switch (index)
+            {
+                case 0: OnResumeClicked(); break;
+                case 1: OnRestartClicked(); break;
+                case 2: OnSettingsClicked(); break;
+                case 3: OnMainMenuClicked(); break;
                 case 4: OnQuitClicked(); break;
             }
         }
@@ -423,13 +496,9 @@ namespace Nightflow.UI
                 // Keyboard/gamepad navigation: Up/Down (or W/S) moves, Enter activates.
                 // The "press start" key above is consumed first so it never activates an item.
                 int itemCount = mainMenuState.ItemCount > 0
-                    ? Mathf.Min(mainMenuState.ItemCount, MainMenuItemCount)
-                    : MainMenuItemCount;
-                int delta = 0;
-                if (UnityEngine.Input.GetKeyDown(KeyCode.DownArrow) || UnityEngine.Input.GetKeyDown(KeyCode.S) || ActionDown(InputAction.MenuDown))
-                    delta = 1;
-                else if (UnityEngine.Input.GetKeyDown(KeyCode.UpArrow) || UnityEngine.Input.GetKeyDown(KeyCode.W) || ActionDown(InputAction.MenuUp))
-                    delta = -1;
+                    ? Mathf.Min(mainMenuState.ItemCount, MenuItemCount)
+                    : MenuItemCount;
+                int delta = StepPressed();
 
                 if (delta != 0)
                 {
@@ -566,20 +635,20 @@ namespace Nightflow.UI
             pressStartText?.EnableInClassList("invisible", !state.ShowPressStart);
             mainMenuItems?.EnableInClassList("invisible", !state.ShowMainMenuItems);
 
-            for (int i = 0; i < menuItemElements.Count; i++)
-            {
-                var item = menuItemElements[i];
-                if (i == state.MainMenuSelection)
-                    item.AddToClassList("selected");
-                else
-                    item.RemoveFromClassList("selected");
-            }
+            ShowSelected(menuItemElements, state.MainMenuSelection);
+        }
+
+        private static void ShowSelected(List<VisualElement> items, int selected)
+        {
+            for (int i = 0; i < items.Count; i++)
+                items[i].EnableInClassList("selected", i == selected);
         }
 
         private void ShowPauseMenu()
         {
             if (pauseOverlay != null)
                 pauseOverlay.RemoveFromClassList("hidden");
+            ShowSelected(pauseItemElements, selectedPauseItem);
         }
 
         private void ShowGameOver(UIState uiState)
