@@ -59,6 +59,13 @@
     visibility: hidden;
 }
 
+/* A menu reaches over the middle of the display, and what is there would show through it.
+   With a transition of all properties it would go too late */
+.covered .center-column,
+.covered .bottom-bar {
+    visibility: hidden;
+}
+
 /* HUD size setting: each panel scales towards the screen edge it sits on */
 .score-container { transform-origin: left top; }
 .left-panel { transform-origin: left top; }
@@ -160,6 +167,7 @@
     width: 0%;
     background-color: var(--color-magenta);
     border-radius: 2px;
+    transition-property: width;
     transition-duration: 0.2s;
 }
 
@@ -513,6 +521,7 @@
     padding: 0 var(--spacing-md);
     margin-bottom: var(--spacing-sm);
     opacity: 1;
+    transition-property: opacity;
     transition-duration: 0.3s;
 }
 

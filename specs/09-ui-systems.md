@@ -77,6 +77,9 @@
 - In the mode selection, left and right choose a mode, going round, and Enter starts it. Up and down lead to START and BACK, and to the modes again
 - In the settings, the high scores and the mode selection, a click or a tap selects what it is on, so that the keys go on from there. If the mouse wheel has scrolled the selection out of sight, the next Enter, left or right only shows it again, because nobody could know what it would change
 - The selection moves nothing. Borders take their room all the time, the list of the settings has the same height on every tab, and the high scores keep room for as many runs as ALL shows, whatever the filter
+- Every frame shows the window of the open menu and no other. `MenuController.UpdateOverlays` switches all windows and the black cover, after the keys of the frame and by the `GameState`, so there is neither a gap between two menus nor a frame with both
+- MAIN MENU, in the pause menu and after a crash, opens the main menu under the black in which the car is reset. It takes neither keys nor clicks until a picture has shown it with half of the black gone
+- The windows are not quite opaque, and the settings and the high scores reach over the middle of the display. Multiplier, pop-ups and the signs at the bottom centre are hidden behind them (`covered`)
 
 ---
 
@@ -367,6 +370,6 @@ A key's button asks for the new key for 10 s. Escape, Backspace or B on a gamepa
 |--------|----------|
 | ScreenFlowSystem | Screen transitions and state |
 | HUDUpdateSystem | Score, speed, damage display |
-| MenuNavigationSystem | Title screen, going from one menu to another |
+| MenuNavigationSystem | Title screen, the ways to the main menu and into the game |
 | PerformanceStatsSystem | Debug overlay |
 | WarningIndicatorSystem | Threat/damage warnings |

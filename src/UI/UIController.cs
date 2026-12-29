@@ -86,7 +86,6 @@ namespace Nightflow.UI
                 menu.Initialize(
                     uiDocument.rootVisualElement,
                     entityManager,
-                    uiStateQuery,
                     scoreSummaryQuery
                 );
                 perfStats.Initialize(uiDocument.rootVisualElement, entityManager, perfStatsQuery);

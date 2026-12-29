@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Screen Flow System
-// Derives UI overlay flags from GameState and exposes the navigation helpers
+// Derives UI flags from GameState and exposes the navigation helpers
 // that menus, input and the crash flow share
 // ============================================================================
 
@@ -13,12 +13,12 @@ using Nightflow.Config;
 namespace Nightflow.Systems.UI
 {
     /// <summary>
-    /// Keeps UIState overlay flags in sync with GameState every frame.
+    /// Derives IsPaused / MenuVisible from CurrentMenu every frame, and tells the
+    /// display about a pause that waits and when its warnings flash.
     ///
     /// The crash flow timing and the pilot handoff live in GameStateSystem;
-    /// this system never advances phases or timers, it only mirrors them into
-    /// UI-facing flags. Menus and the crash sequence are overlays on a world
-    /// that keeps moving, so nothing in here stops time.
+    /// this system never advances phases or timers. Menus and the crash sequence
+    /// are overlays on a world that keeps moving, so nothing in here stops time.
     ///
     /// From spec:
     /// - Pause with 5-second cooldown
@@ -41,35 +41,19 @@ namespace Nightflow.Systems.UI
             RefRW<UIState> uiState = SystemAPI.GetSingletonRW<UIState>();
 
             SyncMenuFlags(ref gameState.ValueRW, ref uiState.ValueRW);
-            SyncCrashOverlays(in gameState.ValueRO, ref uiState.ValueRW);
             SyncWarningFlashes(ref state, ref uiState.ValueRW);
         }
 
         /// <summary>
         /// IsPaused / MenuVisible are derived from CurrentMenu so no caller can
-        /// leave them stale; the pause overlay shows only for the pause menu.
+        /// leave them stale.
         /// </summary>
         [BurstCompile]
         private void SyncMenuFlags(ref GameState gameState, ref UIState uiState)
         {
-            bool pauseMenu = gameState.CurrentMenu == MenuState.Pause;
-            gameState.IsPaused = pauseMenu;
+            gameState.IsPaused = gameState.CurrentMenu == MenuState.Pause;
             gameState.MenuVisible = gameState.CurrentMenu != MenuState.None;
-            uiState.ShowPauseMenu = pauseMenu;
             uiState.PausePending = gameState.PauseRequested;
-        }
-
-        [BurstCompile]
-        private void SyncCrashOverlays(in GameState gameState, ref UIState uiState)
-        {
-            bool summary = gameState.CrashPhase == CrashFlowPhase.Summary;
-            uiState.ShowScoreSummary = summary;
-            uiState.ShowCrashOverlay = summary;
-
-            // Black fade follows the crash flow; menus clear it
-            uiState.OverlayAlpha = gameState.CrashPhase != CrashFlowPhase.None
-                ? gameState.FadeAlpha
-                : 0f;
         }
 
         [BurstCompile]

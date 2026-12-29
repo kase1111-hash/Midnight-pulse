@@ -144,6 +144,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - **Enter** did nothing until an arrow key had selected an item. The menu opens on RESUME now, so Enter goes straight back to the run
 - Whoever paused while still on the gas saw the selection race through the menu on its own, and Enter could end the run. Unity moves on for as long as a key is down; now only a new press counts, one step each, and up stops at RESUME, so being on the gas again before Enter is safe as well. In the half second after a pause that waited for a slide, keys still meant for the car are ignored
 - A look into the settings does not move the selection
+- With PAUSE bound to Enter or Space, that key only ever resumed. In the menu it presses what is selected now
 - Gamepads: the left stick works in the main menu and the mode selection too, and in browsers the D-pad in the pause menu (`MenuStick`, `MenuStickTests`)
 
 #### Settings, High Scores, Credits and Crash Summary
@@ -160,6 +161,10 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - A filter with fewer runs made the high scores smaller, so that the filters moved away from under the mouse. The screen keeps its size now
 - The high scores' REDLINE filter could not be read while it was open
 - The settings' drop-downs were too low for their text: "High" lost the lower part of its g. They have one frame now instead of two, one inside the other
+- On the way from one menu to another, one frame showed neither of them, or both: a flicker wherever the game runs slowly. `MenuController` switches all windows in one place now, and in the same frame
+- MAIN MENU opens the main menu while the screen is still black. A second Enter, or a double click, pressed what stood there before anybody could see it. Nothing can be pressed there now until the menu can be seen
+- A click in the settings or the high scores is heard now, like the keys
+- With ten runs, the high scores reached over the `AUTOPILOT` sign, which could be read right behind BACK. The multiplier and the signs at the bottom centre are hidden now while the high scores or the settings are open
 
 #### Displays on the HUD
 - The `MULTIPLIER UP!` pop-up stood to the right of the middle, and a driving hint moved off it when its text changed: Unity does not always work out a percentage `translate` again when an element changes its size. The multiplier shared a row with the score and moved to the right as that got longer. Multiplier, pop-up and hint now form one column, which the layout keeps in the middle, so they cannot cover each other either
@@ -228,7 +233,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - Emergency yield and lane changes fought: yielding toward the edge and then moving over into the edge lane ran the target into the soft edge while the spring still chased the lane change's speed (usage 1.5 at 100 m/s, against 0.87 for the change alone), and a yield still crossing over when a change started (the vehicle switching sides) added its rate to the change's own lateral speed (slides from 60 m/s, a squeal under the autopilot at 85 m/s). The yield now holds still while a timed lane change (the autopilot's) is in flight; a change the way it points takes it over (it fades out with the blend, its rate fed to the spring, so the change ends exactly in the new lane), and one pointing back at the lane being left stays applied (fading it would add its width to the change). Over a sweep of emergency-vehicle passes, lane changes up to 100 m/s no longer slide
 
 #### Flow In and Out of Gameplay
-- The crash fade to black never appeared: the fade overlay starts `hidden` (`display: none`) and nothing ever showed it, so the summary popped over the live game and the vehicle reset happened in plain view. It is now shown while the crash flow runs, follows the flow's alpha exactly (its CSS transition restarted every frame and lagged ~0.5 s), sits under the summary panel instead of covering it, and never blocks clicks
+- The crash fade to black never appeared: the fade overlay starts `hidden` (`display: none`) and nothing ever showed it, so the summary popped over the live game and the vehicle reset happened in plain view. It is now shown while the crash flow runs, follows the flow's alpha exactly (its CSS transition restarted every frame and lagged ~0.5 s), sits under the summary panel instead of covering it, and lets clicks through as soon as the menu under it can be seen
 - The Space/Enter that started a run (or S/W used to navigate a menu, or the key that dismissed the summary) grabbed the wheel the moment the menu closed, starting the run with a handbrake drift or a brake. Takeover now needs a fresh input once every control has been released
 - Idle handoff waits 15 s (was 10 s): with the pace carrying the car and magnetism holding the lane, riding a clear straight needs no input and was mistaken for walking away
 - High scores from fast runs were silently dropped: save validation rejected any max speed above 100 m/s; the bound is now a plausibility limit (400 m/s)
@@ -312,7 +317,7 @@ The car sat in its lane as if on rails. A lane change was a fixed move of up to 
 
 #### The World Never Stops
 - Menus (main, mode select, settings, credits, leaderboard, pause) are overlays: they no longer zero the time scale or flag `IsPaused`; the autopilot drives underneath and menu navigation can never grab the wheel. `IsPaused` now means exactly "the pause menu is open"
-- Crash flow has a single owner (GameStateSystem); ScreenFlowSystem only mirrors flags to the UI and UISystem shows the game-over panel only once the fade to black completes. A crashed vehicle coasts along the track (never below 8 m/s) instead of freezing
+- Crash flow has a single owner (GameStateSystem); ScreenFlowSystem only mirrors flags to the UI, and the game-over panel only shows once the fade to black completes. A crashed vehicle coasts along the track (never below 8 m/s) instead of freezing
 - The autopilot drives through the normal input → steering → lane magnetism → movement pipeline (the separate `AutopilotActiveTag` movement branch is gone; the tag is informational). While it drives, no score or risk events accrue and it takes no structural damage, so the self-playing loop can run unattended without entering the crash flow
 - Hazard and emergency spawners keep the world alive in every state instead of stopping when no run is active
 - Damage-based lane-magnetism penalty now follows the spec formula (`ω × (1 − 0.5·D_side)`) instead of clamping above the default

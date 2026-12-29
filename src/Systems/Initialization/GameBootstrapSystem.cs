@@ -348,13 +348,6 @@ namespace Nightflow.Systems
                 Signal1 = float4.zero,
                 Signal2 = float4.zero,
                 Signal3 = float4.zero,
-                ShowPauseMenu = false,
-                ShowCrashOverlay = false,
-                ShowScoreSummary = false,
-                ShowModeSelect = false,
-                ShowMainMenu = true,      // Start at main menu
-                ShowCredits = false,
-                OverlayAlpha = 0f,
                 ShowPressStart = true,    // Show "Press Start" initially
                 MainMenuSelection = 0,
                 AutopilotActive = true

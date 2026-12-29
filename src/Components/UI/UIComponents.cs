@@ -70,15 +70,6 @@ namespace Nightflow.Components
         public float4 Signal2;
         public float4 Signal3;
 
-        // Menu/overlay state
-        public bool ShowPauseMenu;
-        public bool ShowCrashOverlay;
-        public bool ShowScoreSummary;
-        public bool ShowModeSelect;
-        public bool ShowMainMenu;
-        public bool ShowCredits;
-        public float OverlayAlpha;
-
         // Title screen state
         public bool ShowPressStart;
         public bool ShowMainMenuItems;  // The list that takes the place of PRESS START

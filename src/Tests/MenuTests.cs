@@ -42,6 +42,7 @@ namespace Nightflow.Tests
             world = new World("MenuTests");
             crash = default;    // of the world of the test before
             time = 0;
+            seconds = 0.02f;
         }
 
         [TearDown]
@@ -71,10 +72,10 @@ namespace Nightflow.Tests
             root.style.width = width;
             root.style.height = Height;
 
+            game = world.EntityManager.CreateEntity();
+            world.EntityManager.AddComponentData(game, new GameState { CurrentMenu = MenuState.MainMenu });
             menu = new MenuController();
-            menu.Initialize(root, world.EntityManager,
-                world.EntityManager.CreateEntityQuery(typeof(UIState)),
-                world.EntityManager.CreateEntityQuery(typeof(ScoreSummaryDisplay)));
+            menu.Initialize(root, world.EntityManager, world.EntityManager.CreateEntityQuery(typeof(ScoreSummaryDisplay)));
         }
 
         /// <summary>Unity rounds to whole pixels, so in windows of some sizes things move that keep still in others.</summary>
@@ -94,7 +95,7 @@ namespace Nightflow.Tests
         {
             menu.UpdateOverlays(new UIState
             {
-                ShowMainMenu = true, ShowPressStart = pressStart, ShowMainMenuItems = list, MainMenuSelection = selected
+                ShowPressStart = pressStart, ShowMainMenuItems = list, MainMenuSelection = selected
             });
         }
 
@@ -214,7 +215,6 @@ namespace Nightflow.Tests
             Open(1529);
             var entities = world.EntityManager;
             Entity ui = entities.CreateEntity(), mainMenu = entities.CreateEntity();
-            entities.AddComponentData(entities.CreateEntity(), new GameState { CurrentMenu = MenuState.MainMenu });
             entities.AddComponentData(mainMenu, new MainMenuState { ShowPressStart = true });
             entities.AddComponentData(ui, new UIState());
             SystemHandle navigation = world.CreateSystem<MenuNavigationSystem>();
@@ -291,10 +291,12 @@ namespace Nightflow.Tests
             var title = root.Q("title-pulse");
             float size = title.resolvedStyle.fontSize;
 
-            menu.UpdateOverlays(new UIState { ShowCredits = true });
+            Game = new GameState { CurrentMenu = MenuState.Credits };
+            Show();
             Assert.AreEqual(0f, Place("title-pulse").width, "hidden");
             Assert.AreEqual(size, title.resolvedStyle.fontSize);
 
+            Game = new GameState { CurrentMenu = MenuState.MainMenu };
             Show(list: true);
             Assert.AreEqual(place, Place("title-pulse"));
             Assert.AreEqual(size, title.resolvedStyle.fontSize);
@@ -375,6 +377,8 @@ namespace Nightflow.Tests
         private SystemHandle navigation, flow;
         private SettingsUIController settingsScreen;
         private double time;
+        private float seconds;              // of a frame
+        private float black, blackBefore;   // over the last two pictures
 
         private GameState Game
         {
@@ -389,11 +393,9 @@ namespace Nightflow.Tests
             settingsScreen = screen.AddComponent<SettingsUIController>();    // closed: a test does not start it
             root.Query().ForEach(part => part.style.transitionDuration = new List<TimeValue> { new TimeValue(0f) });
 
-            var entities = world.EntityManager;
-            game = entities.CreateEntity();
-            ui = entities.CreateEntity();
-            entities.AddComponentData(game, state);
-            entities.AddComponentData(ui, new UIState());
+            Game = state;
+            ui = world.EntityManager.CreateEntity();
+            world.EntityManager.AddComponentData(ui, new UIState());
             navigation = world.CreateSystem<MenuNavigationSystem>();
             flow = world.CreateSystem<ScreenFlowSystem>();
             NextFrame();
@@ -407,21 +409,40 @@ namespace Nightflow.Tests
         private void NextFrame(int step = 0, int side = 0, bool confirm = false, bool escape = false, int held = 0,
             bool cancel = false, bool pause = false)
         {
-            const float Seconds = 0.02f;
             UIState uiState = world.EntityManager.GetComponentData<UIState>(ui);
             menu.HandleMenuInput(new MenuKeys
             {
                 Step = step, Side = side, HeldSide = side != 0 ? side : held, Confirm = confirm,
-                Escape = escape, Cancel = cancel, Pause = pause, Seconds = Seconds
+                Escape = escape, Cancel = cancel, Pause = pause, Seconds = seconds
             });
             menu.UpdateOverlays(uiState);
             At(Vector2.zero);
 
-            world.SetTime(new TimeData(time += Seconds, Seconds));
+            string open = Game.CrashPhase == CrashFlowPhase.Summary ? "gameover-panel" : null;
+            foreach ((MenuState menuState, string window) in Windows)
+                if (menuState == Game.CurrentMenu) open = window;
+            CollectionAssert.AreEqual(open == null ? new string[0] : new[] { open }, WindowsOnScreen(), "in every frame, whatever was pressed");
+            VisualElement cover = root.Q("fade-overlay");
+            blackBefore = black;
+            black = cover.worldBound.height > 0f ? cover.resolvedStyle.opacity : 0f;
+            Assert.AreEqual(Game.CrashPhase == CrashFlowPhase.None ? 0f : Game.FadeAlpha, black, 0.01f, "in the same frame");
+
+            world.SetTime(new TimeData(time += seconds, seconds));
             if (crash != default)
                 crash.Update(world.Unmanaged);
             navigation.Update(world.Unmanaged);
             flow.Update(world.Unmanaged);
+        }
+
+        private static readonly (MenuState, string)[] Windows =
+        {
+            (MenuState.MainMenu, "main-menu-panel"), (MenuState.ModeSelect, "mode-select-panel"), (MenuState.Leaderboard, "leaderboard-panel"),
+            (MenuState.Settings, "settings-panel"), (MenuState.Credits, "credits-panel"), (MenuState.Pause, "pause-panel")
+        };
+
+        private string[] WindowsOnScreen()
+        {
+            return Windows.Select(each => each.Item2).Append("gameover-panel").Where(window => root.Q(window).worldBound.height > 0f).ToArray();
         }
 
         /// <summary>What has the white frame on the open screen: a button, a mode, or a row by the name of its setting.</summary>
@@ -504,6 +525,138 @@ namespace Nightflow.Tests
             Assert.AreEqual(item, SelectedItem());
         }
 
+        /// <summary>
+        /// In a slow frame, down and Enter go down together. The item before still had the
+        /// border when the main menu came back, and an Enter then opened another one.
+        /// </summary>
+        [Test]
+        public void Main_ComesBackWithTheItemThatWasPressed([Values(0, 1, 2)] int item, [Values] bool escape)
+        {
+            OpenMainMenu(item);
+            NextFrame(step: 1, confirm: true);
+            Assert.AreEqual(ScreensOfItems[item + 1], Game.CurrentMenu);
+            NextFrame();
+            NextFrame(escape: escape, cancel: !escape);
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+            Assert.AreEqual(item + 1, SelectedItem(), "in the first picture");
+        }
+
+        /// <summary>The settings opened at once, over the main menu that was still there for a frame, and closed before it was back.</summary>
+        [TestCase(MenuState.ModeSelect, "menu-item-0", "mode-back")]
+        [TestCase(MenuState.Leaderboard, "menu-item-1", "leaderboard-back")]
+        [TestCase(MenuState.Settings, "menu-item-2", "settings-back")]
+        [TestCase(MenuState.Settings, "menu-item-2", "settings-apply")]
+        [TestCase(MenuState.Credits, "menu-item-3", "credits-back")]
+        public void Main_MouseLeadsToEveryScreen_AndBack(MenuState menuState, string item, string back)
+        {
+            OpenMainMenu();
+            Click(item);
+            NextFrame();
+            Assert.AreEqual(menuState, Game.CurrentMenu);
+            Click(back);
+            NextFrame();
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+        }
+
+        /// <summary>
+        /// MAIN MENU opens it while the screen is black. A second Enter opened the mode selection
+        /// then, and a double click whatever comes to stand there, before anybody could see it.
+        /// In a slow game that was still so for the first press after a black picture.
+        /// </summary>
+        [Test]
+        public void Main_CannotBePressedWhileTheScreenIsBlack([Values] bool paused, [Values] bool mouse, [Values(0.02f, 0.2f)] float frame)
+        {
+            OpenMainMenu();
+            seconds = frame;
+            crash = world.CreateSystem<GameStateSystem>();
+            Entity car = world.EntityManager.CreateEntity(typeof(PlayerVehicleTag));
+            world.EntityManager.AddComponentData(car, new Autopilot { Enabled = true });
+            world.EntityManager.AddComponentData(car, new ScoreSession { Active = true });  // a run that only waits
+            Game = new GameState { CrashPhase = paused ? CrashFlowPhase.None : CrashFlowPhase.Summary, CrashPhaseTimer = 1f };
+            if (paused)
+                Pause();
+            NextFrame();
+            if (mouse)
+            {
+                Click(paused ? "pause-menu-button" : "menu-button");
+            }
+            else
+            {
+                for (int i = 0; i < (paused ? 3 : 1); i++)
+                    NextFrame(step: 1);
+                NextFrame(confirm: true);
+            }
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+            NextFrame();
+            PressPlay(mouse);
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu, "at once");
+
+            float seen;
+            do
+            {
+                // A click is handed out after the next picture has been made
+                seen = mouse ? blackBefore : black;
+                PressPlay(mouse);
+                Assert.AreEqual(seen < 0.5f ? MenuState.ModeSelect : MenuState.MainMenu, Game.CurrentMenu, $"{seen} black");
+            }
+            while (seen >= 0.5f);
+        }
+
+        private void PressPlay(bool mouse)
+        {
+            if (mouse)
+                Click("menu-item-0");
+            NextFrame(confirm: !mouse);
+        }
+
+        /// <summary>
+        /// The windows are not quite opaque. With ten runs, the high scores reached over the
+        /// AUTOPILOT sign, and it could be read right behind BACK.
+        /// </summary>
+        [Test]
+        public void Display_ShowsNothingBehindAWindow(
+            [Values(MenuState.MainMenu, MenuState.ModeSelect, MenuState.Leaderboard, MenuState.Settings, MenuState.Credits, MenuState.Pause)] MenuState open,
+            [Values("hud-small", "hud-normal", "hud-large")] string size)
+        {
+            SaveRuns(nightflow: 10);
+            if (open == MenuState.Settings)
+                OpenSettings();
+            else
+                OpenGame(new GameState { CurrentMenu = open });
+            root.Q("hud-root").AddToClassList(size);
+            root.Q("autopilot-indicator").RemoveFromClassList("hidden");
+            NextFrame();
+
+            Rect window = root.Q(WindowsOnScreen().Single()).worldBound;
+            string[] displays =
+                { "autopilot-indicator", "score-container", "multiplier-container", "drive-panel", "lane-indicator", "damage-indicator" };
+            foreach (VisualElement display in displays.Select(name => root.Q(name)))
+            {
+                Assert.Greater(display.worldBound.height, 10f, display.name);
+                Assert.IsFalse(display.visible && display.worldBound.Overlaps(window), $"{display.name} {display.worldBound} {window}");
+            }
+
+            Game = new GameState();
+            NextFrame();
+            foreach (string name in displays)
+                Assert.IsTrue(root.Q(name).visible, name);
+        }
+
+        /// <summary>With a transition of all properties, an element would stay for a few frames more.</summary>
+        [Test]
+        public void Display_VanishesBehindAWindowAtOnce()
+        {
+            Open(1529);
+            var popUp = new VisualElement { name = "pop-up" };
+            popUp.AddToClassList("notification");
+            root.Q("notification-container").Add(popUp);
+            At(Vector2.zero);
+
+            foreach (VisualElement part in root.Q("center-column").Query().ToList().Concat(root.Q("bottom-bar").Query().ToList()))
+                if (part.resolvedStyle.transitionDuration.Any(time => time.value > 0f))
+                    CollectionAssert.IsEmpty(part.resolvedStyle.transitionProperty.Where(property => property == "all" || property == "visibility"), part.name);
+        }
+
         #endregion
 
         #region Pause Menu
@@ -584,6 +737,27 @@ namespace Nightflow.Tests
         {
             OpenPause();
             NextFrame(step, confirm: true);
+            Assert.AreEqual(MenuState.None, Game.CurrentMenu);
+            Assert.AreEqual(CrashFlowPhase.None, Game.CrashPhase, "the same run goes on");
+        }
+
+        /// <summary>Whoever had bound PAUSE to Enter got nothing but RESUME.</summary>
+        [Test]
+        public void Pause_EnterPressesWhatIsSelected_AlsoIfItPauses()
+        {
+            OpenPause();
+            for (int i = 0; i < 3; i++)
+                NextFrame(step: 1);
+            NextFrame(confirm: true, pause: true);
+            Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu);
+        }
+
+        /// <summary>P and then the gas right away: in a slow frame, both go down at once.</summary>
+        [Test]
+        public void Pause_GoesOnWithP_WhateverElseIsPressedWithIt([Values(-1, 1)] int step)
+        {
+            OpenPause();
+            NextFrame(step, pause: true);
             Assert.AreEqual(MenuState.None, Game.CurrentMenu);
             Assert.AreEqual(CrashFlowPhase.None, Game.CrashPhase, "the same run goes on");
         }
@@ -1072,18 +1246,23 @@ namespace Nightflow.Tests
             Assert.IsFalse(settingsScreen.IsListOpen);
         }
 
+        /// <summary>In between there was a frame without any menu, with the mouse as well.</summary>
         [Test]
-        public void Settings_ApplyAndBack_LeadBackToTheMenuBefore([Values(0, 1)] int column)
+        public void Settings_ApplyAndBack_LeadBackToTheMenuBefore([Values(0, 1)] int column, [Values] bool mouse)
         {
             OpenSettings(tab: 1);
             NextFrame(step: -1);
             CollectionAssert.AreEqual(new[] { "settings-apply" }, Selected());
             for (int i = 0; i < column; i++)
                 NextFrame(side: 1);
-            CollectionAssert.AreEqual(new[] { column == 0 ? "settings-apply" : "settings-back" }, Selected());
+            string button = column == 0 ? "settings-apply" : "settings-back";
+            CollectionAssert.AreEqual(new[] { button }, Selected());
 
-            NextFrame(confirm: true);
-            Assert.IsFalse(settingsScreen.IsVisible);
+            if (mouse)
+                Click(button);
+            else
+                NextFrame(confirm: true);
+            Assert.IsFalse(settingsScreen.IsOpen);
             NextFrame();
             NextFrame();
             Assert.AreEqual(MenuState.Pause, Game.CurrentMenu);
@@ -1100,7 +1279,7 @@ namespace Nightflow.Tests
             OpenSettings();
             NextFrame(escape: true);
             NextFrame();
-            Assert.IsFalse(settingsScreen.IsVisible);
+            Assert.IsFalse(settingsScreen.IsOpen);
             Assert.AreEqual(MenuState.Pause, Game.CurrentMenu);
         }
 
@@ -1121,7 +1300,7 @@ namespace Nightflow.Tests
             NextFrame(escape: true);
             CollectionAssert.AreEqual(new[] { "dropdown-quality" }, Selected());
             Assert.AreEqual(choice, quality.value);
-            Assert.IsTrue(settingsScreen.IsVisible);
+            Assert.IsTrue(settingsScreen.IsOpen);
 
             root.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName).RemoveFromHierarchy();
             Assert.IsFalse(settingsScreen.IsListOpen);
@@ -1186,7 +1365,7 @@ namespace Nightflow.Tests
                 Assert.AreEqual(place, root.Q(name).worldBound.center, "it stays under the mouse");
                 Press(EventType.MouseUp, place);
             }
-            Assert.IsFalse(settingsScreen.IsVisible, "BACK");
+            Assert.IsFalse(settingsScreen.IsOpen, "BACK");
         }
 
         /// <summary>Between the buttons is nothing, but the name of a setting is a part of it.</summary>
@@ -1223,6 +1402,15 @@ namespace Nightflow.Tests
                 using (PointerUpEvent up = PointerUpEvent.GetPooled(mouse))
                     root.panel.visualTree.SendEvent(up);
             At(Vector2.zero);
+            Assert.AreEqual(1, WindowsOnScreen().Length, "still one, until the next frame");
+        }
+
+        private void Click(string name)
+        {
+            SizeWindow();
+            Vector2 place = root.Q(name).worldBound.center;
+            Press(EventType.MouseDown, place);
+            Press(EventType.MouseUp, place);
         }
 
         #endregion

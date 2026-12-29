@@ -90,7 +90,7 @@ namespace Nightflow.UI
         private Button backButton;
 
         // State
-        private bool isVisible;
+        private bool isOpen;
         private bool isLoading;
         private SettingsData pendingSettings;
         private int activeTab;
@@ -207,9 +207,6 @@ namespace Nightflow.UI
             // Setup callbacks
             SetupCallbacks();
             selection = new RowSelection(settingsOverlay, root.Q("settings-tabs"), settingsContent, root.Q("settings-buttons"));
-
-            // Start hidden
-            Hide();
         }
 
         private void InitializeBindingButtons()
@@ -309,7 +306,7 @@ namespace Nightflow.UI
 
         private void Update()
         {
-            if (!isVisible) return;
+            if (!isOpen) return;
 
             // Update rebind timer display
             var bindingManager = InputBindingManager.Instance;
@@ -322,14 +319,15 @@ namespace Nightflow.UI
             }
         }
 
-        #region Show/Hide
+        #region Open/Close
 
-        public void Show()
+        // MenuController shows and hides the window, together with the menu it was opened from
+
+        public void Open()
         {
             if (settingsOverlay == null) return;
 
-            isVisible = true;
-            settingsOverlay.RemoveFromClassList("hidden");
+            isOpen = true;
 
             // Load current settings
             LoadSettings();
@@ -342,12 +340,11 @@ namespace Nightflow.UI
             selection.SelectTabs();
         }
 
-        public void Hide()
+        public void Close()
         {
             if (settingsOverlay == null) return;
 
-            isVisible = false;
-            settingsOverlay.AddToClassList("hidden");
+            isOpen = false;
 
             // Cancel any active rebind
             var bindingManager = InputBindingManager.Instance;
@@ -362,7 +359,7 @@ namespace Nightflow.UI
             SaveManager.Instance?.PreviewAudioSettings(null);
         }
 
-        public bool IsVisible => isVisible;
+        public bool IsOpen => isOpen;
 
         #endregion
 
@@ -520,7 +517,7 @@ namespace Nightflow.UI
         {
             slider?.RegisterValueChangedCallback(_ =>
             {
-                if (isVisible && !isLoading) SaveManager.Instance?.PreviewAudioSettings(ReadAudioSettings());
+                if (isOpen && !isLoading) SaveManager.Instance?.PreviewAudioSettings(ReadAudioSettings());
             });
         }
 
@@ -640,12 +637,12 @@ namespace Nightflow.UI
         private void OnApply()
         {
             ApplySettings();
-            Hide();
+            Close();
         }
 
         private void OnBack()
         {
-            Hide();
+            Close();
         }
 
         #endregion

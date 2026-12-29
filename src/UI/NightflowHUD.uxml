@@ -250,7 +250,7 @@
     </ui:VisualElement>
 
     <!-- Main Menu Overlay -->
-    <ui:VisualElement name="main-menu-overlay" class="overlay">
+    <ui:VisualElement name="main-menu-overlay" class="overlay hidden">
         <ui:VisualElement name="main-menu-panel" class="menu-panel main-menu-panel">
             <!-- The words stand on a red pulse line that spikes between them (PulseLine) -->
             <ui:VisualElement name="game-title" class="game-title">

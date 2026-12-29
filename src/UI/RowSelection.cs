@@ -168,10 +168,11 @@ namespace Nightflow.UI
                 return;
 
             int control = Controls(pressed).FindIndex(candidate => IsIn(candidate, place));
-            if (control >= 0)
-                Select(pressed, control);
-            else if (pressed != tabs && pressed != buttons)
-                Select(pressed, 0);     // the name of a setting. Between buttons is nothing
+            if (control < 0 && (pressed == tabs || pressed == buttons))
+                return;                 // between buttons is nothing, but in a row is the name of its setting
+            Select(pressed, Mathf.Max(control, 0));
+            if (pressed != buttons)
+                PlaySound();            // as with the keys: those close the screen
         }
 
         private static bool IsIn(VisualElement whole, VisualElement part) => whole == part || whole.Contains(part);

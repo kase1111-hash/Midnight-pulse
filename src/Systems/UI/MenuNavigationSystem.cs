@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Menu Navigation System
-// Manages title screen, main menu, and game flow transitions
+// Runs the title screen; helpers that lead to the main menu and into the game
 // ============================================================================
 
 using Unity.Burst;
@@ -11,8 +11,7 @@ using Nightflow.Components;
 namespace Nightflow.Systems.UI
 {
     /// <summary>
-    /// Manages the complete game flow from title screen through gameplay and back.
-    /// Handles transitions: Title → Mode Select → Play → Pause → Crash → Summary → Title
+    /// Runs the title screen, and keeps the phase of the session up to date.
     ///
     /// Menus are overlays: they never set IsPaused or zero the time scale. The
     /// car keeps driving on autopilot underneath every screen.
@@ -22,14 +21,6 @@ namespace Nightflow.Systems.UI
     [UpdateBefore(typeof(ScreenFlowSystem))]
     public partial struct MenuNavigationSystem : ISystem
     {
-        // Main menu items
-        private const int MenuItemPlay = 0;
-        private const int MenuItemLeaderboard = 1;
-        private const int MenuItemSettings = 2;
-        private const int MenuItemCredits = 3;
-        private const int MenuItemQuit = 4;
-        private const int MainMenuItemCount = 5;
-
         // Timing
         private const float TitleAnimationDuration = 2.0f;
         private const float PressStartBlinkRate = 1.5f;
@@ -64,40 +55,16 @@ namespace Nightflow.Systems.UI
             bool hasMainMenuState = SystemAPI.TryGetSingletonRW<MainMenuState>(out var mainMenuState);
             bool hasSessionState = SystemAPI.TryGetSingletonRW<GameSessionState>(out var sessionState);
 
-            // Process based on current menu state
-            switch (gameState.ValueRO.CurrentMenu)
+            if (gameState.ValueRO.CurrentMenu == MenuState.MainMenu && hasMainMenuState)
             {
-                case MenuState.MainMenu:
-                    if (hasMainMenuState)
-                    {
-                        ProcessMainMenu(ref gameState.ValueRW, ref uiState.ValueRW,
-                            ref mainMenuState.ValueRW, deltaTime);
-                    }
-                    break;
+                ProcessMainMenu(ref gameState.ValueRW, ref uiState.ValueRW,
+                    ref mainMenuState.ValueRW, deltaTime);
+            }
 
-                case MenuState.ModeSelect:
-                    ProcessModeSelect(ref gameState.ValueRW, ref uiState.ValueRW, deltaTime);
-                    break;
-
-                case MenuState.Leaderboard:
-                    ProcessLeaderboard(ref gameState.ValueRW, ref uiState.ValueRW, deltaTime);
-                    break;
-
-                case MenuState.Settings:
-                    ProcessSettings(ref gameState.ValueRW, ref uiState.ValueRW, deltaTime);
-                    break;
-
-                case MenuState.Credits:
-                    ProcessCredits(ref gameState.ValueRW, ref uiState.ValueRW, deltaTime);
-                    break;
-
-                case MenuState.ScoreSummary:
-                    ProcessScoreSummary(ref gameState.ValueRW, ref uiState.ValueRW, deltaTime);
-                    break;
-
-                case MenuState.None:
-                    // In gameplay - nothing to process here
-                    break;
+            // Also in the frame that leaves the main menu, or it comes back with another item
+            if (hasMainMenuState)
+            {
+                uiState.ValueRW.MainMenuSelection = mainMenuState.ValueRO.SelectedIndex;
             }
 
             // Update session state
@@ -129,58 +96,11 @@ namespace Nightflow.Systems.UI
             }
 
             // Sync to UIState
-            uiState.ShowMainMenu = true;
             uiState.ShowPressStart = !mainMenu.InputReceived && mainMenu.ShowPressStart;
             uiState.ShowMainMenuItems = mainMenu.InputReceived;
-            uiState.MainMenuSelection = mainMenu.SelectedIndex;
 
             // Menu overlay only: the world keeps moving with the autopilot at the wheel
             gameState.MenuVisible = true;
-        }
-
-        [BurstCompile]
-        private void ProcessModeSelect(ref GameState gameState, ref UIState uiState, float deltaTime)
-        {
-            uiState.ShowModeSelect = true;
-            uiState.ShowMainMenu = false;
-
-            // Mode select uses existing mode selection UI
-            gameState.MenuVisible = true;
-        }
-
-        [BurstCompile]
-        private void ProcessLeaderboard(ref GameState gameState, ref UIState uiState, float deltaTime)
-        {
-            uiState.ShowMainMenu = false;
-
-            // Leaderboard visibility is handled by LeaderboardUIState
-            gameState.MenuVisible = true;
-        }
-
-        [BurstCompile]
-        private void ProcessSettings(ref GameState gameState, ref UIState uiState, float deltaTime)
-        {
-            uiState.ShowMainMenu = false;
-
-            gameState.MenuVisible = true;
-        }
-
-        [BurstCompile]
-        private void ProcessCredits(ref GameState gameState, ref UIState uiState, float deltaTime)
-        {
-            uiState.ShowMainMenu = false;
-            uiState.ShowCredits = true;
-
-            gameState.MenuVisible = true;
-        }
-
-        [BurstCompile]
-        private void ProcessScoreSummary(ref GameState gameState, ref UIState uiState, float deltaTime)
-        {
-            uiState.ShowScoreSummary = true;
-            uiState.ShowCrashOverlay = true;
-
-            // Summary display is handled by ScreenFlowSystem crash flow
         }
 
         [BurstCompile]
@@ -224,7 +144,7 @@ namespace Nightflow.Systems.UI
         /// <summary>
         /// Navigate to main menu / title screen.
         /// </summary>
-        public static void GoToMainMenu(ref GameState gameState, ref UIState uiState)
+        public static void GoToMainMenu(ref GameState gameState)
         {
             gameState.CurrentMenu = MenuState.MainMenu;
             gameState.MenuVisible = true;
@@ -242,66 +162,12 @@ namespace Nightflow.Systems.UI
                 ScreenFlowSystem.RequestVehicleReset(ref gameState);
                 gameState.RunSuspended = false;
             }
-
-            // Clear gameplay overlays
-            uiState.ShowPauseMenu = false;
-            uiState.ShowCrashOverlay = false;
-            uiState.ShowScoreSummary = false;
-            uiState.ShowModeSelect = false;
-            uiState.ShowMainMenu = true;
-            uiState.OverlayAlpha = 0f;
-        }
-
-        /// <summary>
-        /// Navigate to mode selection.
-        /// </summary>
-        public static void GoToModeSelect(ref GameState gameState, ref UIState uiState)
-        {
-            gameState.CurrentMenu = MenuState.ModeSelect;
-            gameState.MenuVisible = true;
-
-            uiState.ShowMainMenu = false;
-            uiState.ShowModeSelect = true;
-        }
-
-        /// <summary>
-        /// Navigate to leaderboard.
-        /// </summary>
-        public static void GoToLeaderboard(ref GameState gameState, ref UIState uiState)
-        {
-            gameState.CurrentMenu = MenuState.Leaderboard;
-            gameState.MenuVisible = true;
-
-            uiState.ShowMainMenu = false;
-        }
-
-        /// <summary>
-        /// Navigate to settings.
-        /// </summary>
-        public static void GoToSettings(ref GameState gameState, ref UIState uiState)
-        {
-            gameState.CurrentMenu = MenuState.Settings;
-            gameState.MenuVisible = true;
-
-            uiState.ShowMainMenu = false;
-        }
-
-        /// <summary>
-        /// Navigate to credits.
-        /// </summary>
-        public static void GoToCredits(ref GameState gameState, ref UIState uiState)
-        {
-            gameState.CurrentMenu = MenuState.Credits;
-            gameState.MenuVisible = true;
-
-            uiState.ShowMainMenu = false;
-            uiState.ShowCredits = true;
         }
 
         /// <summary>
         /// Start gameplay with selected mode.
         /// </summary>
-        public static void StartGame(ref GameState gameState, ref UIState uiState)
+        public static void StartGame(ref GameState gameState)
         {
             gameState.CurrentMenu = MenuState.None;
             gameState.MenuVisible = false;
@@ -313,68 +179,6 @@ namespace Nightflow.Systems.UI
             // input starts the scoring run (GameStateSystem handles the handoff).
             gameState.PlayerControlActive = false;
             gameState.AutopilotQueued = false;
-
-            // Clear all menu overlays
-            uiState.ShowMainMenu = false;
-            uiState.ShowModeSelect = false;
-            uiState.ShowPauseMenu = false;
-            uiState.ShowCrashOverlay = false;
-            uiState.ShowScoreSummary = false;
-            uiState.ShowCredits = false;
-            uiState.OverlayAlpha = 0f;
-        }
-
-        /// <summary>
-        /// Navigate back from current menu.
-        /// </summary>
-        public static void GoBack(ref GameState gameState, ref UIState uiState)
-        {
-            switch (gameState.CurrentMenu)
-            {
-                case MenuState.ModeSelect:
-                case MenuState.Leaderboard:
-                case MenuState.Settings:
-                case MenuState.Credits:
-                    // Return to main menu
-                    GoToMainMenu(ref gameState, ref uiState);
-                    break;
-
-                case MenuState.Pause:
-                    // Resume gameplay
-                    ScreenFlowSystem.ResumeFromPause(ref gameState);
-                    uiState.ShowPauseMenu = false;
-                    break;
-
-                case MenuState.ScoreSummary:
-                    // Go to main menu after summary
-                    GoToMainMenu(ref gameState, ref uiState);
-                    break;
-            }
-        }
-
-        /// <summary>
-        /// Handle main menu item selection.
-        /// </summary>
-        public static void SelectMainMenuItem(ref GameState gameState, ref UIState uiState, int index)
-        {
-            switch (index)
-            {
-                case MenuItemPlay:
-                    GoToModeSelect(ref gameState, ref uiState);
-                    break;
-                case MenuItemLeaderboard:
-                    GoToLeaderboard(ref gameState, ref uiState);
-                    break;
-                case MenuItemSettings:
-                    GoToSettings(ref gameState, ref uiState);
-                    break;
-                case MenuItemCredits:
-                    GoToCredits(ref gameState, ref uiState);
-                    break;
-                case MenuItemQuit:
-                    // Quit is handled in managed code
-                    break;
-            }
         }
     }
 
