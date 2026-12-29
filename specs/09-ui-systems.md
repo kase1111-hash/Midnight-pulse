@@ -308,6 +308,8 @@ FPS and frame times are in game time: in the slow motion after a crash, frames l
 
 Changes count from APPLY on; volumes can be heard while the slider moves. BACK and Escape drop them. Key bindings are saved at once.
 
+A click on a drop-down opens its list right below it, in the same style: its text under the text of the drop-down, the check mark of the current choice under the arrow, and the entry under the mouse highlighted like the drop-down itself. UI Toolkit adds the list to the panel, outside the HUD document, so `SettingsUIController.Initialize` attaches the style sheet to the panel as well.
+
 A key's button asks for the new key for 10 s. Escape, Backspace or B on a gamepad cancel. In the first 0.3 s it takes nothing, so a second Enter does not become the new key.
 
 | Tab | Settings |

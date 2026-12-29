@@ -960,7 +960,7 @@ namespace Nightflow.Tests
 
         private static void AssertShows(VisualElement part, VisualElement list)
         {
-            string name = $"{part.name} {(part as Label)?.text}";
+            string name = $"{part} {part.Q<Label>()?.text}";
             Assert.GreaterOrEqual(part.worldBound.yMin, list.worldBound.yMin, name);
             Assert.LessOrEqual(part.worldBound.yMax, list.worldBound.yMax, name);
             Assert.GreaterOrEqual(part.worldBound.xMin, list.worldBound.xMin, name);
@@ -1289,10 +1289,7 @@ namespace Nightflow.Tests
         {
             var quality = OpenSetting<DropdownField>("dropdown-quality");
             string choice = quality.value;
-            var list = new GenericDropdownMenu();
-            list.AddItem("Low", false, () => { });
-            list.DropDown(quality.worldBound, quality);
-            Assert.IsTrue(settingsScreen.IsListOpen);
+            VisualElement list = OpenList(quality);
 
             NextFrame(step: 1);
             NextFrame(side: 1);
@@ -1302,10 +1299,110 @@ namespace Nightflow.Tests
             Assert.AreEqual(choice, quality.value);
             Assert.IsTrue(settingsScreen.IsOpen);
 
-            root.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName).RemoveFromHierarchy();
+            list.RemoveFromHierarchy();
             Assert.IsFalse(settingsScreen.IsListOpen);
             NextFrame(step: 1);
             CollectionAssert.AreEqual(new[] { "toggle-fps" }, Selected());
+        }
+
+        private static IEnumerable<string> Dropdowns => SettingsOnTabs.SelectMany(settings => settings).Where(name => name.StartsWith("dropdown-"));
+
+        /// <summary>Opens the list of a drop-down. A click does that with the panel's next update, and there is none in a test.</summary>
+        private VisualElement OpenList(DropdownField field)
+        {
+            SizeWindow();
+            using (NavigationSubmitEvent submit = NavigationSubmitEvent.GetPooled())
+            {
+                submit.target = field;
+                field.SendEvent(submit);
+            }
+            At(Vector2.zero);
+            Assert.IsTrue(settingsScreen.IsListOpen);
+            return root.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName);
+        }
+
+        private static List<VisualElement> Entries(VisualElement list) => list.Query(className: GenericDropdownMenu.itemUssClassName).ToList();
+
+        /// <summary>
+        /// Unity adds the lists to the panel, outside the HUD document, whose style sheet did
+        /// not reach them: they were almost white, with a blue bar, and their text was smaller.
+        /// </summary>
+        [Test]
+        public void Settings_ListLooksLikeItsField([ValueSource(nameof(Dropdowns))] string name)
+        {
+            var field = OpenSetting<DropdownField>(name);
+            VisualElement list = OpenList(field);
+            VisualElement frame = list.Q(className: GenericDropdownMenu.containerOuterUssClassName);
+            Color background = frame.resolvedStyle.backgroundColor;
+            Assert.AreEqual(1f, background.a, "what is behind it does not show");
+            Assert.Less(background.maxColorComponent, 0.1f);
+            Assert.AreEqual(Color.cyan, frame.resolvedStyle.borderTopColor);
+            foreach (VisualElement part in frame.Query().Where(part => part != frame && part.worldBound.height > 0f).ToList())
+                Assert.AreEqual(0f, part.resolvedStyle.backgroundColor.a, part.ToString());
+
+            IResolvedStyle text = field.Q<TextElement>().resolvedStyle;
+            CollectionAssert.AreEqual(field.choices, Entries(list).Select(entry => entry.Q<Label>().text));
+            PointAt(Entries(list)[field.index].worldBound.center);  // Unity makes its text and its check mark white
+            foreach (VisualElement entry in Entries(list))
+            {
+                Label label = entry.Q<Label>();
+                Assert.AreEqual(text.color, label.resolvedStyle.color);
+                Assert.AreEqual(text.fontSize, label.resolvedStyle.fontSize);
+                VisualElement check = entry.Q(className: GenericDropdownMenu.checkmarkUssClassName);
+                Assert.AreEqual(text.color, check.resolvedStyle.unityBackgroundImageTintColor);
+                Assert.AreEqual(label.text == field.value, check.visible);
+            }
+        }
+
+        [Test]
+        public void Settings_ListStandsRightUnderItsField([ValueSource(nameof(Dropdowns))] string name, [Values(1f, FullHd, 540f / Height)] float scale)
+        {
+            var field = OpenSetting<DropdownField>(name);
+            Enlarge(scale);
+            float pixel = 1f / scale + 0.01f;
+            VisualElement list = OpenList(field);
+            VisualElement frame = list.Q(className: GenericDropdownMenu.containerOuterUssClassName);
+            AssertShows(frame, root.Q("settings-panel"));
+            Rect input = field.Q(className: "unity-base-popup-field__input").worldBound;
+            Assert.AreEqual(input.xMin, frame.worldBound.xMin, pixel);
+            Assert.AreEqual(input.xMax, frame.worldBound.xMax, pixel);
+            Assert.Greater(frame.worldBound.yMin, input.yMax);
+            Assert.Less(frame.worldBound.yMin, input.yMax + 5f);
+
+            Rect text = field.Q<TextElement>().worldBound, arrow = field.Q(className: "unity-base-popup-field__arrow").worldBound;
+            foreach (VisualElement entry in Entries(list))
+            {
+                AssertShows(entry, list.Q("unity-content-viewport"));
+                Label label = entry.Q<Label>();
+                Assert.AreEqual(text.xMin, label.worldBound.xMin, pixel);
+                Assert.AreEqual(arrow.center.x, entry.Q(className: GenericDropdownMenu.checkmarkUssClassName).worldBound.center.x, 2f);
+                Assert.GreaterOrEqual(entry.worldBound.height, label.worldBound.height, "the text fits");
+            }
+        }
+
+        [Test]
+        public void Settings_ListMarksWhatTheMouseIsOn_AndAClickChoosesIt([ValueSource(nameof(Dropdowns))] string name)
+        {
+            var field = OpenSetting<DropdownField>(name);
+            VisualElement list = OpenList(field);
+            List<VisualElement> entries = Entries(list);
+            float[] Marks() => entries.Select(entry => entry.resolvedStyle.backgroundColor.a).ToArray();
+            Assert.AreEqual(0f, Marks().Max());
+            for (int i = 0; i < entries.Count; i++)
+            {
+                PointAt(entries[i].worldBound.center);
+                Assert.AreEqual(0.1f, Marks()[i], 0.01f, "as strong as on the field");
+                Assert.AreEqual(1, Marks().Count(mark => mark > 0f), "only this one");
+            }
+
+            int other = field.index == 0 ? 1 : 0;
+            Vector2 place = entries[other].worldBound.center;
+            PointAt(place);
+            Press(EventType.MouseDown, place);
+            Press(EventType.MouseUp, place);
+            Assert.AreEqual(field.choices[other], field.value);
+            Assert.IsFalse(settingsScreen.IsListOpen);
+            CollectionAssert.AreEqual(new[] { name }, Selected());
         }
 
         /// <summary>After a turn of the mouse wheel nobody could see what Enter would press.</summary>
@@ -1403,6 +1500,13 @@ namespace Nightflow.Tests
                     root.panel.visualTree.SendEvent(up);
             At(Vector2.zero);
             Assert.AreEqual(1, WindowsOnScreen().Length, "still one, until the next frame");
+        }
+
+        private void PointAt(Vector2 place)
+        {
+            using (PointerMoveEvent move = PointerMoveEvent.GetPooled(new Event { type = EventType.MouseMove, mousePosition = place }))
+                root.panel.visualTree.SendEvent(move);
+            At(Vector2.zero);
         }
 
         private void Click(string name)

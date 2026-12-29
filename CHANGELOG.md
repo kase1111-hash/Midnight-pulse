@@ -161,6 +161,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - A filter with fewer runs made the high scores smaller, so that the filters moved away from under the mouse. The screen keeps its size now
 - The high scores' REDLINE filter could not be read while it was open
 - The settings' drop-downs were too low for their text: "High" lost the lower part of its g. They have one frame now instead of two, one inside the other
+- The lists that a click opens under QUALITY, HUD SCALE and SPEED UNIT had Unity's own look: almost white, with a blue bar under the mouse. They look like the rest of the settings now
 - On the way from one menu to another, one frame showed neither of them, or both: a flicker wherever the game runs slowly. `MenuController` switches all windows in one place now, and in the same frame
 - MAIN MENU opens the main menu while the screen is still black. A second Enter, or a double click, pressed what stood there before anybody could see it. Nothing can be pressed there now until the menu can be seen
 - A click in the settings or the high scores is heard now, like the keys

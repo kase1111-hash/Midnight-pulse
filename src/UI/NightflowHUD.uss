@@ -2386,6 +2386,53 @@
     background-color: rgba(0, 255, 255, 0.1);
 }
 
+/* The open list of a drop-down. Unity adds it to the panel, outside the HUD document,
+   so these rules cannot start with a .settings class. Its text is under the text of
+   the field, and the check mark under the arrow */
+.unity-base-dropdown__container-outer {
+    margin-top: 2px;
+    background-color: var(--color-bg-solid);
+    border-width: 1px;
+    border-color: var(--color-cyan);
+    border-radius: 4px;
+}
+
+/* The room around the entries belongs here. Unity does not count a padding of the outer
+   one or a margin of this one: the list would shrink and get a scroll bar */
+.unity-base-dropdown__container-inner {
+    background-color: transparent;
+    padding: 2px;
+}
+
+.unity-base-dropdown__item {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    height: 25px;
+    padding: 0 2px 0 6px;
+    border-radius: 3px;
+}
+
+/* The entry under the mouse, or the one that the keys have reached */
+.unity-base-dropdown__item:hover {
+    background-color: rgba(0, 255, 255, 0.1);
+}
+
+.unity-base-dropdown__label {
+    margin: 0;
+    padding: 0;
+    font-size: 15px;
+    color: var(--color-cyan);
+}
+
+.unity-base-dropdown__checkmark {
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    min-height: 18px;
+    -unity-background-image-tint-color: var(--color-cyan);
+}
+
 /* ============================================================================
    Performance Stats
    Debug/developer overlay for performance metrics (SHOW FPS setting)

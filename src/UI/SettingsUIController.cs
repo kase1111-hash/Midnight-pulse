@@ -199,6 +199,9 @@ namespace Nightflow.UI
             toggleTutorials = root.Q<Toggle>("toggle-tutorials");
             valueShakeIntensity = root.Q<Label>("value-shake-intensity");
 
+            // UI Toolkit adds the list of a drop-down to the panel, outside the HUD document and its style sheet
+            root.panel.visualTree.styleSheets.Add(root.styleSheets[0]);
+
             // Buttons
             resetControlsButton = root.Q<Button>("reset-controls");
             applyButton = root.Q<Button>("settings-apply");
