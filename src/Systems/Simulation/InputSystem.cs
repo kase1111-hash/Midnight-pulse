@@ -62,7 +62,7 @@ namespace Nightflow.Systems
                 return;
             }
 
-            // The setting is for sticks and wheels: on the screen everybody sees which side is which
+            // The setting is for sticks and wheels: on the screen everybody sees which arrow is which
             bool invert = invertSteering && !InputBindingManager.IsTouchUsed;
 
             // Read input from binding manager or fallback to legacy

@@ -396,8 +396,10 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Pause cooldown | 5 s |
 | Unit of the display | window height / 860; on touch screens at most window width / 480, but at least 0.8 CSS px, less only in windows smaller than 640x288 sideways or 320x392 upright |
 | Smallest letters / buttons on touch screens | 14 / 56 units (11 / 45 CSS px) |
-| Touch: steering area | lower 60% of the window |
+| Touch: area in which fingers drive | lower 60% of the window: the left half steers, the right half has the pedals |
 | Touch: pedals take fingers beside them | up to 24 units |
+| Touch: a sliding finger changes the button | in the middle of the gap, after 18 units of movement at more than 24 units/s |
+| Touch: phone arrangement | in windows less than 860 units high or 1,040 wide |
 
 ---
 

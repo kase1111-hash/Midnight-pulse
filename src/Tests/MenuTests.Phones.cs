@@ -40,7 +40,7 @@ namespace Nightflow.Tests
             new Vector2Int(915, 412), new Vector2Int(932, 430),
             new Vector2Int(320, 480), new Vector2Int(360, 560), new Vector2Int(390, 664), new Vector2Int(360, 800),
             new Vector2Int(412, 915), new Vector2Int(430, 932),
-            new Vector2Int(673, 700), new Vector2Int(852, 760),
+            new Vector2Int(673, 700), new Vector2Int(852, 760), new Vector2Int(829, 690),
             new Vector2Int(820, 1180), new Vector2Int(1180, 820), new Vector2Int(1133, 620), new Vector2Int(1366, 1024)
         };
 
@@ -96,15 +96,15 @@ namespace Nightflow.Tests
             Turn(window);
         }
 
-        private void Turn(Vector2Int window)
+        private void Turn(Vector2Int window, float realPixels = RealPixels)
         {
-            phone.Update(true, Mathf.RoundToInt(window.x * RealPixels), Mathf.RoundToInt(window.y * RealPixels), RealPixels);
+            phone.Update(true, Mathf.RoundToInt(window.x * realPixels), Mathf.RoundToInt(window.y * realPixels), realPixels);
             float units = settings.referenceResolution.y;
             cssPixels = window.y / units;
             root.style.width = window.x / cssPixels;
             root.style.height = units;
             SizeWindow();
-            Enlarge(cssPixels * RealPixels);
+            Enlarge(cssPixels * realPixels);
         }
 
         private void UseNow(Save.InputMode mode)
@@ -212,8 +212,9 @@ namespace Nightflow.Tests
                 // Beside a setting is nothing else that a finger could hit
                 bool setting = part.GetFirstAncestorOfType<ScrollView>() != null;
                 float least = Mathf.Min(Fingertip, FingertipUnits * cssPixels) * (setting ? 0.85f : 1f);
-                Assert.GreaterOrEqual(part.worldBound.width * cssPixels, least - 1f / RealPixels, $"width of {part.name}");
-                Assert.GreaterOrEqual(part.worldBound.height * cssPixels, least - 1f / RealPixels, $"height of {part.name}");
+                float rounding = 1f / RealPixels + 0.01f;
+                Assert.GreaterOrEqual(part.worldBound.width * cssPixels, least - rounding, $"width of {part.name}");
+                Assert.GreaterOrEqual(part.worldBound.height * cssPixels, least - rounding, $"height of {part.name}");
                 AssertInsideTheWindow(part);
             }
             AssertApart(all);
@@ -512,11 +513,13 @@ namespace Nightflow.Tests
         /// <summary>One finger that comes down here, or none. In units of the display.</summary>
         private string Hold(Vector2? place = null)
         {
+            const float frameTime = 1f / 60f;
             Vector2 window = root.worldBound.size;
             var touches = new List<Touch>();
+            input.Touch.Read(touches.ToArray(), 0, window, frameTime);
             if (place is Vector2 at)
                 touches.Add(new Touch { position = new Vector2(at.x, window.y - at.y), phase = TouchPhase.Began });
-            input.Touch.Read(touches.ToArray(), touches.Count, window);
+            input.Touch.Read(touches.ToArray(), touches.Count, window, frameTime);
             return string.Join(" ", DrivingButtons.Select(button => button.Action).Where(input.Touch.IsHeld));
         }
 
@@ -551,19 +554,17 @@ namespace Nightflow.Tests
 
         /// <summary>
         /// Whatever the display says, it says it beside the buttons and not over another
-        /// display. DRIFT is only there while the car is slow, so that is the fullest.
-        /// The line with the frame rate moves everything down.
+        /// display. The line with the frame rate moves everything down.
         /// </summary>
         [Test]
         public void Phone_DisplayAndButtonsAreApart([ValueSource(nameof(AllWindows))] Vector2Int window,
-            [Values("a warning", "a siren", "the autopilot", "a finger still down")] string and, [Values] bool frameRate)
+            [Values("a warning", "a siren", "the autopilot")] string and, [Values] bool frameRate)
         {
             UIState state = Slow;
             string sign = and == "a warning" ? "warning-indicator" : and == "a siren" ? "emergency-behind" : "autopilot-indicator";
             if (and == "a siren")
                 (state.EmergencyDistance, state.WarningPriority) = (40f, 3);
-            bool autopilot = state.AutopilotActive = and == "the autopilot" || and == "a finger still down";
-            state.TakeoverNeedsRelease = and == "a finger still down";
+            bool autopilot = state.AutopilotActive = and == "the autopilot";
             state.SpeedTier = autopilot ? 2 : 0;    // BOOST is beside its sign
             DriveOnAPhone(window, state);
             root.Q("perf-panel").EnableInClassList("hidden", !frameRate);
@@ -605,6 +606,26 @@ namespace Nightflow.Tests
             }
         }
 
+        /// <summary>In whole pixels, two of them were wider than their place in some windows, and stood in one column.</summary>
+        [Test]
+        public void Phone_CornersOfTheCarStandTwoByTwo_InTheirBox([Values(1f, 1.25f, 1.5f)] float realPixels)
+        {
+            DriveOnAPhone(APhone, Slow);
+            for (int size = 288; size <= 860; size += 11)
+            {
+                foreach (Vector2Int window in new[] { new Vector2Int(size * 2, size), new Vector2Int(size, size * 3 / 2) })
+                {
+                    Turn(window, realPixels);
+                    At(Vector2.zero);
+                    Rect[] corners = new[] { "front-left", "front-right", "rear-left", "rear-right" }.Select(name => Place("damage-" + name)).ToArray();
+                    Rect box = Place("damage-indicator");
+                    Assert.IsTrue(corners[0].yMin == corners[1].yMin && corners[2].yMin == corners[3].yMin &&
+                                  corners[0].xMax < corners[1].xMin && corners[0].yMax < corners[2].yMin &&
+                                  corners[3].yMax < box.yMax && corners[3].xMax < box.xMax, $"{window} {string.Join(" ", corners)} in {box}");
+                }
+            }
+        }
+
         [Test]
         public void Phone_ButtonsAreLargeEnough_AndLeaveTheCarFree([ValueSource(nameof(AllWindows))] Vector2Int window)
         {
@@ -623,6 +644,32 @@ namespace Nightflow.Tests
                 Assert.IsFalse(button.worldBound.Overlaps(car), $"{button.name} {button.worldBound} {car}");
         }
 
+        /// <summary>To a thumb each of the two groups is one control: it slides from button to button.</summary>
+        [Test]
+        public void Phone_ArrowsAreSideBySide_AndSoAreThePedals([ValueSource(nameof(AllWindows))] Vector2Int window)
+        {
+            DriveOnAPhone(window, Slow);
+            Rect[] arrows = { Place("touch-left"), Place("touch-right") };
+            Rect[] pedals = { Place("touch-handbrake"), Place("touch-brake"), Place("touch-gas") };
+            foreach (Rect[] group in new[] { arrows, pedals })
+            {
+                for (int i = 1; i < group.Length; i++)
+                {
+                    Assert.AreEqual(6f, group[i].xMin - group[i - 1].xMax, 1.5f);
+                    Assert.AreEqual((group[0].yMin, group[0].yMax), (group[i].yMin, group[i].yMax));
+                }
+            }
+
+            // One for each hand, near its edge. Whoever misses the right arrow by a little must not get the handbrake
+            float width = root.worldBound.width;
+            Assert.Less(arrows[0].xMin, 16f);
+            Assert.Less(width - pedals[2].xMax, 16f);
+            Assert.Less(arrows[1].xMax, width / 2f - 12f);
+            Assert.Greater(pedals[0].xMin, width / 2f);
+            Assert.Greater(pedals[0].xMin - arrows[1].xMax, 22f);
+            Assert.AreEqual(pedals.Max(p => p.width), pedals[2].width, "the gas is used most of the time");
+        }
+
         [Test]
         public void Phone_EveryButtonDoesWhatItSays([ValueSource(nameof(AllWindows))] Vector2Int window)
         {
@@ -634,9 +681,9 @@ namespace Nightflow.Tests
                 Assert.AreEqual(action.ToString(), Hold(place.min + new Vector2(2f, 2f)), $"{button}, upper left corner");
                 Assert.AreEqual(action.ToString(), Hold(place.max - new Vector2(2f, 2f)), $"{button}, lower right corner");
             }
-            Assert.AreEqual("", Hold(Place("touch-pause").center));
-            Rect gas = Place("touch-gas");
-            Assert.AreEqual("Accelerate", Hold(new Vector2(gas.center.x, gas.yMin - 20f)), "a near miss");
+            Rect last = Place("touch-handbrake");
+            float beside = Mathf.Max(last.xMin - 20f, root.worldBound.width / 2f + 1f);
+            Assert.AreEqual("Handbrake", Hold(new Vector2(beside, last.center.y)), "a near miss");
         }
 
         /// <summary>From the finger to the car, by the way that keys and controllers take as well.</summary>
@@ -681,43 +728,86 @@ namespace Nightflow.Tests
             CollectionAssert.IsEmpty(OnScreen(part => part.ClassListContains("held")));
         }
 
-        /// <summary>At speed the handbrake only makes the car spin.</summary>
+        /// <summary>At speed the handbrake only makes the car spin. Whoever presses it then wants to slow down.</summary>
         [Test]
-        public void Phone_DriftIsOnlyThereWhileTheCarIsSlow()
+        public void Phone_Handbrake_OnlyBrakes_WhileTheCarIsTooFast()
         {
             DriveOnAPhone(APhone, Slow);
-            VisualElement drift = root.Q("touch-handbrake");
-            Assert.IsTrue(IsOnScreen(drift));
-            Vector2 place = drift.worldBound.center;
+            VisualElement handbrake = root.Q("touch-handbrake");
+            Rect place = handbrake.worldBound;
+            Assert.AreEqual(1f, handbrake.resolvedStyle.opacity);
 
             UIState state = Slow;
             state.SpeedKmh = 160f;
-            Hold(place);
+            Hold(place.center);
             Display(state);
-            Assert.IsTrue(IsOnScreen(drift), "not from under the finger");
+            Assert.AreEqual(1f, handbrake.resolvedStyle.opacity, "not under the finger");
             Hold();
             Display(state);
-            Assert.IsFalse(IsOnScreen(drift));
-            Assert.AreNotEqual("Handbrake", Hold(place));
+            Assert.Less(handbrake.resolvedStyle.opacity, 0.5f);
+            Assert.AreEqual(place, handbrake.worldBound, "the pedals never move");
+            Assert.AreEqual("Brake", Hold(place.center));
+            Display(state);
+            Assert.IsTrue(root.Q("touch-brake").ClassListContains("held"), "so that is what lights up");
+            Assert.IsFalse(handbrake.ClassListContains("held"));
+            Assert.AreEqual("", Hold(new Vector2(place.xMin - 26f, place.center.y)), "too far beside it");
+            Assert.AreEqual("Brake", Hold(Place("touch-brake").center));
+            Assert.AreEqual("Accelerate", Hold(Place("touch-gas").center));
+
+            // At a speed between the two limits it does not change to and fro
+            foreach ((float speed, bool waiting) in new[] { (37f, true), (35.5f, false), (37f, false), (38.5f, true) })
+            {
+                state.SpeedKmh = speed * 3.6f;
+                Display(state);
+                Assert.AreEqual(waiting, handbrake.ClassListContains("waiting"), $"{speed} m/s");
+            }
 
             Display(Slow);
-            Assert.IsTrue(IsOnScreen(drift));
+            Assert.AreEqual(1f, handbrake.resolvedStyle.opacity);
+            Assert.AreEqual("Handbrake", Hold(place.center));
         }
 
-        /// <summary>Whoever only wants the wheel back can tap anywhere. The rest of the time the upper part does nothing.</summary>
+        /// <summary>Whoever only wants the wheel back can tap anywhere, also on the sign that says so.</summary>
         [Test]
         public void Phone_AnyTapTakesOverFromTheAutopilot()
         {
             UIState state = Slow;
             state.AutopilotActive = true;
             DriveOnAPhone(APhone, state);
-            Rect window = root.worldBound;
-            var high = new Vector2(window.width * 0.4f, window.height * 0.35f);
-            Assert.AreEqual("AUTOPILOT\nTAP LEFT OR RIGHT TO DRIVE", root.Q<Label>("autopilot-text").text);
-            Assert.AreEqual("SteerLeft", Hold(high));
+            Vector2 sign = Place("autopilot-indicator").center;
+            Assert.AreEqual("AUTOPILOT\nTAP TO DRIVE", root.Q<Label>("autopilot-text").text);
+            Assert.AreEqual("Accelerate", Hold(sign));
+            Assert.AreEqual("", Hold(Place("touch-pause").center));
 
             Display(Slow);
-            Assert.AreEqual("", Hold(high));
+            Assert.AreEqual("", Hold(sign));
+        }
+
+        /// <summary>
+        /// A tap closes the menu after the car has got its orders for this frame, but the display
+        /// learns of it at once.
+        /// </summary>
+        [Test]
+        public void Phone_ThumbAlreadyOnTheGas_TakesTheWheel_AfterAMenu()
+        {
+            UIState state = Slow;
+            state.AutopilotActive = true;
+            DriveOnAPhone(APhone, state);
+            Vector2 window = root.worldBound.size, gas = Place("touch-gas").center;
+            var thumb = new[] { new Touch { position = new Vector2(gas.x, window.y - gas.y), phase = TouchPhase.Stationary } };
+            Display(new UIState());
+            input.Touch.Read(thumb, 1, window, 1f / 60f);
+            Assert.IsFalse(input.Touch.IsHeld(Save.InputAction.Accelerate));
+
+            bool armed = false, takesTheWheel = false;
+            for (int frame = 0; frame < 3 && !takesTheWheel; frame++)
+            {
+                state.TakeoverNeedsRelease = !armed;
+                Display(state);
+                input.Touch.Read(thumb, 1, window, 1f / 60f);
+                takesTheWheel = GameFlowLogic.TakeoverIntent(input.Touch.IsHeld(Save.InputAction.Accelerate), false, ref armed);
+            }
+            Assert.IsTrue(takesTheWheel);
         }
 
         [Test]
@@ -841,7 +931,7 @@ namespace Nightflow.Tests
             DriveOnAPhone(APhone, Slow);
             string Title(TutorialHint hint) =>
                 (string)typeof(TutorialController).GetMethod("Title", Hidden).Invoke(null, new object[] { hint });
-            string Label(string button) => root.Q(button).Q<Label>().text;
+            string Label(string button) => root.Q(button).Q<Label>().text.Replace("\n", "");
 
             StringAssert.StartsWith($"HOLD {Label("touch-gas")}", Title(TutorialHint.Accelerate));
             StringAssert.StartsWith($"HOLD {Label("touch-brake")}", Title(TutorialHint.Brake));
@@ -883,6 +973,10 @@ namespace Nightflow.Tests
         [TestCase(412, 364, 490, "handheld small narrow")]
         [TestCase(560, 300, 429, "handheld small short")]
         [TestCase(820, 1180, 860, "handheld small narrow")]
+        [TestCase(673, 700, 860, "handheld small narrow")]
+        [TestCase(852, 760, 860, "handheld small short")]
+        [TestCase(829, 690, 860, "handheld small short")]
+        [TestCase(1024, 768, 860, "handheld")]
         [TestCase(1180, 820, 860, "handheld")]
         [TestCase(1366, 1024, 860, "handheld")]
         public void Phone_Window_DecidesTheArrangement(int width, int height, int units, string classes)

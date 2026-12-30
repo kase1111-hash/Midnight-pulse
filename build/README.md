@@ -93,7 +93,7 @@ Installer/
 
 ## Browser Build (WebGL 2)
 
-Runs in current versions of Chrome, Edge, Firefox and Safari: on computers with a keyboard or a gamepad, on phones and tablets with buttons on the screen. The touch controls have been tested with emulated phones in Chromium, not yet on real ones. If the game stutters on a phone, a lower *QUALITY* in its display settings helps.
+Runs in current versions of Chrome, Edge, Firefox and Safari: on computers with a keyboard or a gamepad, on phones and tablets with buttons on the screen. The touch controls have been played on a real phone. Their present arrangement, with both arrows under one thumb, has so far only been tested with emulated phones in Chromium. If the game stutters on a phone, a lower *QUALITY* in its display settings helps.
 
 **Prerequisites:** Unity 2022.3 LTS with the **WebGL Build Support** module and an activated licence. No Unity project is needed: the script generates one in `.webgl-project/` from `src/`, `build/webgl/Packages/manifest.json` and the page template in `build/webgl/WebGLTemplates/`, then creates the scene, configs and URP settings itself (`src/Editor/NightflowWebGLBuild.cs`).
 

@@ -372,11 +372,10 @@ namespace Nightflow.UI
                 // With no menu open the first control the player moves takes the
                 // wheel and starts the run, and nothing else on screen says so
                 bool touch = InputBindingManager.IsTouchUsed;
-                string text = state.TakeoverNeedsRelease
-                        ? touch ? "AUTOPILOT\nLIFT YOUR FINGERS FIRST" : "AUTOPILOT - LET GO OF THE CONTROLS FIRST"
-                    : state.TakeoverAllowed
-                        ? touch ? "AUTOPILOT\nTAP LEFT OR RIGHT TO DRIVE" : "AUTOPILOT - ACCELERATE OR STEER TO DRIVE"
-                    : "AUTOPILOT";
+                string text = !state.TakeoverAllowed ? "AUTOPILOT"
+                    : touch ? "AUTOPILOT\nTAP TO DRIVE"
+                    : state.TakeoverNeedsRelease ? "AUTOPILOT - LET GO OF THE CONTROLS FIRST"
+                    : "AUTOPILOT - ACCELERATE OR STEER TO DRIVE";
                 if (text != lastAutopilotText)
                 {
                     lastAutopilotText = text;

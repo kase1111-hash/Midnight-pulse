@@ -33,9 +33,10 @@ namespace Nightflow.UI
 
         /// <summary>
         /// Units wide from which on nothing has to be arranged differently, in a window that
-        /// is as high as usual. The display fills all of that height.
+        /// is as high as usual. The display fills all of that height, and its signs at the
+        /// lower edge need room between the driving buttons.
         /// </summary>
-        private const float RoomForAll = 700f;
+        private const float RoomForAll = 1040f;
 
         private const float DotsPerInch = 96f;      // of CSS pixels
 
@@ -116,7 +117,7 @@ namespace Nightflow.UI
 
         /// <summary>
         /// Half of the screen of a phone held upright, beside another app, is a little wider
-        /// than high. That is too narrow for two buttons side by side.
+        /// than high. That is too narrow for two columns.
         /// </summary>
         private static bool IsSideways(Vector2 window)
         {

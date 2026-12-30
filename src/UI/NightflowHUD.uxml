@@ -251,27 +251,23 @@
         <!-- The driving buttons, for players without keys (TouchController). Only drawn: TouchControls
              reads the fingers, because a car cannot wait for the event system, nor for one finger -->
         <ui:VisualElement name="touch-controls" picking-mode="Ignore" class="touch-controls hidden">
-            <ui:VisualElement picking-mode="Ignore" class="touch-side left">
-                <ui:VisualElement picking-mode="Ignore" class="touch-pedals">
-                    <ui:VisualElement name="touch-brake" picking-mode="Ignore" class="touch-button brake">
-                        <ui:Label text="BRAKE" picking-mode="Ignore" class="touch-label" />
-                    </ui:VisualElement>
-                    <ui:VisualElement name="touch-handbrake" picking-mode="Ignore" class="touch-button drift">
-                        <ui:Label text="DRIFT" picking-mode="Ignore" class="touch-label" />
-                    </ui:VisualElement>
-                </ui:VisualElement>
-                <ui:VisualElement name="touch-left" picking-mode="Ignore" class="touch-button steer">
+            <ui:VisualElement picking-mode="Ignore" class="touch-group left">
+                <ui:VisualElement name="touch-left" picking-mode="Ignore" class="touch-button first">
                     <ui:VisualElement picking-mode="Ignore" class="touch-arrow left" />
                 </ui:VisualElement>
-            </ui:VisualElement>
-            <ui:VisualElement picking-mode="Ignore" class="touch-side right">
-                <ui:VisualElement picking-mode="Ignore" class="touch-pedals">
-                    <ui:VisualElement name="touch-gas" picking-mode="Ignore" class="touch-button gas">
-                        <ui:Label text="GAS" picking-mode="Ignore" class="touch-label" />
-                    </ui:VisualElement>
-                </ui:VisualElement>
-                <ui:VisualElement name="touch-right" picking-mode="Ignore" class="touch-button steer">
+                <ui:VisualElement name="touch-right" picking-mode="Ignore" class="touch-button last">
                     <ui:VisualElement picking-mode="Ignore" class="touch-arrow right" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement picking-mode="Ignore" class="touch-group right">
+                <ui:VisualElement name="touch-handbrake" picking-mode="Ignore" class="touch-button handbrake first">
+                    <ui:Label text="E-&#10;BRAKE" picking-mode="Ignore" class="touch-label" />
+                </ui:VisualElement>
+                <ui:VisualElement name="touch-brake" picking-mode="Ignore" class="touch-button brake">
+                    <ui:Label text="BRAKE" picking-mode="Ignore" class="touch-label" />
+                </ui:VisualElement>
+                <ui:VisualElement name="touch-gas" picking-mode="Ignore" class="touch-button gas last">
+                    <ui:Label text="GAS" picking-mode="Ignore" class="touch-label" />
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:Button name="touch-pause" class="touch-pause">
@@ -477,7 +473,7 @@
                     <ui:Label text="BUTTONS ON THE SCREEN" class="settings-section-title for-fingers" />
                     <ui:VisualElement class="settings-row for-fingers">
                         <ui:Label text="CHANGE LANE" class="settings-label" />
-                        <ui:Label text="TAP LEFT OR RIGHT" class="settings-value" />
+                        <ui:Label text="TAP &lt; OR &gt;" class="settings-value" />
                     </ui:VisualElement>
                     <ui:VisualElement class="settings-row for-fingers">
                         <ui:Label text="MORE LANES" class="settings-label" />
@@ -493,7 +489,7 @@
                     </ui:VisualElement>
                     <ui:VisualElement class="settings-row for-fingers">
                         <ui:Label text="DRIFT WHILE SLOW" class="settings-label" />
-                        <ui:Label text="HOLD DRIFT + STEER" class="settings-value" />
+                        <ui:Label text="E-BRAKE + STEER" class="settings-value" />
                     </ui:VisualElement>
 
                     <ui:Label text="KEYBOARD BINDINGS" class="settings-section-title for-keys" />

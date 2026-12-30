@@ -157,11 +157,11 @@ namespace Nightflow.UI
         {
             return hint switch
             {
-                TutorialHint.ChangeLane => "TAP LEFT OR RIGHT",
+                TutorialHint.ChangeLane => "TAP < OR >: CHANGE LANE",
                 TutorialHint.Accelerate => "HOLD GAS: SPEED UP",
                 TutorialHint.ClosePass => "PASS OTHER CARS CLOSELY",
                 TutorialHint.Brake => "HOLD BRAKE: SLOW DOWN",
-                TutorialHint.Drift => "HOLD DRIFT, THEN STEER",
+                TutorialHint.Drift => "HOLD E-BRAKE + STEER: DRIFT",
                 TutorialHint.Siren => "SIREN BEHIND YOU",
                 _ => ""
             };
@@ -193,7 +193,7 @@ namespace Nightflow.UI
                 TutorialHint.Accelerate => "The faster you drive, the faster you score",
                 TutorialHint.ClosePass => "Steer towards a car beside you for a bonus",
                 TutorialHint.Brake => "It costs you half of your risk bonus",
-                TutorialHint.Drift => "Only while you are slow",    // the button for it is gone at speed
+                TutorialHint.Drift => "Only while you are slow",    // the button for it is dim at speed
                 TutorialHint.Siren => "Hold your lane and let it pass",
                 _ => ""
             };

@@ -70,7 +70,7 @@ Whether you're looking for a **night driving simulator** to unwind or a **vaporw
 
 **Wheel Support:** Full Logitech SDK integration with force feedback effects.
 
-**Phones and Tablets:** The browser version has buttons on the screen: an arrow for each thumb to steer, `GAS`, `BRAKE` and, while the car is slow, `DRIFT` above them, and pause in the top right corner. Held sideways, a phone shows more of the road.
+**Phones and Tablets:** The browser version has buttons on the screen: two arrows side by side for the left thumb, `E-BRAKE`, `BRAKE` and `GAS` side by side for the right one, and pause in the top right corner. `E-BRAKE` is the handbrake while the car is slow; at speed it only brakes. Held sideways, a phone shows more of the road.
 
 ---
 

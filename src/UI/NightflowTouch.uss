@@ -6,8 +6,9 @@
    PhoneLayout sets these classes on the document:
      handheld   a phone or a tablet, or used like one: whatever is touched is large
      small      ... with little room. With it always one of the next two:
-     short        a phone held sideways: at least 800 units wide and 360 high
-     narrow       a phone held upright, or half of its screen: at least 400 wide and 490 high
+     short        a phone held sideways, or unfolded: at least 800 units wide and 360 high
+     narrow       a phone or tablet held upright, or half of a phone's screen: at least 400
+                  wide and 490 high
    and TouchController this one:
      touch      the player uses the screen, not keys or a controller
 
@@ -553,9 +554,9 @@
 
 .small .damage-zones {
     position: absolute;
-    right: 4px;
+    right: 1px;
     top: 7px;
-    width: 38px;
+    width: 44px;                /* wider than two of them, whatever that is in whole pixels */
     margin-top: 0;
 }
 
@@ -705,7 +706,8 @@
 
 /* ============================================================================
    Driving Buttons
-   One thumb for each direction, where thumbs are when they hold a phone
+   The arrows under the left thumb, the pedals under the right one. To a thumb each group
+   is one control, on which it slides from button to button
    ============================================================================ */
 .touch-controls {
     position: absolute;
@@ -715,23 +717,38 @@
     bottom: 0;
 }
 
-.touch-side {
+.touch-group {
     position: absolute;
     bottom: 16px;
-    width: 124px;
-    justify-content: flex-end;
+    width: 246px;               /* a thumb reaches no further on a tablet */
+    height: 168px;
+    flex-direction: row;
 }
 
-.touch-side.left { left: 14px; }
-.touch-side.right { right: 14px; }
+.touch-group.left { left: 11px; }
+.touch-group.right { right: 11px; }
 
 .touch-button {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0 3px;
     justify-content: center;
     align-items: center;
     background-color: rgba(10, 10, 15, 0.4);
     border-width: 2px;
     border-color: rgba(0, 255, 255, 0.55);
-    border-radius: 12px;
+    border-radius: 5px;
+}
+
+/* The outer corners of the group are round, those in between nearly square */
+.touch-button.first {
+    border-top-left-radius: 18px;
+    border-bottom-left-radius: 18px;
+}
+
+.touch-button.last {
+    border-top-right-radius: 18px;
+    border-bottom-right-radius: 18px;
 }
 
 .touch-button.held {
@@ -739,28 +756,14 @@
     border-color: #FFFFFF;
 }
 
-.touch-button.steer {
-    height: 168px;
-}
-
-.touch-pedals {
-    flex-direction: row;
-}
-
-.touch-pedals > .touch-button {
-    flex-shrink: 0;
-    width: 124px;
-    height: 76px;
-    margin-bottom: 10px;
-}
-
 .touch-label {
+    width: 100%;
     margin: 0;
     padding: 0;
-    font-size: 18px;
+    font-size: 15px;
     color: var(--color-cyan);
     -unity-font-style: bold;
-    letter-spacing: 1px;
+    -unity-text-align: middle-center;
 }
 
 /* The head of an arrow: two edges of a box that stands on its corner */
@@ -783,56 +786,46 @@
     translate: -9px 0;
 }
 
-/* The gas has the colour of the multiplier, which it feeds. The brakes cost something */
-.touch-button.gas { border-color: rgba(255, 0, 255, 0.75); }
-.touch-button.gas .touch-label { color: var(--color-magenta); }
+/* Each pedal has room for its word, and the gas gets most of the rest: it is held nearly all
+   the time, and has the colour of the multiplier, which it feeds */
+.touch-group.right > .touch-button { flex-basis: 55px; }
+
+.touch-button.gas { flex-grow: 4; border-color: rgba(255, 0, 255, 0.75); }
+.touch-button.gas .touch-label { color: var(--color-magenta); font-size: 18px; }
 .touch-button.gas.held { background-color: rgba(255, 0, 255, 0.35); border-color: #FFFFFF; }
 
-.touch-button.brake,
-.touch-button.drift { border-color: rgba(255, 136, 0, 0.75); }
-.touch-button.brake .touch-label,
-.touch-button.drift .touch-label { color: var(--color-orange); }
-.touch-button.brake.held,
-.touch-button.drift.held { background-color: rgba(255, 136, 0, 0.35); border-color: #FFFFFF; }
+.touch-button.brake { flex-grow: 2; border-color: rgba(255, 136, 0, 0.75); }
+.touch-button.brake .touch-label { color: var(--color-orange); }
+.touch-button.brake.held { background-color: rgba(255, 136, 0, 0.35); border-color: #FFFFFF; }
+
+.touch-button.handbrake { border-color: rgba(255, 255, 0, 0.6); }
+.touch-button.handbrake .touch-label { color: var(--color-yellow); font-size: 14px; }
+.touch-button.handbrake.held { background-color: rgba(255, 255, 0, 0.3); border-color: #FFFFFF; }
 
 .touch-button.held .touch-label { color: #FFFFFF; }
 
-/* Beside the brake, over nothing but the road's edge */
-.touch-pedals > .touch-button.drift {
-    width: 84px;
-    margin-left: 10px;
-}
+/* The handbrake while the car is too fast for it */
+.touch-button.waiting { opacity: 0.35; }
 
-/* ---------- On phones the arrows get lower where the room ends */
-.small .touch-button.steer {
-    height: auto;
-    max-height: 168px;
-    flex-grow: 1;
-}
-
-/* Held sideways: below the first line, the warning and the driving hint */
-.short .touch-side {
-    top: 124px;
-}
-
-/* Held upright: below the driving hint, and the car stands between them */
-.narrow .touch-side {
-    top: 260px;
+/* ---------- Phones held sideways: between the groups is the sign of the siren */
+.short .touch-group {
     width: 28%;
+    max-width: 306px;
 }
 
-.narrow .touch-pedals {
-    flex-direction: column-reverse;
+/* ---------- Held upright: in one row below the car. Whoever misses the right arrow by a
+   little must not get the handbrake, so there is some room between them */
+.narrow .touch-group {
+    top: 82%;
+    height: auto;
+    max-width: 246px;
+    max-height: 168px;
 }
 
-.narrow .touch-pedals > .touch-button {
-    width: 100%;
-    margin-left: 0;
-}
+.narrow .touch-group.left { left: 5px; width: 46%; }
+.narrow .touch-group.right { right: 5px; width: 47%; }
 
-.narrow .touch-pedals > .touch-button.drift {
-    height: 60px;
-}
+.narrow .touch-label { font-size: 14px; }
 
 /* ============================================================================
    Pause Button

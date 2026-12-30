@@ -317,22 +317,23 @@ Only the pad last touched, and only while the player is driving with it: the aut
 - A sensitivity below 1 makes a press gentler: the car goes over more slowly, and just as far
 
 ### Touch Controls
-`TouchControls` turns the fingers on the screen into the same actions as keys, and `TouchController` draws the buttons (spec 09). What a finger does is decided where it comes down:
+`TouchControls` turns the fingers on the screen into the same actions as keys, and `TouchController` draws the buttons (spec 09). Where a finger comes down decides whether it steers or has the pedals, until it is lifted:
 
 | Comes down | Until it is lifted |
 |------------|--------------------|
-| On GAS, BRAKE or DRIFT, or at most 24 units beside one and not on an arrow | Holds this pedal. It also steers when it slides down on to the arrow of its side |
-| Elsewhere below two fifths of the height | Steers to the side of the window that it is on, and to the other one if it slides across. It gives gas instead of steering while it is on GAS |
-| Above that | Nothing, until it slides down below two fifths. One that slides up there lets go of its arrow |
-| On the pause button, or at most 24 units beside it | Nothing |
+| In the left half, below two fifths of the height | Steers left on the left of the line between the two arrows, right on the right of it |
+| In the right half, below two fifths of the height | Holds the pedal that it came down on, or the nearest one at most 24 units to the side, and then the one that it slides on to. Where there is no pedal it keeps the last one |
+| Above that | Nothing, unless it slides down over GAS |
 
-- Sliding never gets a finger on to BRAKE or DRIFT. Thumbs creep upwards while they hold an arrow, and the brake costs half of the risk bonus
-- A sliding finger must be 12 units inside the next button to use it, and leaves it only at its edge. One that trembles there would else press again and again, and each press is a lane
-- A tap counts even if it is over before the next frame, and one more finger on the same side counts as another tap
+- Only the place from side to side counts, not the height: nobody can feel the edges of a button on glass, and a thumb moves in an arc
+- A sliding finger changes to the next button in the middle of the gap between the two, if it has lately moved at least 18 units that way. This is measured from the places furthest to either side where it has been, and those follow it by 24 units a second. So a thumb that rocks from arrow to arrow changes the direction every time, one that trembles on the line presses once (each press is a lane), and one that creeps while it holds GAS never brakes (that costs half of the risk bonus)
+- E-BRAKE is the handbrake. Above 137 km/h, until the car is below 130 again, it is dim and its place belongs to BRAKE. A finger that brakes there goes on braking when the handbrake is back, until it slides on to it or presses again. One that holds the handbrake keeps it at any speed
+- A tap counts even if it is over before the next frame, and one more finger on the same button counts as another tap
 - In browsers `TouchScreen` asks the page itself for the fingers (`NightflowPage.jslib`): when a third one comes or goes, Unity's own list can lose a finger that rests, or have it where another one is
-- While the autopilot drives, the whole window steers, so any tap takes the wheel. A finger that has been resting high up all the time does not
-- A finger that was already down when the buttons appear, after a menu or a crash, does nothing until it has been lifted
-- The deadzone and INVERT STEERING do not apply: everybody sees which side is which
+- While the autopilot drives, any tap takes the wheel, and none changes the lane or brakes unasked. Only a finger on a button, or at most 24 units beside it in any direction, does what the button says. Any other one, except at the pause button, is a thumb on the gas, wherever it came down. A finger that has been resting there all the time does not count
+- A finger that was already down when the buttons appear, after a menu or a crash, does nothing until it has been lifted. The exception is a thumb over GAS, or one that slides there. It counts at once and takes the wheel: after RETRY and RESUME it is often back there before the car is
+- When a button gets another place under a finger, for example because the bars of the browser come or go, the finger goes on with what it does
+- The deadzone and INVERT STEERING do not apply: everybody sees which arrow is which
 - `InputBindingManager` changes to touch, and back to keys, controller or wheel, by what was used last. With a finger on the screen or the mouse button down it waits until that is over: the menus have larger buttons for fingers, and the one being pressed must not move away
 
 ---

@@ -13,40 +13,39 @@ namespace Nightflow.Input
     /// Driving with the thumbs, for players without keys or a controller. TouchController
     /// draws the buttons and says where they are.
     ///
-    /// The left thumb steers to the left, the right one to the right. Nobody can feel the
-    /// edge of a button on glass, so a finger steers anywhere in the lower part of its
-    /// half of the window, and the pedals take one that misses them by a little.
-    ///
-    /// Each thumb has a pedal above its arrow. A finger that came down on a pedal holds it
-    /// until it is lifted: it can slide down to the arrow and steer as well. One that
-    /// steers can slide up to the gas, but never to a brake: thumbs creep upwards while
-    /// they hold on, and a brake costs the bonus, or at speed the whole run.
+    /// The left half of the window steers, with two arrows side by side. The right half has
+    /// the pedals, side by side as well. Nobody can feel the edge of a button on glass, so
+    /// only the place from side to side counts, not the height: a thumb that rocks from one
+    /// arrow to the other changes the direction, and one that slides from the gas to the
+    /// brake brakes, without being lifted.
     /// </summary>
     public sealed class TouchControls
     {
-        /// <summary>Above this, in heights of the window from its top, no finger steers.</summary>
-        public const float SteeringTop = 0.4f;
-
         /// <summary>
-        /// How far beyond the middle a sliding finger must be to steer to the other side, in
-        /// heights of the window. A thumb resting on the middle would else steer to and fro.
+        /// Above this, in heights of the window from its top, no finger drives that comes down,
+        /// unless it takes the wheel from the autopilot.
         /// </summary>
-        public const float MiddleMargin = 0.03f;
+        public const float Top = 0.4f;
 
         private const InputAction NoAction = (InputAction)(-1);
         private const int MaxFingers = 10;
 
-        // The handbrake is last: a finger right between it and the brake brakes
+        private static readonly InputAction[] Arrows = { InputAction.SteerLeft, InputAction.SteerRight };
         private static readonly InputAction[] Pedals = { InputAction.Accelerate, InputAction.Brake, InputAction.Handbrake };
+
+        private static readonly InputAction[] Buttons =
+        {
+            InputAction.SteerLeft, InputAction.SteerRight, InputAction.Accelerate, InputAction.Brake,
+            InputAction.Handbrake, InputAction.Pause
+        };
 
         private struct Finger
         {
             public int Id;
-            public bool Ignored;        // until it is lifted
-            public InputAction Pedal;   // on which it came down
-            public int Held;            // all that it holds, one bit for each InputAction
-
-            public readonly bool Holds(InputAction action) => (Held & Bit(action)) != 0;
+            public bool Ignored;        // until it is lifted, or on the gas
+            public bool Steers;         // came down in the half with the arrows
+            public InputAction Holds;
+            public float Left, Right;   // how far to either side it has been lately
         }
 
         private readonly Touch[] _touches = new Touch[MaxFingers];
@@ -58,15 +57,19 @@ namespace Nightflow.Input
         private int _fingerCountBefore;
 
         private readonly Rect[] _places = new Rect[Enum.GetValues(typeof(InputAction)).Length];
+        private int _moved;             // buttons that have got another place since the last frame
+        private Vector2 _window;        // its size
+        private bool _isResized;        // in this frame. The buttons follow only in the next one
+        private float _creep;           // what a finger can move in this frame without meaning it
         private bool _isTouched;
         private int _held;
         private int _wentDown;
         private bool _shown;
-        private bool _steersEverywhere;
 
         /// <summary>
         /// Whether there is a car to drive. Nothing is held without one, and a finger that
-        /// stays down drives the next one only after it has been lifted.
+        /// stays down drives the next one only after it has been lifted. The exception is a
+        /// thumb on the gas: after RETRY it is often back there before the car is.
         /// </summary>
         public bool Shown
         {
@@ -84,28 +87,15 @@ namespace Nightflow.Input
         }
 
         /// <summary>
-        /// Whether the upper part of the window steers as well. A finger that has been resting
-        /// there does not: of the hand that holds the phone, for example.
+        /// Whether a finger that comes down beside the buttons is on the gas, wherever that is.
+        /// Whoever only wants the wheel back from the autopilot need not look for a button, and
+        /// does not want to change the lane.
         /// </summary>
-        public bool SteersEverywhere
-        {
-            get => _steersEverywhere;
-            set
-            {
-                if (_steersEverywhere == value)
-                    return;
-
-                _steersEverywhere = value;
-                for (int i = 0; i < _fingerCount; i++)
-                    _fingers[i].Ignored |= value && _fingers[i].Held == 0;
-            }
-        }
+        public bool AnyTapDrives { get; set; }
 
         /// <summary>
-        /// A finger that comes down this close beside a pedal still means it. One that slides
-        /// from button to button must be half of this inside the next, and is off it again
-        /// only at its edge: one that trembles there would else steer again and again. In
-        /// heights of the window.
+        /// A finger that comes down this close beside a button still means it. One that slides to
+        /// the next must have moved most of this. In heights of the window.
         /// </summary>
         public float Margin { get; set; }
 
@@ -121,13 +111,15 @@ namespace Nightflow.Input
         /// </summary>
         public void SetPlace(InputAction button, Rect place)
         {
+            if (_places[(int)button] != place)
+                _moved |= Bit(button);
             _places[(int)button] = place;
         }
 
         /// <summary>Whether a finger does this.</summary>
         public bool IsHeld(InputAction action) => (_held & Bit(action)) != 0;
 
-        /// <summary>Whether a finger began to do this in this frame. One more finger on the same side counts as well.</summary>
+        /// <summary>Whether a finger began to do this in this frame. One more finger on the same button counts as well.</summary>
         public bool WentDown(InputAction action) => (_wentDown & Bit(action)) != 0;
 
         private static int Bit(InputAction action) => action == NoAction ? 0 : 1 << (int)action;
@@ -135,12 +127,16 @@ namespace Nightflow.Input
         /// <summary>Reads the touch screen. Call once a frame.</summary>
         public void Read()
         {
-            Read(_touches, TouchScreen.ReadFingers(_touches), new Vector2(Screen.width, Screen.height));
+            Read(_touches, TouchScreen.ReadFingers(_touches), new Vector2(Screen.width, Screen.height), Time.unscaledDeltaTime);
         }
 
         /// <summary>One frame with these touches, in a window of this size (px).</summary>
-        public void Read(Touch[] touches, int count, Vector2 window)
+        public void Read(Touch[] touches, int count, Vector2 window, float deltaTime)
         {
+            // A thumb that rocks quickly during a hitch does not creep
+            _creep = Margin * Mathf.Min(deltaTime, 0.1f);
+            _isResized = window != _window;
+            _window = window;
             (_fingers, _fingersBefore) = (_fingersBefore, _fingers);
             _fingerCountBefore = _fingerCount;
             _fingerCount = 0;
@@ -150,6 +146,7 @@ namespace Nightflow.Input
 
             for (int i = 0; i < count && i < MaxFingers; i++)
                 ReadFinger(touches[i], window);
+            _moved = 0;
         }
 
         private void ReadFinger(Touch touch, Vector2 window)
@@ -157,28 +154,65 @@ namespace Nightflow.Input
             if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
                 return;
 
-            // Outside browsers, fingers get the numbers of others just lifted: a beginning is always a new one
             var place = new Vector2(touch.position.x / window.y, 1f - touch.position.y / window.y);
-            if (!FindBefore(touch.fingerId, out Finger finger) || touch.phase == TouchPhase.Began)
+            // Outside browsers, fingers get the numbers of others just lifted: a beginning is always a new one
+            bool isNew = !FindBefore(touch.fingerId, out Finger finger) || touch.phase == TouchPhase.Began;
+            if (isNew)
             {
                 FingerCameDown = true;
+                bool takesTheWheel = AnyTapDrives && _shown && !IsAtAButton(place);
                 finger = new Finger
                 {
                     Id = touch.fingerId,
-                    // Whoever just misses the pause button does not want to steer either
-                    Ignored = !_shown || Beside(InputAction.Pause, place) < Margin,
-                    Pedal = FindPedal(place)
+                    Ignored = !_shown || (place.y < Top && !takesTheWheel),
+                    Steers = !takesTheWheel && place.x < window.x / window.y * 0.5f,
+                    Holds = NoAction,
+                    Left = place.x,
+                    Right = place.x
                 };
+                if (takesTheWheel)
+                    Hold(ref finger, InputAction.Accelerate, place.x);
+            }
+            else if (finger.Ignored && _shown && place.y >= Top && Find(Pedals, place.x, Margin) == InputAction.Accelerate)
+            {
+                finger.Ignored = finger.Steers = false;
+                finger.Holds = NoAction;
             }
 
             if (!finger.Ignored)
-            {
-                int before = finger.Held;
-                finger.Held = Bit(finger.Pedal) | Bit(WhatIsUnder(finger, place, window.x / window.y * 0.5f));
-                _held |= finger.Held;
-                _wentDown |= finger.Held & ~before;
-            }
+                Press(ref finger, place.x);
             _fingers[_fingerCount++] = finger;
+        }
+
+        /// <summary>The finger holds the button that it is on, or goes on holding the last one.</summary>
+        private void Press(ref Finger finger, float x)
+        {
+            // A button that changes its place under a finger must not change what the finger does
+            float follow = _isResized || (_moved & Bit(finger.Holds)) != 0 ? float.MaxValue : _creep;
+            finger.Left = Mathf.Min(finger.Left + follow, x);
+            finger.Right = Mathf.Max(finger.Right - follow, x);
+
+            InputAction button = finger.Steers ? Find(Arrows, x, float.MaxValue) : Find(Pedals, x, Margin);
+            if (button != NoAction && button != finger.Holds && (finger.Holds == NoAction || HasMovedTo(button, finger, x)))
+                Hold(ref finger, button, x);
+            _held |= Bit(finger.Holds);
+        }
+
+        private void Hold(ref Finger finger, InputAction button, float x)
+        {
+            finger.Holds = button;
+            finger.Left = finger.Right = x;
+            _wentDown |= Bit(button);
+        }
+
+        /// <summary>
+        /// Whether the finger has just moved towards this button. One that only trembles at its
+        /// edge would press it again and again, and thumbs creep while they hold on.
+        /// </summary>
+        private bool HasMovedTo(InputAction button, in Finger finger, float x)
+        {
+            bool isOnTheRight = _places[(int)button].x > _places[(int)finger.Holds].x;
+            return (isOnTheRight ? x - finger.Left : finger.Right - x) >= 0.75f * Margin;
         }
 
         private bool FindBefore(int id, out Finger finger)
@@ -195,56 +229,44 @@ namespace Nightflow.Input
             return false;
         }
 
-        /// <summary>What a finger does at this place, besides holding the pedal on which it came down.</summary>
-        private InputAction WhatIsUnder(in Finger finger, Vector2 place, float middle)
+        /// <summary>The nearest of these buttons, if it is nearer than this.</summary>
+        private InputAction Find(InputAction[] buttons, float x, float least)
         {
-            bool steersOnly = finger.Pedal == NoAction;
-            float inside = 0.5f * Margin;
-            if (steersOnly && Beside(InputAction.Accelerate, place) < (finger.Holds(InputAction.Accelerate) ? 0f : -inside))
-                return InputAction.Accelerate;
-
-            if (finger.Holds(InputAction.SteerLeft))
-                middle += MiddleMargin;
-            else if (finger.Holds(InputAction.SteerRight))
-                middle -= MiddleMargin;
-            InputAction side = place.x < middle ? InputAction.SteerLeft : InputAction.SteerRight;
-
-            // One that strays off its pedal steers only where the arrow is
-            bool steers = finger.Holds(side);
-            float top = !steersOnly ? _places[(int)side].yMin + (steers ? 0f : inside)
-                : SteersEverywhere ? 0f
-                : SteeringTop - (steers ? inside : 0f);
-            return place.y >= top ? side : NoAction;
-        }
-
-        /// <summary>The pedal at this place, or right beside it.</summary>
-        private InputAction FindPedal(Vector2 place)
-        {
-            // The arrows begin right below the pedals
-            if (Beside(InputAction.SteerLeft, place) < 0f || Beside(InputAction.SteerRight, place) < 0f)
-                return NoAction;
-
             InputAction nearest = NoAction;
-            float least = Margin;
-            foreach (InputAction pedal in Pedals)
+            foreach (InputAction button in buttons)
             {
-                float beside = Beside(pedal, place);
+                float beside = Beside(button, x);
                 if (beside < least)
                 {
-                    nearest = pedal;
+                    nearest = button;
                     least = beside;
                 }
             }
             return nearest;
         }
 
-        /// <summary>How far this place is beside a button, or below 0 how far inside.</summary>
-        private float Beside(InputAction button, Vector2 place)
+        private bool IsAtAButton(Vector2 place)
+        {
+            foreach (InputAction button in Buttons)
+            {
+                if (IsAt(button, place))
+                    return true;
+            }
+            return false;
+        }
+
+        /// <summary>Whether this is on the button, or misses it by so little that it still means it.</summary>
+        private bool IsAt(InputAction button, Vector2 place)
         {
             Rect area = _places[(int)button];
-            return area.width <= 0f ? float.MaxValue : Mathf.Max(
-                Mathf.Max(area.xMin - place.x, place.x - area.xMax),
-                Mathf.Max(area.yMin - place.y, place.y - area.yMax));
+            return Mathf.Max(Beside(button, place.x), area.yMin - place.y, place.y - area.yMax) < Margin;
+        }
+
+        /// <summary>How far this is to the side of the button. Below 0 on it. No finger is near one whose place is not known.</summary>
+        private float Beside(InputAction button, float x)
+        {
+            Rect area = _places[(int)button];
+            return area.width > 0f && !_isResized ? Mathf.Max(area.xMin - x, x - area.xMax) : float.MaxValue;
         }
     }
 }

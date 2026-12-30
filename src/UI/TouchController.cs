@@ -19,7 +19,7 @@ namespace Nightflow.UI
     /// </summary>
     public sealed class TouchController
     {
-        private const float Margin = 24f;           // units: how far a finger may miss a pedal
+        private const float Margin = 24f;           // units: how far a finger may miss a button
         private const float KmhPerMetrePerSecond = 3.6f;
 
         private static readonly (string Name, InputAction Action)[] Buttons =
@@ -29,13 +29,14 @@ namespace Nightflow.UI
             ("touch-brake", InputAction.Brake),
             ("touch-gas", InputAction.Accelerate),
             ("touch-handbrake", InputAction.Handbrake),
-            ("touch-pause", InputAction.Pause)      // a control of UI Toolkit. Here only so that it does not steer
+            ("touch-pause", InputAction.Pause)      // a control of UI Toolkit. Here only so that it does not take the wheel
         };
 
         private readonly VisualElement[] buttons = new VisualElement[Buttons.Length];
         private VisualElement root;
         private VisualElement controls;
         private VisualElement handbrake;
+        private bool isTooFast;                     // for the handbrake
         private bool wasTouched;
 
         public void Initialize(VisualElement root)
@@ -67,25 +68,32 @@ namespace Nightflow.UI
             bool shown = used && state.TakeoverAllowed;
             controls.EnableInClassList("hidden", !used);
             controls.EnableInClassList("invisible", !shown);
-            touch.Shown = shown;
+            // In the first frame after a menu the car does not listen yet. A thumb that is already on
+            // the gas would begin too early then, and could not take the wheel before it was lifted
+            touch.Shown = shown && !state.TakeoverNeedsRelease;
             if (!shown)
                 return;
 
-            // At speed it would only make the car spin
+            // At speed it would only make the car spin. Its place belongs to the brake then: that is
+            // what whoever presses it wants, or whoever just missed the brake
             float speed = state.SpeedKmh / KmhPerMetrePerSecond;
             if (speed < TutorialGuide.DriftAdviseSpeed)
-                handbrake.RemoveFromClassList("hidden");
+                isTooFast = false;
             else if (speed > TutorialGuide.DriftMaxSpeed && !touch.IsHeld(InputAction.Handbrake))
-                handbrake.AddToClassList("hidden");
+                isTooFast = true;
+            handbrake.EnableInClassList("waiting", isTooFast);
 
-            // Whoever only wants the wheel back from the autopilot need not look for a button
-            touch.SteersEverywhere = state.AutopilotActive;
+            touch.AnyTapDrives = state.AutopilotActive;
 
             float height = root.panel.visualTree.worldBound.height;
             touch.Margin = Margin / height;
             for (int i = 0; i < buttons.Length; i++)
             {
                 Rect place = buttons[i].worldBound;
+                if (isTooFast && Buttons[i].Action == InputAction.Brake)
+                    place.xMin = handbrake.worldBound.xMin;
+                else if (isTooFast && Buttons[i].Action == InputAction.Handbrake)
+                    place = Rect.zero;
                 touch.SetPlace(Buttons[i].Action, new Rect(
                     place.x / height, place.y / height, place.width / height, place.height / height));
                 buttons[i].EnableInClassList("held", touch.IsHeld(Buttons[i].Action));
