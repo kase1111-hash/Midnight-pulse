@@ -167,6 +167,7 @@ public partial struct MySystem : ISystem
 **Configuration:**
 - `src/Config/GameplayConfig.cs` - Tunable gameplay parameters
 - `src/Input/InputBindingManager.cs` - Input rebinding
+- `src/Input/TouchControls.cs` - Fingers on the screen (`TouchController` draws the buttons, `PhoneLayout` sizes the display)
 
 ## Documentation
 
@@ -323,6 +324,7 @@ public struct WeatherAffectedTag : IComponentData { }
 - Managed UI (`MenuController`) must go through the static helpers on `ScreenFlowSystem` / `MenuNavigationSystem` (`GoToMainMenu`, `StartGame`, `RequestRestart`) for whatever touches the run, the pause or the crash flow, rather than poking `GameState` fields. Between two menus it only changes `CurrentMenu` (`NavigateToMenu`).
 - Which menu window shows follows from `GameState` alone, and so does the black cover: `MenuController.UpdateOverlays` switches all of them, after the keys of the frame. No screen shows or hides itself, or a frame would show two menus, or none.
 - Menu keys are read in one place: `MenuController` takes `MenuKeys.Read()` once a frame and hands it to the open menu (`RowSelection` works the settings and the high scores). Nothing in the HUD document may take UI Toolkit's focus; a new setting needs a row of its own with a `Button`, `Slider`, `Toggle` or `DropdownField` (`RowSelection.Controls`). Tests pass their own `MenuKeys` (`MenuTests`).
+- Phones and tablets: whatever is added to the HUD or a menu has to fit there as well. `PhoneLayout` sets classes for the shape of the window, `NightflowTouch.uss` arranges everything by them and changes nothing without them, and `MenuTests.Phones.cs` checks 22 window sizes. Elements only for keys get the class `for-keys`, those only for fingers `for-fingers`. Hide with a class, not with `style.display`, which no style sheet can overrule.
 
 ## Version
 

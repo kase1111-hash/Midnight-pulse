@@ -66,8 +66,8 @@ namespace Nightflow.UI
 
         // The handbrake is advised below the first speed (m/s) and taken back
         // above the second: from about 40, it can cost the run
-        private const float DriftAdviseSpeed = 36f;
-        private const float DriftMaxSpeed = 38f;
+        public const float DriftAdviseSpeed = 36f;
+        public const float DriftMaxSpeed = 38f;
 
         private float _timer;
         private int _next;

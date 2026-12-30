@@ -207,9 +207,9 @@ namespace Nightflow.Tests
             return Path.Combine(Path.GetDirectoryName(thisFile), "..", "UI");
         }
 
-        private static string StyleSheet()
+        private static string StyleSheet(string name = "NightflowHUD")
         {
-            string uss = File.ReadAllText(Path.Combine(UIFolder(), "NightflowHUD.uss"));
+            string uss = File.ReadAllText(Path.Combine(UIFolder(), name + ".uss"));
             return Regex.Replace(uss, @"/\*.*?\*/", "", RegexOptions.Singleline);
         }
 
@@ -256,7 +256,7 @@ namespace Nightflow.Tests
         public void EveryClass_TheDisplayCodeUses_HasAStyle()
         {
             var styled = new HashSet<string>();
-            foreach (Match rule in Regex.Matches(StyleSheet(), @"([^{}]+)\{"))
+            foreach (Match rule in Regex.Matches(StyleSheet() + StyleSheet("NightflowTouch"), @"([^{}]+)\{"))
                 foreach (Match name in Regex.Matches(rule.Groups[1].Value, @"\.([\w-]+)"))
                     styled.Add(name.Groups[1].Value);
 
@@ -267,6 +267,21 @@ namespace Nightflow.Tests
 
             Assert.Contains("speed-tier-dot", used.ToList(), "the search finds what the code uses");
             CollectionAssert.IsEmpty(used.Where(name => !styled.Contains(name)));
+        }
+
+        /// <summary>
+        /// The second style sheet is always loaded. A rule in it that does not start with
+        /// one of its own classes would change the display on every computer.
+        /// </summary>
+        [Test]
+        public void TouchStyles_AreOnlyForScreensUsedWithFingers()
+        {
+            string[] selectors = Regex.Matches(StyleSheet("NightflowTouch"), @"([^{}]+)\{").Cast<Match>()
+                .SelectMany(rule => rule.Groups[1].Value.Split(',')).Select(selector => selector.Trim()).ToArray();
+
+            Assert.Greater(selectors.Length, 100, "the search finds the rules");
+            CollectionAssert.IsEmpty(selectors.Where(selector =>
+                !Regex.IsMatch(selector, @"^\.(handheld|small|short|narrow|touch|for-fingers|touch-[\w-]+|pause-box|pause-bar)(?![\w-])")));
         }
 
         /// <summary>

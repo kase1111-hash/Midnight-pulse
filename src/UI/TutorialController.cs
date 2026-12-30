@@ -137,6 +137,9 @@ namespace Nightflow.UI
 
         private static string Title(TutorialHint hint)
         {
+            if (InputBindingManager.IsTouchUsed)
+                return TouchTitle(hint);
+
             return hint switch
             {
                 TutorialHint.ChangeLane => $"{SteerControls()}: CHANGE LANE",
@@ -149,8 +152,26 @@ namespace Nightflow.UI
             };
         }
 
+        /// <summary>With the words that stand on the buttons of the screen.</summary>
+        private static string TouchTitle(TutorialHint hint)
+        {
+            return hint switch
+            {
+                TutorialHint.ChangeLane => "TAP LEFT OR RIGHT",
+                TutorialHint.Accelerate => "HOLD GAS: SPEED UP",
+                TutorialHint.ClosePass => "PASS OTHER CARS CLOSELY",
+                TutorialHint.Brake => "HOLD BRAKE: SLOW DOWN",
+                TutorialHint.Drift => "HOLD DRIFT, THEN STEER",
+                TutorialHint.Siren => "SIREN BEHIND YOU",
+                _ => ""
+            };
+        }
+
         private static string Detail(TutorialHint hint)
         {
+            if (InputBindingManager.IsTouchUsed)
+                return TouchDetail(hint);
+
             return hint switch
             {
                 TutorialHint.ChangeLane => "Traffic and wrecks are in your way",
@@ -158,6 +179,21 @@ namespace Nightflow.UI
                 TutorialHint.ClosePass => "Steer towards a car right beside you for a bonus",
                 TutorialHint.Brake => "It costs you half of your risk bonus",
                 TutorialHint.Drift => "Only while you are slow: at speed the car spins",
+                TutorialHint.Siren => "Hold your lane and let it pass",
+                _ => ""
+            };
+        }
+
+        /// <summary>Short enough for one line on a phone.</summary>
+        private static string TouchDetail(TutorialHint hint)
+        {
+            return hint switch
+            {
+                TutorialHint.ChangeLane => "One tap is one lane, hold for more",
+                TutorialHint.Accelerate => "The faster you drive, the faster you score",
+                TutorialHint.ClosePass => "Steer towards a car beside you for a bonus",
+                TutorialHint.Brake => "It costs you half of your risk bonus",
+                TutorialHint.Drift => "Only while you are slow",    // the button for it is gone at speed
                 TutorialHint.Siren => "Hold your lane and let it pass",
                 _ => ""
             };

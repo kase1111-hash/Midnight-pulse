@@ -70,6 +70,8 @@ Whether you're looking for a **night driving simulator** to unwind or a **vaporw
 
 **Wheel Support:** Full Logitech SDK integration with force feedback effects.
 
+**Phones and Tablets:** The browser version has buttons on the screen: an arrow for each thumb to steer, `GAS`, `BRAKE` and, while the car is slow, `DRIFT` above them, and pause in the top right corner. Held sideways, a phone shows more of the road.
+
 ---
 
 ## Documentation
@@ -183,7 +185,7 @@ See [Build System](build/README.md) for complete build documentation.
 
 ## Architecture Highlights
 
-- **191 C# Files** across a modular ECS architecture
+- **195 C# Files** across a modular ECS architecture
 - **70+ Systems** organized by function (Simulation, Presentation, Audio, UI, Network, World)
 - **21 Component Files** defining 60+ component types
 - **Burst Compiled** hot paths for performance

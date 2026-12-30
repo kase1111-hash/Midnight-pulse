@@ -111,6 +111,9 @@ var NightflowAudioLibrary = {
             var level = document.visibilityState === 'hidden' ? 0 : 1;
             NightflowAudio.master.gain.cancelScheduledValues(context.currentTime);
             NightflowAudio.master.gain.setTargetAtTime(level, context.currentTime, level ? 0.15 : 0.02);
+            // An iPhone has stopped the sound in the meantime
+            if (level)
+                NightflowAudio.wake();
         },
 
         // Browsers keep sound off until the player does something. Unity only

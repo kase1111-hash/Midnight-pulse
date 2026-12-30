@@ -188,6 +188,9 @@ Unity's browser audio has no mixer, effects or limiter. `src/Plugins/WebGL/Night
 - A tunnel echo for mono clips, that is, for the world but not for music and interface
 - A limiter, so that a crash over loud music does not distort
 - Silence while the tab is hidden, and a resume on the first key press as well as on a click
+- When the page is visible again, a resume of the sound, which phones may have stopped for a call or another app
+
+While the window has lost the focus, `AudioManager` mutes the game (MUTE IN BACKGROUND).
 
 Browsers keep sound off until the first click or key press. `AudioManager` starts nothing before that (`AudioOutput.IsRunning`), because Unity plays loops that were waiting at the wrong speed.
 

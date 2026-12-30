@@ -288,6 +288,7 @@ k_slip <- k_slip x (1 + 0.6 x D_rear)
 - Keyboard/Mouse
 - Gamepad (Xbox, PlayStation, generic)
 - Racing Wheels (Logitech SDK)
+- Touch screens (browser version)
 
 ### Force Feedback Effects
 - Impact jolts
@@ -314,6 +315,25 @@ Only the pad last touched, and only while the player is driving with it: the aut
 - A key is full lock at once. With both steering keys down the one pressed last counts, so a quick change of direction loses no time (`SteeringKeys`)
 - A sensitivity above 1 also makes lane changes quicker, since a key is always at full lock: at 2, the car goes sideways a quarter faster (10 m/s) and brakes harder into its lane. At 45 m/s one lane takes 0.53 s instead of 0.65. Up to 70 m/s it takes no car past the grip limit, also in bends
 - A sensitivity below 1 makes a press gentler: the car goes over more slowly, and just as far
+
+### Touch Controls
+`TouchControls` turns the fingers on the screen into the same actions as keys, and `TouchController` draws the buttons (spec 09). What a finger does is decided where it comes down:
+
+| Comes down | Until it is lifted |
+|------------|--------------------|
+| On GAS, BRAKE or DRIFT, or at most 24 units beside one and not on an arrow | Holds this pedal. It also steers when it slides down on to the arrow of its side |
+| Elsewhere below two fifths of the height | Steers to the side of the window that it is on, and to the other one if it slides across. It gives gas instead of steering while it is on GAS |
+| Above that | Nothing, until it slides down below two fifths. One that slides up there lets go of its arrow |
+| On the pause button, or at most 24 units beside it | Nothing |
+
+- Sliding never gets a finger on to BRAKE or DRIFT. Thumbs creep upwards while they hold an arrow, and the brake costs half of the risk bonus
+- A sliding finger must be 12 units inside the next button to use it, and leaves it only at its edge. One that trembles there would else press again and again, and each press is a lane
+- A tap counts even if it is over before the next frame, and one more finger on the same side counts as another tap
+- In browsers `TouchScreen` asks the page itself for the fingers (`NightflowPage.jslib`): when a third one comes or goes, Unity's own list can lose a finger that rests, or have it where another one is
+- While the autopilot drives, the whole window steers, so any tap takes the wheel. A finger that has been resting high up all the time does not
+- A finger that was already down when the buttons appear, after a menu or a crash, does nothing until it has been lifted
+- The deadzone and INVERT STEERING do not apply: everybody sees which side is which
+- `InputBindingManager` changes to touch, and back to keys, controller or wheel, by what was used last. With a finger on the screen or the mouse button down it waits until that is over: the menus have larger buttons for fingers, and the one being pressed must not move away
 
 ---
 

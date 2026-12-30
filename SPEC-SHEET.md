@@ -214,7 +214,7 @@ Failure when Health < 0.1
 
 | Metric | Value |
 |--------|-------|
-| C# Files | 236 (40 of them tests) |
+| C# Files | 242 (42 of them tests) |
 | Component Files | 21 (60+ component types) |
 | Systems | 70+ |
 | Tags | 20+ |

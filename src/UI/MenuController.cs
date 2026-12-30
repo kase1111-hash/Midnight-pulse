@@ -42,10 +42,12 @@ namespace Nightflow.UI
         private Label titlePulse;
         private PulseLine pulseLine;
         private Label pressStartText;
+        private string pressStartWords;
         private VisualElement mainMenuItems;
         private List<VisualElement> menuItemElements = new List<VisualElement>();
 
         // Pause menu elements
+        private Button pauseButton;     // opens it: for players without keys
         private List<VisualElement> pauseItemElements = new List<VisualElement>();
 
         // RETRY and MAIN MENU
@@ -126,6 +128,7 @@ namespace Nightflow.UI
                 mainMenuOverlay.RegisterCallback<GeometryChangedEvent>(change => FitTitle(change.newRect.width));
             }
             pressStartText = root.Q<Label>("press-start-text");
+            pressStartWords = pressStartText?.text;
             mainMenuItems = root.Q<VisualElement>("main-menu-items");
             if (mainMenuItems != null)
             {
@@ -154,6 +157,10 @@ namespace Nightflow.UI
 
         private void SetupButtons()
         {
+            // On the screen while the player drives with their fingers
+            pauseButton = root.Q<Button>("touch-pause");
+            if (pauseButton != null) pauseButton.clicked += () => Pause(false);
+
             // Pause menu buttons
             var resumeButton = root.Q<Button>("resume-button");
             var restartButtonPause = root.Q<Button>("restart-button");
@@ -393,6 +400,20 @@ namespace Nightflow.UI
         }
 
         /// <summary>
+        /// How many buttons further the keys lead in the main menu, the pause menu and the crash
+        /// summary. On a phone held sideways these stand in rows of two (NightflowTouch.uss): the
+        /// one below is two further, and left and right stay in the row.
+        /// </summary>
+        private int StepsFrom(int selected, in MenuKeys keys)
+        {
+            if (!root.ClassListContains("short"))
+                return keys.Step;
+
+            bool inTheRow = keys.Side == (selected % 2 == 0 ? 1 : -1);
+            return 2 * keys.Step + (inTheRow ? keys.Side : 0);
+        }
+
+        /// <summary>
         /// One frame of the pause menu. RESUME is selected first, so Enter alone goes
         /// back to the run. Down leads round to it again, but up stops there: W and
         /// the stick are the gas as well, and whoever is on it again when they press
@@ -412,7 +433,7 @@ namespace Nightflow.UI
                 return;
             }
 
-            int next = Mathf.Max(selectedPauseItem + keys.Step, 0) % MenuItemCount;
+            int next = Mathf.Max(selectedPauseItem + StepsFrom(selectedPauseItem, keys), 0) % MenuItemCount;
             if (next != selectedPauseItem)
             {
                 Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
@@ -452,7 +473,7 @@ namespace Nightflow.UI
                 return;
             }
 
-            int next = Mathf.Clamp(selectedGameOverItem + keys.Step, 0, gameOverItemElements.Count - 1);
+            int next = Mathf.Clamp(selectedGameOverItem + StepsFrom(selectedGameOverItem, keys), 0, gameOverItemElements.Count - 1);
             if (next != selectedGameOverItem)
                 Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
 
@@ -511,7 +532,7 @@ namespace Nightflow.UI
         }
 
         /// <summary>
-        /// After the first key or click. MenuNavigationSystem opens the list for the next
+        /// After the first key, click or tap. MenuNavigationSystem opens the list for the next
         /// frame. By then the press of a click has been handed out: it must not also reach
         /// the item that appears under it, and its release alone does nothing there.
         /// </summary>
@@ -538,7 +559,8 @@ namespace Nightflow.UI
             {
                 bool anyInput = UnityEngine.Input.anyKeyDown ||
                                 UnityEngine.Input.GetMouseButtonDown(0) ||
-                                UnityEngine.Input.GetMouseButtonDown(1);
+                                UnityEngine.Input.GetMouseButtonDown(1) ||
+                                (InputBindingManager.Instance != null && InputBindingManager.Instance.Touch.FingerCameDown);
 
                 if (anyInput)
                     LeavePressStart(mainMenuEntity);
@@ -551,9 +573,10 @@ namespace Nightflow.UI
                     ? Mathf.Min(mainMenuState.ItemCount, MenuItemCount)
                     : MenuItemCount;
 
-                if (keys.Step != 0)
+                int steps = StepsFrom(mainMenuState.SelectedIndex, keys);
+                if (steps != 0)
                 {
-                    mainMenuState.SelectedIndex = (mainMenuState.SelectedIndex + keys.Step + itemCount) % itemCount;
+                    mainMenuState.SelectedIndex = (mainMenuState.SelectedIndex + steps + itemCount) % itemCount;
                     entityManager.SetComponentData(mainMenuEntity, mainMenuState);
                 }
 
@@ -594,8 +617,11 @@ namespace Nightflow.UI
             ShowOverlay(pauseOverlay, open == MenuState.Pause);
             ShowOverlay(gameOverOverlay, summary);
 
-            // These two reach over the middle of the display
+            // These two reach over the middle of the display, and on a phone each of them over all of it
             hudRoot?.EnableInClassList("covered", open == MenuState.Leaderboard || open == MenuState.Settings);
+            hudRoot?.EnableInClassList("behind-menu", open != MenuState.None || summary);
+            pauseButton?.EnableInClassList("waiting", gameState.PauseCooldown > 0f);
+            pauseButton?.EnableInClassList("queued", gameState.PauseRequested);
 
             if (open == MenuState.MainMenu)
             {
@@ -648,6 +674,8 @@ namespace Nightflow.UI
             // PRESS START blinks in the place of the list. Both always keep their room,
             // or the menu would change its size whenever one of them comes or goes
             pressStartText?.EnableInClassList("invisible", !state.ShowPressStart);
+            if (pressStartText != null)
+                pressStartText.text = InputBindingManager.IsTouchUsed ? "TAP TO START" : pressStartWords;
             mainMenuItems?.EnableInClassList("invisible", !state.ShowMainMenuItems);
 
             ShowSelected(menuItemElements, state.MainMenuSelection);
@@ -742,6 +770,33 @@ namespace Nightflow.UI
                 fadeOverlay.RemoveFromClassList("active");
                 fadeOverlay.AddToClassList("hidden");
             }
+        }
+
+        /// <summary>
+        /// The player is in another app, or turns the phone: nobody has a finger on the arrows. Then
+        /// the run stops, also right after the last pause. The autopilot goes on, and so do players
+        /// with keys, a gamepad or a wheel, whose hands stay where they are.
+        /// </summary>
+        public void PauseUnattended(in UIState state)
+        {
+            if (InputBindingManager.IsTouchUsed && !state.AutopilotActive)
+                Pause(atOnce: true);
+        }
+
+        /// <summary>Opens the pause menu, if there is a run to pause.</summary>
+        private void Pause(bool atOnce)
+        {
+            var gameStateQuery = entityManager.CreateEntityQuery(typeof(Components.GameState));
+            if (!gameStateQuery.IsEmpty)
+            {
+                var gameState = gameStateQuery.GetSingleton<Components.GameState>();
+                if (atOnce)
+                    gameState.PauseCooldown = 0f;
+                // Else it would also close the pause menu
+                if (gameState.CurrentMenu == MenuState.None && ScreenFlowSystem.TryTogglePause(ref gameState))
+                    gameStateQuery.SetSingleton(gameState);
+            }
+            gameStateQuery.Dispose();
         }
 
         #region Button Callbacks

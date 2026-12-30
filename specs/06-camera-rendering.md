@@ -28,6 +28,7 @@
 | Drift Whip | Extra rotational follow during drift |
 | Motion Blur | Speed^2 intensity scaling on SpeedFeel |
 | Look Ahead | Forward offset based on speed (max 15m) |
+| Narrow Windows | The FOV is for the height. In windows narrower than 3:5, such as a phone held upright, it gets larger, so that the view stays as wide as in one of 3:5 and shows the lanes beside the car (`CameraSyncBridge.FieldOfView`) |
 | Reset Cut | Whenever the car is reset under the black (after a crash, RESTART from the pause menu, leaving a run for the main menu), the camera cuts straight to its chase position |
 
 ### Impact & Feedback

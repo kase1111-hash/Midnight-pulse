@@ -33,6 +33,9 @@ namespace Nightflow.Input
         private SteeringKeys steeringKeys;
         private MenuStick menuStick;
 
+        /// <summary>The driving buttons on the screen. They do nothing in menus.</summary>
+        public TouchControls Touch { get; } = new TouchControls();
+
         // Rebinding state
         private bool isRebinding;
         private InputAction rebindingAction;
@@ -44,6 +47,7 @@ namespace Nightflow.Input
         // Input detection
         private float lastKeyboardInputTime;
         private float lastGamepadInputTime;
+        private float lastTouchInputTime;
         private const float InputModeSwapDelay = 0.5f;
         private const float GamepadAxisThreshold = 0.2f;
 
@@ -77,6 +81,12 @@ namespace Nightflow.Input
             Instance = this;
             DontDestroyOnLoad(gameObject);
 
+            // Fingers would move a mouse as well, which stays where they have been: the button
+            // tapped last would look as if the mouse was still over it
+            UnityEngine.Input.simulateMouseWithTouches = false;
+            if (TouchScreen.IsMainInput)
+                detectedInputMode = InputMode.Touch;
+
             InitializeBindings();
         }
 
@@ -102,6 +112,7 @@ namespace Nightflow.Input
         private void Update()
         {
             GamepadButtons.Poll();
+            Touch.Read();
             if (IsKeyboardMovingAxes())
                 menuStick.Skip();   // else a stick still pushed would count again once the key is up
             else
@@ -147,29 +158,48 @@ namespace Nightflow.Input
                 lastGamepadInputTime = Time.unscaledTime;
             }
 
-            // Switch mode based on most recent input
-            InputMode newMode = detectedInputMode;
+            // Fingers count once they are lifted: the menus have larger buttons for them, and
+            // the one under the finger must not move away before it is let go
+            if (UnityEngine.Input.touchCount > 0)
+            {
+                lastTouchInputTime = Time.unscaledTime;
+                return;
+            }
 
-            // Wheel takes priority when connected and active
-            if (lastWheelInputTime > lastKeyboardInputTime + InputModeSwapDelay &&
-                lastWheelInputTime > lastGamepadInputTime + InputModeSwapDelay)
-            {
-                newMode = InputMode.Wheel;
-            }
-            else if (lastGamepadInputTime > lastKeyboardInputTime + InputModeSwapDelay)
-            {
-                newMode = InputMode.Gamepad;
-            }
-            else if (lastKeyboardInputTime > lastGamepadInputTime + InputModeSwapDelay)
-            {
-                newMode = InputMode.Keyboard;
-            }
+            // Nor the one under the mouse
+            if (detectedInputMode == InputMode.Touch &&
+                (UnityEngine.Input.GetMouseButton(0) || UnityEngine.Input.GetMouseButtonUp(0)))
+                return;
+
+            // Switch mode based on most recent input
+            InputMode newMode = NewestInput(lastKeyboardInputTime, lastGamepadInputTime, lastWheelInputTime,
+                lastTouchInputTime, detectedInputMode);
 
             if (newMode != detectedInputMode)
             {
                 detectedInputMode = newMode;
                 OnInputModeChanged?.Invoke(detectedInputMode);
             }
+        }
+
+        /// <summary>
+        /// What the player uses, from the times at which each was used last. What is in use
+        /// stays so until something else has been used clearly later.
+        /// </summary>
+        public static InputMode NewestInput(float keyboard, float gamepad, float wheel, float touch, InputMode inUse)
+        {
+            float sinceTouch = Mathf.Max(keyboard, gamepad, wheel) - touch;
+            if (sinceTouch < -InputModeSwapDelay || (sinceTouch <= InputModeSwapDelay && inUse == InputMode.Touch))
+                return InputMode.Touch;
+
+            // Wheel takes priority when connected and active
+            if (wheel > keyboard + InputModeSwapDelay && wheel > gamepad + InputModeSwapDelay)
+                return InputMode.Wheel;
+            if (gamepad > keyboard + InputModeSwapDelay)
+                return InputMode.Gamepad;
+            if (keyboard > gamepad + InputModeSwapDelay)
+                return InputMode.Keyboard;
+            return inUse;
         }
 
         private bool IsWheelInput()
@@ -231,13 +261,13 @@ namespace Nightflow.Input
         #region Input Queries
 
         /// <summary>
-        /// Check if an action is currently pressed on the keyboard or a gamepad.
-        /// The left stick counts for the menu directions.
+        /// Check if an action is currently pressed on the keyboard, a gamepad or the
+        /// screen. The left stick counts for the menu directions.
         /// </summary>
         public bool IsActionPressed(InputAction action)
         {
             return IsKeyPressed(action) || GamepadButtons.IsHeld(GetGamepadButton(action)) ||
-                   menuStick.IsHeld(action);
+                   menuStick.IsHeld(action) || Touch.IsHeld(action);
         }
 
         /// <summary>
@@ -255,7 +285,7 @@ namespace Nightflow.Input
         /// </summary>
         public float GetActionAxis(InputAction action)
         {
-            if (IsKeyPressed(action))
+            if (IsKeyPressed(action) || Touch.IsHeld(action))
                 return 1f;
 
             float button = GamepadButtons.Value(GetGamepadButton(action));
@@ -327,7 +357,7 @@ namespace Nightflow.Input
 
             // Also check raw horizontal axis for analog input
             float analogSteer = 0f;
-            if (detectedInputMode != InputMode.Keyboard)
+            if (detectedInputMode != InputMode.Keyboard && detectedInputMode != InputMode.Touch)
             {
                 try
                 {
@@ -337,8 +367,8 @@ namespace Nightflow.Input
             }
 
             float digital = steeringKeys.Axis(
-                left, KeyWentDown(InputAction.SteerLeft),
-                right, KeyWentDown(InputAction.SteerRight));
+                left, KeyWentDown(InputAction.SteerLeft) || Touch.WentDown(InputAction.SteerLeft),
+                right, KeyWentDown(InputAction.SteerRight) || Touch.WentDown(InputAction.SteerRight));
             return Mathf.Abs(analogSteer) > Mathf.Abs(digital) ? analogSteer : digital;
         }
 
@@ -424,6 +454,11 @@ namespace Nightflow.Input
 
         private void UpdateRebinding()
         {
+            // The finger that asked for a new key is no longer the last thing used: the list of
+            // keys has to stay
+            if (UnityEngine.Input.anyKeyDown)
+                lastTouchInputTime = 0f;
+
             if (RebindTimeRemaining <= 0f)
             {
                 CancelRebinding();
@@ -569,6 +604,9 @@ namespace Nightflow.Input
 
         public InputMode CurrentInputMode => currentInputMode;
         public InputMode DetectedInputMode => detectedInputMode;
+
+        /// <summary>Whether the player uses the screen, not keys or a controller.</summary>
+        public static bool IsTouchUsed => Instance != null && Instance.detectedInputMode == InputMode.Touch;
         public bool IsRebinding => isRebinding;
         public InputAction RebindingAction => rebindingAction;
         public float RebindTimeRemaining => rebindStart + RebindTimeout - Time.unscaledTime;

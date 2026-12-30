@@ -93,7 +93,7 @@ Installer/
 
 ## Browser Build (WebGL 2)
 
-Runs in current desktop versions of Chrome, Edge, Firefox and Safari. A keyboard or a gamepad is needed; there are no touch controls.
+Runs in current versions of Chrome, Edge, Firefox and Safari: on computers with a keyboard or a gamepad, on phones and tablets with buttons on the screen. The touch controls have been tested with emulated phones in Chromium, not yet on real ones. If the game stutters on a phone, a lower *QUALITY* in its display settings helps.
 
 **Prerequisites:** Unity 2022.3 LTS with the **WebGL Build Support** module and an activated licence. No Unity project is needed: the script generates one in `.webgl-project/` from `src/`, `build/webgl/Packages/manifest.json` and the page template in `build/webgl/WebGLTemplates/`, then creates the scene, configs and URP settings itself (`src/Editor/NightflowWebGLBuild.cs`).
 
@@ -129,7 +129,7 @@ Any static host works; no special response headers are needed. Saves and setting
 ### What differs in the browser
 
 - Escape leaves full screen, so **P** pauses. Backspace goes back in menus
-- There is no Quit entry, no resolution, full-screen or V-Sync setting (the page has a full-screen button, and a browser always waits for the screen), and no steering-wheel force feedback
+- There is no Quit entry, no resolution, full-screen or V-Sync setting (the page has a full-screen button for the mouse, phones start in full screen where the browser allows it, and a browser always waits for the screen), and no steering-wheel force feedback
 - Gamepads vibrate where the browser supports it (Chrome, Edge, Safari)
 - Sound starts after the first click or key press, and stops while the tab is hidden
 
@@ -148,7 +148,7 @@ The build compiles a Unity DOTS project with the following structure:
 | `src/Audio/` | Mix, sound bank and the synthesizer for every sound (`Synth/`) |
 | `src/Config/` | Game configuration |
 
-Total: **191 C# source files**, plus tests and editor scripts
+Total: **195 C# source files**, plus tests and editor scripts
 
 ## Customizing the Installer
 

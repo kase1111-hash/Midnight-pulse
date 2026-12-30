@@ -201,7 +201,8 @@ namespace Nightflow.UI
 
             // UI Toolkit adds the list of a drop-down to the panel, outside the HUD document and its style sheet
             VisualElement panel = root.panel.visualTree;
-            panel.styleSheets.Add(root.styleSheets[0]);
+            for (int i = 0; i < root.styleSheets.count; i++)
+                panel.styleSheets.Add(root.styleSheets[i]);
             // RowSelection does not hear what is chosen there. Wherever the mouse is let go, that is the marked entry
             panel.RegisterCallback<PointerUpEvent>(_ =>
             {

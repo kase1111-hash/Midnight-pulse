@@ -28,7 +28,24 @@
 - So far there is one, `MULTIPLIER UP!`, when the rounded multiplier jumps up; at high speed that happens every few seconds. It comes without the number: the live one is right above it
 - Below the multiplier there is always room for one pop-up, so the driving hint does not move when one comes or goes
 - When the rounded multiplier goes up, its number turns white and grows by a fifth for 0.35 s. A hit turns the damage box red with a white frame for 0.3 s, then it fades back. Both are a `flash` class that the controller sets for that long; the sheet does the rest with transitions, because Unity ignores `@keyframes`
-- The web page's *Full screen* button is in the bottom right corner, where the HUD shows nothing. In narrow windows the lines at the bottom reach into it, so it sits above them there
+- The web page's *Full screen* button is in the bottom right corner, where the HUD shows nothing. In narrow windows the lines at the bottom reach into it, so it sits above them there. It only shows while a mouse moves
+
+### Phones and tablets
+Where a finger is the main pointer of the device (`TouchScreen.IsMainInput`), or on any screen while it is used with fingers, `PhoneLayout` makes the display larger and `NightflowTouch.uss` arranges it for the window.
+
+- The display is 860 units high in every other window. Here a unit is at least 0.8 CSS pixels, which makes the smallest letters 11 pixels high and the smallest buttons 45. So a small window held sideways has fewer units: 425 on a phone of 750x340. A phone held upright should be about 480 units wide, which makes it up to about 1,100 high. Only in windows smaller than 640x288 (sideways) or 320x392 (upright) everything gets smaller still, because the arrangements need that many units
+- Classes on the document and on the panel, for the open list of a drop-down: `handheld`, and in small windows `small` with `short` (sideways) or `narrow` (upright, and windows that are hardly wider than high: half of an upright screen beside another app). `touch` is set while the player uses fingers, not keys or a controller
+- In small windows the display stands above the horizon: score, damage, distance and speed in one or two lines at the top; warning, hint and autopilot below them. In upright windows less than about 500 pixels high, such as half of a phone screen, hint and autopilot sign end a little below it. `BOOST`, the lane and the word DISTANCE are left out, and while a siren comes from behind, its own sign replaces the warning: in the same line on a phone held upright, at the lower edge on one held sideways
+- Behind menus and the crash summary, the display is not shown at all
+- In small windows the buttons of the settings (APPLY, BACK) and of the high scores (BACK) are in the top right corner. Held sideways, menus have two buttons side by side, the high scores two columns, and the settings two in a row. Keys and controllers follow the buttons of these menus: down leads to the one below, right to the one beside (the settings stay a list for them, see Keys in Menus). For fingers no page has to be scrolled, except in `narrow` windows less than about 530 pixels high. With keys or a controller, the page with the key bindings has to be on most phones
+- HUD SCALE is not shown in small windows, and for fingers there are no key bindings, deadzone, inversion and vibration in the settings
+
+### Driving buttons
+- An arrow in each lower corner, BRAKE above the left one and GAS above the right one. DRIFT is beside the brake, or above it on a phone held upright, and only there while the handbrake makes the car drift (below 130 km/h, and until 137 like its hint). What fingers do with them: [spec 02](02-vehicle-systems.md), Touch Controls
+- They stand beside the car in every window and are nearly transparent. The one that is held gets a white border
+- They are only there while the player can drive: not in menus, not after a crash
+- The pause button reaches into its corner, so it can be hit without looking. It is dim during the cooldown, and stays lit while a pause is held (`PAUSE QUEUED`)
+- The run pauses by itself when the page is hidden or loses the focus (a call, another app, a locked phone, the address bar of the browser) or the phone is turned, also during the cooldown
 
 ---
 
@@ -60,7 +77,7 @@
 - Instant state changes
 
 ### Title Screen
-- `PRESS START` blinks until the first key or click. Then the list takes its place: PLAY, HIGH SCORES, SETTINGS, CREDITS and, outside browsers, QUIT
+- `PRESS START` (`TAP TO START` for fingers) blinks until the first key, click or tap. Then the list takes its place: PLAY, HIGH SCORES, SETTINGS, CREDITS and, outside browsers, QUIT
 - The menu never changes its size. The list has its room from the start, and `PRESS START` stands in the middle of it. The one that does not show is `invisible`, which keeps its place in the layout, not `hidden`, which takes it out
 - The list opens a frame after the key. By then the press of a click on `PRESS START` has been handed out, so it does not also reach the item that appears under it. The release alone does nothing
 - The title stands on a red pulse line (`PulseLine`) like the one on the start page of the browser version: it spikes between the words, beats calmly before them and races after them. A light runs along it every 3 s
@@ -309,7 +326,7 @@ FPS and frame times are in game time: in the slow motion after a crash, frames l
 
 Changes count from APPLY on; volumes can be heard while the slider moves. BACK and Escape drop them. Key bindings are saved at once.
 
-A click on a drop-down opens its list right below it, in the same style: its text under the text of the drop-down, the check mark of the current choice under the arrow, and the entry under the mouse highlighted like the drop-down itself. UI Toolkit adds the list to the panel, outside the HUD document, so `SettingsUIController.Initialize` attaches the style sheet to the panel as well, and listens there for the choice, which clicks like that of any other setting.
+A click on a drop-down opens its list right below it, in the same style: its text under the text of the drop-down, the check mark of the current choice under the arrow, and the entry under the mouse highlighted like the drop-down itself. UI Toolkit adds the list to the panel, outside the HUD document, so `SettingsUIController.Initialize` attaches the style sheets to the panel as well, and listens there for the choice, which clicks like that of any other setting.
 
 A key's button asks for the new key for 10 s. Escape, Backspace or B on a gamepad cancel. In the first 0.3 s it takes nothing, so a second Enter does not become the new key.
 
@@ -317,14 +334,14 @@ A key's button asks for the new key for 10 s. Escape, Backspace or B on a gamepa
 |-----|----------|
 | Controls | Steering sensitivity and deadzone, invert steering, vibration, key bindings (spec 02) |
 | Audio | Six volumes, mute in background (spec 07) |
-| Display | Quality (spec 06), full screen and V-Sync (not in browsers: the page has a full-screen button, and a browser always waits for the screen), FPS, speedometer, damage indicator, HUD scale |
+| Display | Quality (spec 06), full screen and V-Sync (not in browsers: the page has a full-screen button for the mouse, phones start in full screen where the browser allows it, and a browser always waits for the screen), FPS, speedometer, damage indicator, HUD scale |
 | Gameplay | Speed unit, camera shake and its intensity, motion blur (spec 06), tutorials |
 
 ---
 
 ## Tutorial Hints
 
-`TutorialGuide` shows one hint at a time in the middle, below the multiplier, naming the controls the player really uses (their key bindings, gamepad or wheel).
+`TutorialGuide` shows one hint at a time in the middle, below the multiplier, naming the controls the player really uses (their key bindings, gamepad, wheel or the buttons on the screen).
 
 | Hint | Learned by |
 |------|-----------|

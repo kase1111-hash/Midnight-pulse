@@ -6,6 +6,7 @@ using UnityEngine.UIElements;
 using Unity.Mathematics;
 using System.Collections.Generic;
 using Nightflow.Components;
+using Nightflow.Input;
 using Nightflow.Save;
 
 namespace Nightflow.UI
@@ -370,8 +371,11 @@ namespace Nightflow.UI
             {
                 // With no menu open the first control the player moves takes the
                 // wheel and starts the run, and nothing else on screen says so
-                string text = state.TakeoverNeedsRelease ? "AUTOPILOT - LET GO OF THE CONTROLS FIRST"
-                    : state.TakeoverAllowed ? "AUTOPILOT - ACCELERATE OR STEER TO DRIVE"
+                bool touch = InputBindingManager.IsTouchUsed;
+                string text = state.TakeoverNeedsRelease
+                        ? touch ? "AUTOPILOT\nLIFT YOUR FINGERS FIRST" : "AUTOPILOT - LET GO OF THE CONTROLS FIRST"
+                    : state.TakeoverAllowed
+                        ? touch ? "AUTOPILOT\nTAP LEFT OR RIGHT TO DRIVE" : "AUTOPILOT - ACCELERATE OR STEER TO DRIVE"
                     : "AUTOPILOT";
                 if (text != lastAutopilotText)
                 {
@@ -380,15 +384,13 @@ namespace Nightflow.UI
                 }
             }
 
-            if (boostIndicator != null)
-            {
-                boostIndicator.style.display = state.SpeedTier >= 2 ? DisplayStyle.Flex : DisplayStyle.None;
-            }
+            boostIndicator?.EnableInClassList("hidden", state.SpeedTier < 2);
         }
 
         private void UpdateEmergencyWarnings(float2 direction, float distance)
         {
             bool hasEmergency = distance < 200f && distance > 0f;
+            hudRoot?.EnableInClassList("siren", hasEmergency);
 
             if (!hasEmergency)
             {
@@ -450,7 +452,7 @@ namespace Nightflow.UI
 
             if (warningIndicator != null)
             {
-                warningIndicator.style.display = showWarning ? DisplayStyle.Flex : DisplayStyle.None;
+                warningIndicator.EnableInClassList("hidden", !showWarning);
 
                 if (showWarning && warningText != null)
                 {

@@ -24,7 +24,7 @@ using Nightflow.UI;
 namespace Nightflow.Tests
 {
     [TestFixture]
-    public class MenuTests
+    public partial class MenuTests
     {
         private const float Height = 860f;  // of every window, in the units of the HUD
         private const float FullHd = 1080f / Height;
@@ -971,7 +971,7 @@ namespace Nightflow.Tests
                 int place = row.parent.IndexOf(row);
                 if (place > 0 && row.parent[place - 1] is Label heading)
                     AssertShows(heading, list);
-                Assert.AreEqual(0f, root.Q<ScrollView>("settings-content").horizontalScroller.worldBound.height, "too wide");
+                Assert.Less(root.Q<ScrollView>("settings-content").horizontalScroller.highValue, 0.5f, "too wide");
             }
         }
 

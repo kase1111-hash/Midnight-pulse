@@ -62,6 +62,9 @@ namespace Nightflow.Systems
                 return;
             }
 
+            // The setting is for sticks and wheels: on the screen everybody sees which side is which
+            bool invert = invertSteering && !InputBindingManager.IsTouchUsed;
+
             // Read input from binding manager or fallback to legacy
             float rawSteer = GetSteerInput(bindingManager);
             float rawThrottle = GetThrottleInput(bindingManager);
@@ -70,7 +73,7 @@ namespace Nightflow.Systems
 
             // Apply deadzone and sensitivity curves
             // TODO: Add per-device deadzone profiles — DualSense triggers have different feel than Xbox
-            float processedSteer = ShapeSteer(invertSteering ? -rawSteer : rawSteer,
+            float processedSteer = ShapeSteer(invert ? -rawSteer : rawSteer,
                 steerDeadzone, steerExponent, steerSensitivity);
             float processedThrottle = ApplyDeadzone(rawThrottle, triggerDeadzone);
             float processedBrake = ApplyDeadzone(rawBrake, triggerDeadzone);

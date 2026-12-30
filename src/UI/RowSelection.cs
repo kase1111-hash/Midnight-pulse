@@ -196,9 +196,9 @@ namespace Nightflow.UI
             if (target == tabs || target == buttons)
                 return;     // they always show
 
-            // With the heading above it
+            // With the heading above it. One that is left out has its place at the top of the page
             int place = target.parent.IndexOf(target);
-            if (place > 0 && target.parent[place - 1] is Label heading)
+            if (place > 0 && target.parent[place - 1] is Label heading && heading.resolvedStyle.display != DisplayStyle.None)
                 pages.ScrollTo(heading);
             pages.ScrollTo(target);
         }

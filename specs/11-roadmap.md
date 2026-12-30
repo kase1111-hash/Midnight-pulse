@@ -113,7 +113,7 @@ The ECS architecture supports clean upgrades:
 
 | Metric | Count |
 |--------|-------|
-| C# Files | 191 |
+| C# Files | 195 |
 | Component Files | 21 |
 | Component Types | 60+ |
 | Systems | 70+ |
@@ -166,7 +166,7 @@ The ECS architecture supports clean upgrades:
 ### Platform Expansion
 - Console controller profiles
 - Steam Deck verification
-- Mobile consideration (simplified visuals)
+- Mobile consideration (simplified visuals; the browser version already has touch controls)
 
 ### Content Expansion
 - Additional vehicle types

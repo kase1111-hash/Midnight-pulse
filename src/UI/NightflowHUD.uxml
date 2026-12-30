@@ -3,6 +3,7 @@
          xsi="http://www.w3.org/2001/XMLSchema-instance"
          schemaLocation="UnityEngine.UIElements UIElements.xsd">
     <ui:Style src="NightflowHUD.uss" />
+    <ui:Style src="NightflowTouch.uss" />
 
     <!-- Performance Stats (SHOW FPS setting): one line across the top edge. The HUD begins below
          it, so it cannot cover a display. The least important values are at the end, which has
@@ -247,6 +248,40 @@
             <ui:Label text="EMERGENCY" class="arrow-label" />
         </ui:VisualElement>
 
+        <!-- The driving buttons, for players without keys (TouchController). Only drawn: TouchControls
+             reads the fingers, because a car cannot wait for the event system, nor for one finger -->
+        <ui:VisualElement name="touch-controls" picking-mode="Ignore" class="touch-controls hidden">
+            <ui:VisualElement picking-mode="Ignore" class="touch-side left">
+                <ui:VisualElement picking-mode="Ignore" class="touch-pedals">
+                    <ui:VisualElement name="touch-brake" picking-mode="Ignore" class="touch-button brake">
+                        <ui:Label text="BRAKE" picking-mode="Ignore" class="touch-label" />
+                    </ui:VisualElement>
+                    <ui:VisualElement name="touch-handbrake" picking-mode="Ignore" class="touch-button drift">
+                        <ui:Label text="DRIFT" picking-mode="Ignore" class="touch-label" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement name="touch-left" picking-mode="Ignore" class="touch-button steer">
+                    <ui:VisualElement picking-mode="Ignore" class="touch-arrow left" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement picking-mode="Ignore" class="touch-side right">
+                <ui:VisualElement picking-mode="Ignore" class="touch-pedals">
+                    <ui:VisualElement name="touch-gas" picking-mode="Ignore" class="touch-button gas">
+                        <ui:Label text="GAS" picking-mode="Ignore" class="touch-label" />
+                    </ui:VisualElement>
+                </ui:VisualElement>
+                <ui:VisualElement name="touch-right" picking-mode="Ignore" class="touch-button steer">
+                    <ui:VisualElement picking-mode="Ignore" class="touch-arrow right" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Button name="touch-pause" class="touch-pause">
+                <ui:VisualElement picking-mode="Ignore" class="pause-box">
+                    <ui:VisualElement picking-mode="Ignore" class="pause-bar" />
+                    <ui:VisualElement picking-mode="Ignore" class="pause-bar" />
+                </ui:VisualElement>
+            </ui:Button>
+        </ui:VisualElement>
+
     </ui:VisualElement>
 
     <!-- Main Menu Overlay -->
@@ -271,7 +306,7 @@
             </ui:VisualElement>
 
             <!-- Default controls, for players who arrive without a manual -->
-            <ui:VisualElement name="menu-hints" class="menu-hints">
+            <ui:VisualElement name="menu-hints" class="menu-hints for-keys">
                 <ui:VisualElement class="hint-item">
                     <ui:Label text="W / UP" class="hint-key" />
                     <ui:Label text="ACCELERATE" class="hint-action" />
@@ -434,49 +469,72 @@
             </ui:VisualElement>
 
             <!-- Settings Content Area -->
-            <ui:ScrollView name="settings-content" class="settings-content">
+            <ui:ScrollView name="settings-content" class="settings-content" horizontal-scroller-visibility="Hidden">
 
                 <!-- Controls Tab -->
                 <ui:VisualElement name="controls-tab-content" class="tab-content">
-                    <ui:Label text="KEYBOARD BINDINGS" class="settings-section-title" />
+                    <!-- Those who play with their fingers see this in place of the keys -->
+                    <ui:Label text="BUTTONS ON THE SCREEN" class="settings-section-title for-fingers" />
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="CHANGE LANE" class="settings-label" />
+                        <ui:Label text="TAP LEFT OR RIGHT" class="settings-value" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="MORE LANES" class="settings-label" />
+                        <ui:Label text="KEEP HOLDING" class="settings-value" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="SPEED UP" class="settings-label" />
+                        <ui:Label text="HOLD GAS" class="settings-value" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="SLOW DOWN" class="settings-label" />
+                        <ui:Label text="HOLD BRAKE" class="settings-value" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="DRIFT WHILE SLOW" class="settings-label" />
+                        <ui:Label text="HOLD DRIFT + STEER" class="settings-value" />
+                    </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-accelerate" class="binding-row">
+                    <ui:Label text="KEYBOARD BINDINGS" class="settings-section-title for-keys" />
+
+                    <ui:VisualElement name="binding-accelerate" class="binding-row for-keys">
                         <ui:Label text="ACCELERATE" class="binding-label" />
                         <ui:Button name="bind-accelerate-primary" text="W" class="binding-key" />
                         <ui:Button name="bind-accelerate-alt" text="UP" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-brake" class="binding-row">
+                    <ui:VisualElement name="binding-brake" class="binding-row for-keys">
                         <ui:Label text="BRAKE" class="binding-label" />
                         <ui:Button name="bind-brake-primary" text="S" class="binding-key" />
                         <ui:Button name="bind-brake-alt" text="DOWN" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-steer-left" class="binding-row">
+                    <ui:VisualElement name="binding-steer-left" class="binding-row for-keys">
                         <ui:Label text="STEER LEFT" class="binding-label" />
                         <ui:Button name="bind-steer-left-primary" text="A" class="binding-key" />
                         <ui:Button name="bind-steer-left-alt" text="LEFT" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-steer-right" class="binding-row">
+                    <ui:VisualElement name="binding-steer-right" class="binding-row for-keys">
                         <ui:Label text="STEER RIGHT" class="binding-label" />
                         <ui:Button name="bind-steer-right-primary" text="D" class="binding-key" />
                         <ui:Button name="bind-steer-right-alt" text="RIGHT" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-handbrake" class="binding-row">
+                    <ui:VisualElement name="binding-handbrake" class="binding-row for-keys">
                         <ui:Label text="HANDBRAKE" class="binding-label" />
                         <ui:Button name="bind-handbrake-primary" text="SPACE" class="binding-key" />
                         <ui:Button name="bind-handbrake-alt" text="---" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-pause" class="binding-row">
+                    <ui:VisualElement name="binding-pause" class="binding-row for-keys">
                         <ui:Label text="PAUSE" class="binding-label" />
                         <ui:Button name="bind-pause-primary" text="ESC" class="binding-key" />
                         <ui:Button name="bind-pause-alt" text="P" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:Label text="INPUT OPTIONS" class="settings-section-title" />
+                    <ui:Label text="INPUT OPTIONS" class="settings-section-title minor" />
 
                     <ui:VisualElement name="setting-sensitivity" class="settings-row">
                         <ui:Label text="STEERING SENSITIVITY" class="settings-label" />
@@ -484,18 +542,18 @@
                         <ui:Label name="value-sensitivity" text="1.0" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-deadzone" class="settings-row">
+                    <ui:VisualElement name="setting-deadzone" class="settings-row for-keys">
                         <ui:Label text="STEERING DEADZONE" class="settings-label" />
                         <ui:Slider name="slider-deadzone" low-value="0" high-value="0.5" value="0.1" class="settings-slider" />
                         <ui:Label name="value-deadzone" text="0.10" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-invert" class="settings-row">
+                    <ui:VisualElement name="setting-invert" class="settings-row for-keys">
                         <ui:Label text="INVERT STEERING" class="settings-label" />
                         <ui:Toggle name="toggle-invert-steering" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-vibration" class="settings-row">
+                    <ui:VisualElement name="setting-vibration" class="settings-row for-keys">
                         <ui:Label text="VIBRATION" class="settings-label" />
                         <ui:Toggle name="toggle-vibration" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -543,7 +601,7 @@
                         <ui:Label name="value-interface" text="80%" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:Label text="OPTIONS" class="settings-section-title" />
+                    <ui:Label text="OPTIONS" class="settings-section-title minor" />
 
                     <ui:VisualElement name="setting-mute-bg" class="settings-row">
                         <ui:Label text="MUTE IN BACKGROUND" class="settings-label" />
@@ -553,7 +611,7 @@
 
                 <!-- Display Tab -->
                 <ui:VisualElement name="display-tab-content" class="tab-content hidden">
-                    <ui:Label text="RESOLUTION" class="settings-section-title" />
+                    <ui:Label text="RESOLUTION" class="settings-section-title minor" />
 
                     <ui:VisualElement name="setting-fullscreen" class="settings-row">
                         <ui:Label text="FULLSCREEN" class="settings-label" />

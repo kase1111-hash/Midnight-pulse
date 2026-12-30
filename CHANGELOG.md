@@ -11,6 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+#### Touch Controls
+- The browser version can be played on phones and tablets, with fingers alone: start, drive, pause, retry and every menu. Before, it needed keys or a controller
+- An arrow for each thumb steers: a tap is one lane, holding goes on. **GAS** is above the right arrow, **BRAKE** above the left one, and **DRIFT** appears beside the brake while the car is slow enough for it. The pause button is in the top right corner
+- Nobody has to hit an arrow exactly: a finger in the lower part of the screen steers to its side. It can slide up on to **GAS** and back, but it never brakes by sliding (`TouchControls`, `TouchControlsTests`)
+- The display and all menus are arranged for small screens, sideways and upright (`PhoneLayout`, `NightflowTouch.uss`). Letters are at least 11 pixels high, buttons at least 44, and nothing lies over the car. `MenuTests.Phones.cs` checks that in 18 window sizes from 320x480 to 1366x1024, and in four smaller ones, such as half a screen beside another app, with smaller letters
+- Hints, settings and start page name the buttons on the screen. Whoever goes on with a key or a controller gets those named, and the buttons are gone
+- A call, another app, the address bar of the browser or turning the phone pauses the run
+- On a phone held upright the camera shows the lanes beside the car, too. Before, the car filled half of the screen
+- Where the browser allows it, the game starts in full screen on phones, and goes back to it after a visit to another app. An iPhone does not
+
 #### Start Screen
 - The web page opens on a picture of the game instead of an empty road. The title stands on a red pulse line, like on a heart monitor, that spikes between its words. Below it the player's car drives towards the city's skyline, and an ambulance with flashing lights overtakes
 - While the game loads, a bar fills in the place of the button, the road lights up towards the horizon, and the heart beats faster. **Start driving** moves into the picture while it fades to the game

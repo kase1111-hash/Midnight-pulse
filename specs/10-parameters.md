@@ -162,6 +162,7 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 |-----------|-------|
 | Base FOV | 55 degrees |
 | Max FOV (asymptote) | 95 degrees (+5 drifting) |
+| Narrowest view | 0.6 (width by height; in narrower windows the FOV grows) |
 | Base Height | 3 m |
 | Base Distance | 8 m |
 | Speed Height Bonus | 1.5 m |
@@ -393,6 +394,10 @@ Speed-driven values follow `SpeedFeel(v) = 1 − exp(−max(0, v − 12) / 50)` 
 | Crash flash hold duration | 0.08 s |
 | Crash flash fade-out | 0.4 s |
 | Pause cooldown | 5 s |
+| Unit of the display | window height / 860; on touch screens at most window width / 480, but at least 0.8 CSS px, less only in windows smaller than 640x288 sideways or 320x392 upright |
+| Smallest letters / buttons on touch screens | 14 / 56 units (11 / 45 CSS px) |
+| Touch: steering area | lower 60% of the window |
+| Touch: pedals take fingers beside them | up to 24 units |
 
 ---
 
