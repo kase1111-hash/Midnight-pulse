@@ -154,14 +154,17 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - The main menu's items moved by two pixels with every step, because the selected one was higher. All have the same height now
 - After a crash, the keys never reached MAIN MENU. Down selects it now, and the summary waits for as long as it is selected
 - Nor did they reach BACK in the mode selection. Up and down lead from the modes to START and BACK now, and to the modes again. The mode that is selected has the white border, and Enter still starts it right away
+- The mode selection opened on NIGHTFLOW after every start of the game, and every reload of the page. It opens on the mode that was played last now
 - If **Enter** and a steering key fell into the same slow frame, the run started in the mode next to the one that was selected
 - Braking or steering closed the crash summary. Only the gas does now, so the way to MAIN MENU no longer closes it
 - Rebinding: pressing Enter twice quickly made Enter the new key. The question for a new key takes none in its first 0.3 s, and Backspace and the gamepad's B cancel it like Escape
 - From six saved runs on, the high scores were higher than the window, and everything in them was squashed. Ten runs fit now
 - A filter with fewer runs made the high scores smaller, so that the filters moved away from under the mouse. The screen keeps its size now
 - The high scores' REDLINE filter could not be read while it was open
+- The main menu called the high scores LEADERBOARD. They have one name now
 - The settings' drop-downs were too low for their text: "High" lost the lower part of its g. They have one frame now instead of two, one inside the other
 - The lists that a click opens under QUALITY, HUD SCALE and SPEED UNIT had Unity's own look: almost white, with a blue bar under the mouse. They look like the rest of the settings now
+- In such an open list the first arrow key jumped to the top or the bottom entry, wherever the current choice was. It goes on from that choice now
 - On the way from one menu to another, one frame showed neither of them, or both: a flicker wherever the game runs slowly. `MenuController` switches all windows in one place now, and in the same frame
 - MAIN MENU opens the main menu while the screen is still black. A second Enter, or a double click, pressed what stood there before anybody could see it. Nothing can be pressed there now until the menu can be seen
 - A click in the settings or the high scores is heard now, like the keys

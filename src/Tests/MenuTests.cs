@@ -512,6 +512,18 @@ namespace Nightflow.Tests
             Assert.AreEqual(MenuState.MainMenu, Game.CurrentMenu, "nothing was pressed");
         }
 
+        /// <summary>LEADERBOARD led to HIGH SCORES.</summary>
+        [Test]
+        public void Main_ItemsAreNamedLikeTheirScreens([Values(1, 2, 3)] int item)
+        {
+            OpenMainMenu(item);
+            NextFrame(confirm: true);
+            NextFrame();
+            var title = root.Q(WindowsOnScreen().Single()).Q<Label>();
+            Assert.AreNotEqual(MenuState.MainMenu, Game.CurrentMenu);
+            Assert.AreEqual(title.text, root.Q<Button>($"menu-item-{item}").text);
+        }
+
         /// <summary>Browsers keep Escape for leaving full screen, so Backspace has to lead back as well.</summary>
         [Test]
         public void Main_EnterOpensEveryScreen_AndEscapeOrBackspaceLeadsBack([Values(0, 1, 2, 3)] int item, [Values] bool escape)
@@ -1410,6 +1422,83 @@ namespace Nightflow.Tests
             CollectionAssert.AreEqual(new[] { name }, Selected());
         }
 
+        /// <summary>
+        /// The first step led to the top or the bottom, wherever the choice was. Before it nothing is
+        /// marked: the mouse button that opened the list would choose that when it is let go.
+        /// </summary>
+        [Test]
+        public void Settings_StepsInAList_GoOnFromTheChoice([ValueSource(nameof(Dropdowns))] string name, [Values(1, -1)] int step)
+        {
+            var field = OpenSetting<DropdownField>(name);
+            int last = field.choices.Count - 1;
+            for (int choice = 0; choice <= last; choice++)
+            {
+                field.index = choice;
+                List<VisualElement> entries = Entries(OpenList(field));
+                CollectionAssert.IsEmpty(Marked(entries));
+                for (int i = 1; i <= last + 1; i++)
+                {
+                    StepInList(step);
+                    CollectionAssert.AreEqual(new[] { Mathf.Clamp(choice + i * step, 0, last) }, Marked(entries));
+                }
+                SendToList(NavigationSubmitEvent.GetPooled());
+                Assert.AreEqual(step > 0 ? last : 0, field.index);
+            }
+        }
+
+        [Test]
+        public void Settings_StepsInAList_GoOnFromTheMouse([Values(1, -1)] int step)
+        {
+            var field = OpenSetting<DropdownField>("dropdown-quality");
+            field.index = 3;
+            List<VisualElement> entries = Entries(OpenList(field));
+            PointAt(entries[1].worldBound.center);
+            StepInList(step);
+            CollectionAssert.AreEqual(new[] { 1 + step }, Marked(entries));
+        }
+
+        /// <summary>
+        /// In the frame in which a list opens, the keys are not for it yet. One that was held down in it
+        /// led to more and more steps, and the game never came out of that frame.
+        /// </summary>
+        [Test]
+        public void Settings_KeyInTheFrameInWhichAListOpens_IsNotForIt([ValueSource(nameof(Dropdowns))] string name, [Values(1, -1)] int step)
+        {
+            var field = OpenSetting<DropdownField>(name);
+            field.index = step > 0 ? 0 : field.choices.Count - 1;   // one step too many is enough to notice, and comes to an end
+            List<VisualElement> entries = Entries(OpenList(field));
+            using (NavigationMoveEvent key = NavigationMoveEvent.GetPooled(new Vector2(0f, -step)))
+            {
+                key.target = root.panel.visualTree;
+                key.target.SendEvent(key);
+            }
+            CollectionAssert.IsEmpty(Marked(entries));
+
+            StepInList(step);
+            CollectionAssert.AreEqual(new[] { field.index + step }, Marked(entries));
+        }
+
+        /// <summary>Unity marks nothing in a list in which every entry is disabled. Every step would lead to more of them there.</summary>
+        [Test]
+        public void Settings_StepsInAList_DoNotLeadToMoreOfThem()
+        {
+            var field = OpenSetting<DropdownField>("dropdown-quality");
+            field.index = 0;    // to one more each, which ends at Unity's limit of 500. With any other choice it would never end
+            Entries(OpenList(field)).ForEach(entry => entry.SetEnabled(false));
+            int steps = 0;
+            root.panel.visualTree.RegisterCallback<NavigationMoveEvent>(_ => steps++, TrickleDown.TrickleDown);
+            StepInList(1);
+            Assert.AreEqual(2, steps, "the key, and the one that goes on from the choice");
+        }
+
+        private void StepInList(int step) => SendToList(NavigationMoveEvent.GetPooled(new Vector2(0f, -step)));
+
+        private int[] Marked(List<VisualElement> entries)
+        {
+            At(Vector2.zero);
+            return Enumerable.Range(0, entries.Count).Where(i => entries[i].resolvedStyle.backgroundColor.a > 0f).ToArray();
+        }
+
         /// <summary>After a turn of the mouse wheel nobody could see what Enter would press.</summary>
         [Test]
         public void Settings_KeysOnlyShowWhatTheWheelHasHidden()
@@ -1654,6 +1743,62 @@ namespace Nightflow.Tests
             AssertModes(3, "mode-freeflow");
         }
 
+        /// <summary>They opened on NIGHTFLOW after every start of the game, and every reload of the page.</summary>
+        [TestCase(0, 0)]
+        [TestCase(1, 1)]
+        [TestCase(2, 2)]
+        [TestCase(3, 3)]
+        [TestCase(9, 3)]    // saved by a later version
+        public void Modes_OpenOnTheOneThatWasPlayedLast(int saved, int mode)
+        {
+            var data = new Save.NightflowSaveData();
+            data.Settings.Gameplay.LastPlayedMode = (Save.GameMode)saved;
+            HaveSaved(JsonUtility.FromJson<Save.NightflowSaveData>(JsonUtility.ToJson(data)));
+            typeof(Save.SaveManager).GetMethod("ValidateSaveData", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(saves, null);
+
+            OpenModes();
+            AssertModes(mode, Modes[mode]);
+            NextFrame(side: 1);
+            AssertModes((mode + 1) % 4, Modes[(mode + 1) % 4]);
+            NextFrame(side: -1);
+            NextFrame(confirm: true);
+            Assert.AreEqual((GameMode)mode, ModeOfTheRun);
+        }
+
+        /// <summary>The page can be closed at any time, so this does not wait for the next regular save.</summary>
+        [Test]
+        public void Modes_StartSavesTheModeAtOnce_ButOnlyAnotherOne([Values(1, 2, 3)] int mode)
+        {
+            HaveSaved(new Save.NightflowSaveData());
+            Save.GameplaySettings gameplay = saves.GetSettings().Gameplay;
+            OpenModes();
+            for (int i = 0; i < mode; i++)
+                NextFrame(side: 1);
+            NextFrame(escape: true);
+            Assert.AreEqual(Save.GameMode.Nightflow, gameplay.LastPlayedMode, "nothing was played");
+            Assert.IsFalse(SavesNow());
+
+            OpenAgain(MenuState.ModeSelect);
+            NextFrame(confirm: true);
+            Assert.AreEqual(ModeOfTheRun.ToString(), gameplay.LastPlayedMode.ToString());
+            Assert.AreEqual((GameMode)mode, ModeOfTheRun);
+            Assert.IsTrue(SavesNow());
+
+            OpenAgain(MenuState.ModeSelect);
+            NextFrame(confirm: true);
+            Assert.IsFalse(SavesNow());
+        }
+
+        /// <summary>Whether the next update of the SaveManager would write the file. It does not come in a test, so this takes its place.</summary>
+        private bool SavesNow()
+        {
+            FieldInfo Field(string name) => typeof(Save.SaveManager).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+            bool now = (bool)Field("isDirty").GetValue(saves) && (float)Field("autoSaveTimer").GetValue(saves) >= (float)Field("autoSaveInterval").GetValue(saves);
+            Field("isDirty").SetValue(saves, false);
+            Field("autoSaveTimer").SetValue(saves, 0f);
+            return now;
+        }
+
         #endregion
 
         #region High Scores and Credits
@@ -1673,7 +1818,15 @@ namespace Nightflow.Tests
             NextFrame();
         }
 
-        /// <summary>The runs on this machine. The game does not start this SaveManager, so it leaves the files alone.</summary>
+        /// <summary>What is saved on this machine. The game does not start this SaveManager, so it leaves the files alone.</summary>
+        private void HaveSaved(Save.NightflowSaveData data)
+        {
+            if (saves == null)
+                saves = new GameObject("Saves").AddComponent<Save.SaveManager>();
+            SaveManagerInUse.SetValue(null, saves);
+            typeof(Save.SaveManager).GetField("saveData", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(saves, data);
+        }
+
         private void SaveRuns(int nightflow, int redline = 0)
         {
             var runs = new Save.LeaderboardData();
@@ -1682,12 +1835,7 @@ namespace Nightflow.Tests
             for (int i = 0; i < redline; i++)
                 runs.RedlineScores.Add(new Save.HighScoreEntry("ZED", 5 - i, Save.GameMode.Redline));
             runs.AllScores.AddRange(runs.NightflowScores.Concat(runs.RedlineScores));
-
-            if (saves == null)
-                saves = new GameObject("Saves").AddComponent<Save.SaveManager>();
-            SaveManagerInUse.SetValue(null, saves);
-            typeof(Save.SaveManager).GetField("saveData", BindingFlags.Instance | BindingFlags.NonPublic)
-                .SetValue(saves, new Save.NightflowSaveData { Leaderboard = runs });
+            HaveSaved(new Save.NightflowSaveData { Leaderboard = runs });
         }
 
         private List<VisualElement> Runs()
@@ -2142,8 +2290,10 @@ namespace Nightflow.Tests
             }
             else
             {
-                for (int i = 0; i <= choice; i++)
-                    SendToList(NavigationMoveEvent.GetPooled(Vector2.down));
+                for (int i = 0; i < field.choices.Count; i++)
+                    StepInList(-1);
+                for (int i = 0; i < choice; i++)
+                    StepInList(1);
                 CollectionAssert.IsEmpty(Heard(), "not before it is chosen");
                 if (how == "Enter")
                     SendToList(NavigationSubmitEvent.GetPooled());

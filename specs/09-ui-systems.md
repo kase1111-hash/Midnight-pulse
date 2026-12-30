@@ -51,7 +51,7 @@
 - Pause
 - Score Summary
 - Settings
-- Leaderboards
+- High Scores
 - Ghost Select
 
 ### Transitions
@@ -60,7 +60,7 @@
 - Instant state changes
 
 ### Title Screen
-- `PRESS START` blinks until the first key or click. Then the list takes its place: PLAY, LEADERBOARD, SETTINGS, CREDITS and, outside browsers, QUIT
+- `PRESS START` blinks until the first key or click. Then the list takes its place: PLAY, HIGH SCORES, SETTINGS, CREDITS and, outside browsers, QUIT
 - The menu never changes its size. The list has its room from the start, and `PRESS START` stands in the middle of it. The one that does not show is `invisible`, which keeps its place in the layout, not `hidden`, which takes it out
 - The list opens a frame after the key. By then the press of a click on `PRESS START` has been handed out, so it does not also reach the item that appears under it. The release alone does nothing
 - The title stands on a red pulse line (`PulseLine`) like the one on the start page of the browser version: it spikes between the words, beats calmly before them and races after them. A light runs along it every 3 s
@@ -70,11 +70,12 @@
 - In windows too narrow for the title at 72px (less than 920 wide, where the height is 860) it gets smaller, and the line with it
 
 ### Keys in Menus
-- Every menu shows what is selected, with a white border (cyan in the main menu), and Enter, Space or A presses it at once. The high scores and the credits open on BACK, the settings on their tabs, the pause menu on RESUME, the crash summary on RETRY, the mode selection on the mode
+- Every menu shows what is selected, with a white border (cyan in the main menu), and Enter, Space or A presses it at once. The high scores and the credits open on BACK, the settings on their tabs, the pause menu on RESUME, the crash summary on RETRY, the mode selection on the mode that was selected last
 - `MenuController` reads the keys for all menus (`MenuKeys`) and hands them to the one that is open. Nothing in the HUD can take UI Toolkit's own focus: that moves on for as long as a key is down, so with the gas still pressed it would race through a menu, and it hardly shows
 - Arrows, W A S D, the left stick and, in browsers, the D-pad. One press is one step, and a stick has to come back before it counts again (`MenuStick`)
 - The settings and the high scores are screens of rows (`RowSelection`). Up and down lead from row to row, and round. Left and right change what is selected: tabs and filters open at once and go round, a slider goes to the next full 5 % (the sensitivity to the next 0.1) and keeps going while the key is held (`KeyRepeat`), a switch goes on to the right and off to the left, a drop-down takes the neighbour. Enter flips a switch, takes the next choice of a drop-down, asks for a new key, or clicks a button
-- In the mode selection, left and right choose a mode, going round, and Enter starts it. Up and down lead to START and BACK, and to the modes again
+- A click on a drop-down opens Unity's own list. Nothing is marked in it at first, because letting go of the mouse button chooses what is marked. Up and down go on from the entry that the mouse or the keys have marked, and from the current choice as long as there is none
+- In the mode selection, left and right choose a mode, going round, and Enter starts it. Up and down lead to START and BACK, and to the modes again. Starting a mode saves it at once, so that the selection opens on it after a restart of the game or a reload of the page
 - In the settings, the high scores and the mode selection, a click or a tap selects what it is on, so that the keys go on from there. If the mouse wheel has scrolled the selection out of sight, the next Enter, left or right only shows it again, because nobody could know what it would change
 - The selection moves nothing. Borders take their room all the time, the list of the settings has the same height on every tab, and the high scores keep room for as many runs as ALL shows, whatever the filter
 - Every frame shows the window of the open menu and no other. `MenuController.UpdateOverlays` switches all windows and the black cover, after the keys of the frame and by the `GameState`, so there is neither a gap between two menus nor a frame with both

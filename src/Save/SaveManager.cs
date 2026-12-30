@@ -347,6 +347,18 @@ namespace Nightflow.Save
             MarkDirty();
         }
 
+        /// <summary>Remember what the player drives. The mode selection opens on it after the next start of the game.</summary>
+        public void SaveLastPlayedMode(GameMode mode)
+        {
+            GameplaySettings gameplay = GetSettings().Gameplay;
+            if (gameplay.LastPlayedMode == mode)
+                return;
+
+            gameplay.LastPlayedMode = mode;
+            isDirty = true;
+            autoSaveTimer = autoSaveInterval;   // with the next update: a browser tab can be closed at any time
+        }
+
         /// <summary>
         /// Update audio settings specifically.
         /// </summary>
@@ -1232,6 +1244,7 @@ namespace Nightflow.Save
             // --- Gameplay ---
             var gameplay = saveData.Settings.Gameplay;
             gameplay.CameraShakeIntensity = Mathf.Clamp01(gameplay.CameraShakeIntensity);
+            gameplay.LastPlayedMode = (GameMode)Mathf.Clamp((int)gameplay.LastPlayedMode, 0, (int)GameMode.Freeflow);
 
             // --- Leaderboard entries ---
             ValidateHighScoreList(saveData.Leaderboard.AllScores);

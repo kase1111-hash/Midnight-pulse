@@ -53,6 +53,7 @@ namespace Nightflow.UI
 
         // The modes, and START and BACK below them
         private VisualElement modeGrid;
+        private List<VisualElement> modeCardElements = new List<VisualElement>();
         private List<VisualElement> modeButtonElements = new List<VisualElement>();
 
         // Score summary labels
@@ -134,6 +135,10 @@ namespace Nightflow.UI
             pauseOverlay?.Query<Button>().ForEach(item => pauseItemElements.Add(item));
             gameOverOverlay?.Query<Button>().ForEach(item => gameOverItemElements.Add(item));
             modeGrid = root.Q<VisualElement>("mode-grid");
+            modeGrid?.Query<VisualElement>(className: "mode-card").ForEach(item => modeCardElements.Add(item));
+            if (Save.SaveManager.Instance != null)
+                selectedModeIndex = (int)Save.SaveManager.Instance.GetSettings().Gameplay.LastPlayedMode;
+            ShowSelected(modeCardElements, selectedModeIndex);
             modeSelectOverlay?.Query<Button>().ForEach(item => modeButtonElements.Add(item));
 
             // Score summary
@@ -907,6 +912,8 @@ namespace Nightflow.UI
                 entityManager.SetComponentData(entity, session);
             }
             sessionQuery.Dispose();
+
+            Save.SaveManager.Instance?.SaveLastPlayedMode((Save.GameMode)selectedModeIndex);
         }
 
         private void OnModeBackClicked()
@@ -924,19 +931,7 @@ namespace Nightflow.UI
             Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
             selectedModeIndex = modeIndex;
             selectedModeButton = OnModes;   // the keys go on from a card that was clicked
-
-            var modeCards = new[] { "mode-nightflow", "mode-redline", "mode-ghost", "mode-freeflow" };
-            for (int i = 0; i < modeCards.Length; i++)
-            {
-                var card = root.Q<VisualElement>(modeCards[i]);
-                if (card != null)
-                {
-                    if (i == modeIndex)
-                        card.AddToClassList("selected");
-                    else
-                        card.RemoveFromClassList("selected");
-                }
-            }
+            ShowSelected(modeCardElements, modeIndex);
         }
 
         #endregion

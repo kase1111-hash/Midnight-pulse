@@ -205,7 +205,7 @@ namespace Nightflow.UI
             // RowSelection does not hear what is chosen there. Wherever the mouse is let go, that is the marked entry
             panel.RegisterCallback<PointerUpEvent>(_ =>
             {
-                if (panel.Query(className: GenericDropdownMenu.itemUssClassName).Hovered().First() != null)
+                if (MarkedEntry != null)
                     RowSelection.PlaySound();
             }, TrickleDown.TrickleDown);
             panel.RegisterCallback<NavigationSubmitEvent>(_ =>
@@ -213,6 +213,7 @@ namespace Nightflow.UI
                 if (IsListOpen)
                     RowSelection.PlaySound();
             }, TrickleDown.TrickleDown);
+            panel.RegisterCallback<NavigationMoveEvent>(StartBesideTheChoice, TrickleDown.TrickleDown);
 
             // Buttons
             resetControlsButton = root.Q<Button>("reset-controls");
@@ -387,6 +388,48 @@ namespace Nightflow.UI
         public bool IsListOpen => root.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName) != null;
 
         public void UseKeys(in MenuKeys keys) => selection.Use(keys);
+
+        /// <summary>The entry of an open list that a click or Enter would choose.</summary>
+        private VisualElement MarkedEntry => root.panel.visualTree.Query(className: GenericDropdownMenu.itemUssClassName).Hovered().First();
+
+        /// <summary>
+        /// Nothing is marked in a list that has just opened, and Unity's first step leads to its
+        /// top or its bottom, wherever the current choice is. These steps follow that one, as far
+        /// as the entry beside the choice. At the end of the list they stop on the choice itself.
+        /// </summary>
+        private void StartBesideTheChoice(NavigationMoveEvent first)
+        {
+            // While no list is open, and still in the frame in which one opens, the keys are for the panel itself.
+            // They come all the time while driving, and to look for an entry means to go through the whole HUD
+            VisualElement panel = root.panel.visualTree;
+            if (first.target == panel)
+                return;
+
+            // These steps come by here, too, and must not lead to more. Unlike those of the keys and the stick, they have no move
+            if (first.move == Vector2.zero || MarkedEntry != null)
+                return;
+
+            VisualElement choice = panel.Query(className: GenericDropdownMenu.itemUssClassName).Checked().First();
+            if (choice == null)
+                return;
+
+            VisualElement list = choice.hierarchy.parent;
+            int place = list.IndexOf(choice);
+            int steps = first.direction switch
+            {
+                NavigationMoveEvent.Direction.Down => place + 1,
+                NavigationMoveEvent.Direction.Up => list.childCount - place,
+                _ => 0
+            };
+            for (int i = 0; i < steps; i++)
+            {
+                using (NavigationMoveEvent step = NavigationMoveEvent.GetPooled(first.direction))
+                {
+                    step.target = list;
+                    panel.SendEvent(step);  // handed out after the first one
+                }
+            }
+        }
 
         #endregion
 

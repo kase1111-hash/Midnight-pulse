@@ -262,7 +262,7 @@
             <ui:VisualElement name="main-menu-body" class="main-menu-body">
                 <ui:VisualElement name="main-menu-items" class="main-menu-items invisible">
                     <ui:Button name="menu-item-0" text="PLAY" class="menu-button main-menu-item selected" />
-                    <ui:Button name="menu-item-1" text="LEADERBOARD" class="menu-button main-menu-item" />
+                    <ui:Button name="menu-item-1" text="HIGH SCORES" class="menu-button main-menu-item" />
                     <ui:Button name="menu-item-2" text="SETTINGS" class="menu-button main-menu-item" />
                     <ui:Button name="menu-item-3" text="CREDITS" class="menu-button main-menu-item" />
                     <ui:Button name="menu-item-4" text="QUIT" class="menu-button main-menu-item" />
