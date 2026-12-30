@@ -154,20 +154,13 @@ namespace Nightflow.Input
 
         private void ReadFinger(Touch touch, Vector2 window)
         {
-            if (touch.phase == TouchPhase.Canceled)
+            if (touch.phase == TouchPhase.Ended || touch.phase == TouchPhase.Canceled)
                 return;
 
-            // Unity gives fingers the numbers of others just lifted: a beginning is always a new one
-            bool lifted = touch.phase == TouchPhase.Ended;
-            bool known = FindBefore(touch.fingerId, out Finger finger) && touch.phase != TouchPhase.Began;
-            if (known && lifted)
-                return;
-
+            // Outside browsers, fingers get the numbers of others just lifted: a beginning is always a new one
             var place = new Vector2(touch.position.x / window.y, 1f - touch.position.y / window.y);
-            if (!known)
+            if (!FindBefore(touch.fingerId, out Finger finger) || touch.phase == TouchPhase.Began)
             {
-                // A tap that is over before the next frame only has an end. Like that of a
-                // key, it counts for one frame
                 FingerCameDown = true;
                 finger = new Finger
                 {
@@ -185,8 +178,7 @@ namespace Nightflow.Input
                 _held |= finger.Held;
                 _wentDown |= finger.Held & ~before;
             }
-            if (!lifted)
-                _fingers[_fingerCount++] = finger;
+            _fingers[_fingerCount++] = finger;
         }
 
         private bool FindBefore(int id, out Finger finger)

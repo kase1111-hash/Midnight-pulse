@@ -188,22 +188,6 @@ namespace Nightflow.Tests
         // Taps
         // =====================================================================
 
-        /// <summary>
-        /// At a few frames a second a tap can be over before the game has seen it begin.
-        /// The list then only has its end, and the car did not change lanes.
-        /// </summary>
-        [Test]
-        public void Tap_ThatIsOverWithinOneFrame_CountsForThatFrame()
-        {
-            Assert.AreEqual("SteerRight", Lift(3, RightArrow));
-            Assert.IsTrue(controls.WentDown(InputAction.SteerRight));
-            Assert.IsTrue(controls.FingerCameDown);
-
-            Assert.AreEqual("", Frame());
-            Assert.IsFalse(controls.WentDown(InputAction.SteerRight));
-            Assert.IsFalse(controls.FingerCameDown);
-        }
-
         [Test]
         public void WentDown_OnlyInTheFirstFrame()
         {
@@ -218,7 +202,7 @@ namespace Nightflow.Tests
             Assert.IsFalse(controls.FingerCameDown);
         }
 
-        /// <summary>Unity gives the number of a lifted finger to the next one. In browsers each has its own, see TouchScreen.</summary>
+        /// <summary>Outside browsers, the next finger gets the number of one just lifted. See TouchScreen.</summary>
         [Test]
         public void NextFinger_WithTheNumberOfTheLast_CountsAsAnotherTap()
         {

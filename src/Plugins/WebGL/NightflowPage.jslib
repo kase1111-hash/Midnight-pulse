@@ -24,7 +24,8 @@ var NightflowPageLibrary = {
             document.addEventListener("visibilitychange", note);
             window.addEventListener("blur", note);
 
-            // Before Unity, which plays a frame as soon as a finger comes down or is lifted
+            // Before Unity, which plays a frame inside the event when a finger comes down or is
+            // lifted. So the game hears of every tap, even of one between two other frames
             var touches = ["touchstart", "touchmove", "touchend", "touchcancel"], first = { capture: true, passive: true };
             touches.forEach(function (name) { window.addEventListener(name, NightflowPage.follow, first); });
             Module.deinitializers.push(function () {
@@ -36,33 +37,16 @@ var NightflowPageLibrary = {
 
         // Every event has all the fingers that are down now, also those that rest
         follow: function (event) {
-            var canvas = Module["canvas"], area = canvas.getBoundingClientRect(), down = {};
-            for (var i = 0; i < event.touches.length; i++) {
-                var touch = event.touches[i];
-                if (touch.target === canvas) down[touch.identifier] = touch;
-            }
-
-            NightflowPage.fingers = NightflowPage.fingers.filter(function (finger) {
-                if (finger.isLifted) return true;
-                if (down[finger.name]) {
-                    NightflowPage.place(finger, down[finger.name], area);
-                    delete down[finger.name];
-                    return true;
-                }
-                // A tap can be over before the game has asked, which has to hear of it once
-                finger.isLifted = true;
-                return !finger.isKnown && event.type !== "touchcancel";
+            var canvas = Module["canvas"], area = canvas.getBoundingClientRect(), before = NightflowPage.fingers;
+            NightflowPage.fingers = Array.from(event.touches).filter(function (touch) {
+                return touch.target === canvas;
+            }).map(function (touch) {
+                var known = before.find(function (finger) { return finger.name === touch.identifier; });
+                return {
+                    name: touch.identifier, number: known ? known.number : ++NightflowPage.fingersSoFar,
+                    x: touch.clientX - area.left, y: area.bottom - touch.clientY
+                };
             });
-            for (var name in down) {
-                var finger = { name: name, number: ++NightflowPage.fingersSoFar, isKnown: false, isLifted: false };
-                NightflowPage.place(finger, down[name], area);
-                NightflowPage.fingers.push(finger);
-            }
-        },
-
-        place: function (finger, touch, area) {
-            finger.x = touch.clientX - area.left;
-            finger.y = area.bottom - touch.clientY;
         }
     },
 
@@ -83,8 +67,8 @@ var NightflowPageLibrary = {
     },
     NightflowPage_WasLeft__deps: ["$NightflowPage"],
 
-    // Four numbers for each finger: its own, its place in heights of the game from the lower
-    // left corner, and 1 if it has been lifted already. Returns how many fingers there are
+    // Three numbers for each finger: its own, and its place in heights of the game from the
+    // lower left corner. Returns how many fingers there are
     NightflowPage_ReadFingers: function (numbers, most) {
         NightflowPage.install();
         if (NightflowPage.fingers.length === 0) return 0;
@@ -92,10 +76,8 @@ var NightflowPageLibrary = {
         var height = Module["canvas"].getBoundingClientRect().height, count = Math.min(NightflowPage.fingers.length, most);
         for (var i = 0; i < count; i++) {
             var finger = NightflowPage.fingers[i];
-            finger.isKnown = true;
-            HEAPF32.set([finger.number, finger.x / height, finger.y / height, finger.isLifted ? 1 : 0], (numbers >> 2) + 4 * i);
+            HEAPF32.set([finger.number, finger.x / height, finger.y / height], (numbers >> 2) + 3 * i);
         }
-        NightflowPage.fingers = NightflowPage.fingers.filter(function (finger) { return !finger.isLifted; });
         return count;
     },
     NightflowPage_ReadFingers__deps: ["$NightflowPage"]

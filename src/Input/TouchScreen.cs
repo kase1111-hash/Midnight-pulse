@@ -23,7 +23,7 @@ namespace Nightflow.Input
         [DllImport("__Internal")] private static extern int NightflowPage_WasLeft();
         [DllImport("__Internal")] private static extern int NightflowPage_ReadFingers(float[] numbers, int most);
 
-        private const int NumbersPerFinger = 4;
+        private const int NumbersPerFinger = 3;
         private static float[] numbers = Array.Empty<float>();
 
         /// <summary>
@@ -55,7 +55,7 @@ namespace Nightflow.Input
                 {
                     fingerId = (int)numbers[first],
                     position = new Vector2(numbers[first + 1], numbers[first + 2]) * Screen.height,
-                    phase = numbers[first + 3] > 0f ? TouchPhase.Ended : TouchPhase.Moved
+                    phase = TouchPhase.Moved    // not a beginning each time: a new finger has a new number
                 };
             }
             return count;
