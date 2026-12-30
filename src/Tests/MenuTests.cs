@@ -16,6 +16,7 @@ using Nightflow.Components;
 using Nightflow.Config;
 using Nightflow.Input;
 using Nightflow.Systems;
+using Nightflow.Systems.Audio;
 using Nightflow.Systems.UI;
 using Nightflow.Tags;
 using Nightflow.UI;
@@ -40,7 +41,7 @@ namespace Nightflow.Tests
         public void SetUp()
         {
             world = new World("MenuTests");
-            crash = default;    // of the world of the test before
+            crash = sounds = default;   // of the world of the test before
             time = 0;
             seconds = 0.02f;
         }
@@ -54,6 +55,8 @@ namespace Nightflow.Tests
             if (saves != null)
                 Object.DestroyImmediate(saves.gameObject);
             SaveManagerInUse.SetValue(null, null);
+            recordings.ForEach(Object.DestroyImmediate);
+            recordings.Clear();
         }
 
         /// <summary>Opens the title screen in a window this wide.</summary>
@@ -432,6 +435,8 @@ namespace Nightflow.Tests
                 crash.Update(world.Unmanaged);
             navigation.Update(world.Unmanaged);
             flow.Update(world.Unmanaged);
+            if (sounds != default)
+                sounds.Update(world.Unmanaged);
         }
 
         private static readonly (MenuState, string)[] Windows =
@@ -1977,6 +1982,217 @@ namespace Nightflow.Tests
             Assert.AreEqual(!gas, Game.CrashPhase == CrashFlowPhase.Summary);
             Drive(Nothing, seconds: GameConstants.CrashSummaryAutoDismissDuration);
             Assert.AreNotEqual(CrashFlowPhase.Summary, Game.CrashPhase);
+        }
+
+        #endregion
+
+        #region Sounds
+
+        private readonly List<Object> recordings = new List<Object>();
+        private SystemHandle sounds;
+        private Audio.AudioManager speaker;
+        private MethodInfo playRequests;
+
+        /// <summary>
+        /// From here on, Heard tells what AudioManager has played: whatever the menus ask it for,
+        /// and what UIAudioSystem does when one of them opens or closes.
+        /// </summary>
+        private void Listen()
+        {
+            AudioClip Record(SoundEffect sound)
+            {
+                var clip = AudioClip.Create(sound.ToString(), 1, 1, 44100, false);
+                recordings.Add(clip);
+                return clip;
+            }
+            var clips = ScriptableObject.CreateInstance<Audio.AudioClipCollection>();
+            recordings.Add(clips);
+            clips.menuSelect = Record(SoundEffect.MenuSelect);
+            clips.menuBack = Record(SoundEffect.MenuBack);
+            clips.pauseSound = Record(SoundEffect.Pause);
+            clips.unpauseSound = Record(SoundEffect.Unpause);
+
+            const BindingFlags Own = BindingFlags.Static | BindingFlags.Instance | BindingFlags.NonPublic;
+            speaker = screen.AddComponent<Audio.AudioManager>();    // a test does not start it
+            FieldInfo Field(string name) => speaker.GetType().GetField(name, Own);
+            speaker.GetType().GetMethod("CreateSources", Own).Invoke(speaker, null);
+            playRequests = speaker.GetType().GetMethod("PlayRequests", Own);
+            Field("_requestQuery").SetValue(speaker, world.EntityManager.CreateEntityQuery(typeof(OneShotAudioRequest)));
+            Field("_config").SetValue(speaker, new AudioConfig { UIVolume = 1f / (float)Field("InterfaceLevel").GetValue(null) });
+            Field("_bank").SetValue(speaker, new Audio.SoundBank(clips));
+            Field("_running").SetValue(speaker, true);
+            Field("_instance").SetValue(null, speaker);
+
+            world.EntityManager.CreateEntity(typeof(OneShotAudioRequest));
+            sounds = world.CreateSystem<UIAudioSystem>();
+            NextFrame();
+            CollectionAssert.IsEmpty(Heard());
+        }
+
+        /// <summary>All sounds since the last time.</summary>
+        private List<string> Heard()
+        {
+            playRequests.Invoke(speaker, null);
+            var heard = new List<string>();
+            foreach (AudioSource voice in speaker.GetComponentsInChildren<AudioSource>().Where(voice => voice.clip != null))
+            {
+                heard.Add(Sound(voice.clip.name, voice.volume));
+                voice.clip = null;
+            }
+            return heard;
+        }
+
+        /// <summary>What opens or closes has the volume 1, and what changes on a screen 0.6.</summary>
+        private static string Sound(object name, float volume) => $"{name} {volume:0.0}";
+
+        /// <summary>RETRY was silent, because it neither opens nor closes a menu, and so was the mode that is already selected.</summary>
+        [TestCase(MenuState.MainMenu, "menu-item-0", SoundEffect.MenuSelect)]
+        [TestCase(MenuState.MainMenu, "menu-item-1", SoundEffect.MenuSelect)]
+        [TestCase(MenuState.MainMenu, "menu-item-2", SoundEffect.MenuSelect)]
+        [TestCase(MenuState.MainMenu, "menu-item-3", SoundEffect.MenuSelect)]
+        [TestCase(MenuState.ModeSelect, "mode-nightflow", SoundEffect.MenuSelect, 0.6f)]
+        [TestCase(MenuState.ModeSelect, "mode-redline", SoundEffect.MenuSelect, 0.6f)]
+        [TestCase(MenuState.ModeSelect, "mode-start", SoundEffect.MenuSelect)]
+        [TestCase(MenuState.ModeSelect, "mode-back", SoundEffect.MenuBack)]
+        [TestCase(MenuState.Leaderboard, "filter-redline", SoundEffect.MenuSelect, 0.6f)]
+        [TestCase(MenuState.Leaderboard, "leaderboard-back", SoundEffect.MenuBack)]
+        [TestCase(MenuState.Credits, "credits-back", SoundEffect.MenuBack)]
+        [TestCase(MenuState.Settings, "tab-audio", SoundEffect.MenuSelect, 0.6f)]
+        [TestCase(MenuState.Settings, "bind-brake-primary", SoundEffect.MenuSelect, 0.6f)]
+        [TestCase(MenuState.Settings, "settings-apply", SoundEffect.MenuBack)]
+        [TestCase(MenuState.Settings, "settings-back", SoundEffect.MenuBack)]
+        [TestCase(MenuState.Pause, "resume-button", SoundEffect.Unpause)]
+        [TestCase(MenuState.Pause, "restart-button", SoundEffect.Unpause)]
+        [TestCase(MenuState.Pause, "settings-button", SoundEffect.MenuSelect)]
+        [TestCase(MenuState.Pause, "pause-menu-button", SoundEffect.MenuBack)]
+        [TestCase(MenuState.None, "retry-button", SoundEffect.MenuSelect)]
+        [TestCase(MenuState.None, "menu-button", SoundEffect.MenuBack)]
+        public void EveryButton_IsHeardOnce(MenuState menuState, string button, SoundEffect sound, float volume = 1f)
+        {
+            switch (menuState)
+            {
+                case MenuState.MainMenu: OpenMainMenu(); break;
+                case MenuState.ModeSelect: OpenModes(); break;
+                case MenuState.Settings: OpenSettings(); break;
+                case MenuState.Pause: OpenPause(); settingsScreen.Initialize(root); break;
+                case MenuState.None: OpenGameOver(); break;
+                default: OpenScreen(menuState); break;
+            }
+            Listen();
+            Click(button);
+            NextFrame();
+            NextFrame();
+            CollectionAssert.AreEqual(new[] { Sound(sound, volume) }, Heard());
+        }
+
+        /// <summary>The keys press a button with an event of UI Toolkit that also chooses from an open list.</summary>
+        [Test]
+        public void Settings_EnterOnAButton_IsHeardOnce([Values("bind-brake-primary", "reset-controls")] string button)
+        {
+            OpenSetting<Button>(button);
+            Listen();
+            NextFrame(confirm: true);
+            NextFrame();
+            CollectionAssert.AreEqual(new[] { Sound("MenuSelect", 0.6f) }, Heard());
+        }
+
+        /// <summary>Only the click that asks for it was heard.</summary>
+        [Test]
+        public void Settings_NewKey_IsHeardOnce()
+        {
+            OpenSettings();
+            Listen();
+            typeof(SettingsUIController).GetMethod("OnKeyRebound", BindingFlags.Instance | BindingFlags.NonPublic)
+                .Invoke(settingsScreen, new object[] { Save.InputAction.Brake, KeyCode.K });
+            CollectionAssert.AreEqual(new[] { Sound("MenuSelect", 0.6f) }, Heard());
+        }
+
+        /// <summary>Nobody presses RETRY when time or the gas closes it. The gas is up as well, but up leads nowhere from there.</summary>
+        [TestCase("Enter", 1)]
+        [TestCase("Escape", 1)]
+        [TestCase("gas", 0)]
+        [TestCase("time", 0)]
+        public void GameOver_IsHeardOnce_ButOnlyIfAKeyClosesIt(string how, int times)
+        {
+            OpenGameOver();
+            Listen();
+            Drive(Nothing, seconds: how == "time" ? GameConstants.CrashSummaryAutoDismissDuration : GameConstants.CrashSummaryMinDuration);
+            NextFrame(step: how == "gas" ? -1 : 0, confirm: how == "Enter", escape: how == "Escape");
+            Drive(how == "gas" ? Gas : Nothing, seconds: 0.1f);
+            Assert.AreNotEqual(CrashFlowPhase.Summary, Game.CrashPhase);
+            CollectionAssert.AreEqual(Enumerable.Repeat(Sound("MenuSelect", 1f), times), Heard());
+        }
+
+        /// <summary>RowSelection hears nothing from the lists, which are not on its screen.</summary>
+        [Test]
+        public void Settings_ChoiceFromAList_IsHeardOnce([ValueSource(nameof(Dropdowns))] string name,
+            [Values("mouse", "Enter", "arrow key, then the mouse beside the list")] string how, [Values] bool another)
+        {
+            var field = OpenSetting<DropdownField>(name);
+            Listen();
+            VisualElement list = OpenList(field);
+            int choice = (field.index + (another ? 1 : 0)) % field.choices.Count;
+            if (how == "mouse")
+            {
+                Vector2 place = Entries(list)[choice].worldBound.center;
+                PointAt(place);
+                Press(EventType.MouseDown, place);
+                CollectionAssert.IsEmpty(Heard(), "not before it is chosen");
+                Press(EventType.MouseUp, place);
+            }
+            else
+            {
+                for (int i = 0; i <= choice; i++)
+                    SendToList(NavigationMoveEvent.GetPooled(Vector2.down));
+                CollectionAssert.IsEmpty(Heard(), "not before it is chosen");
+                if (how == "Enter")
+                    SendToList(NavigationSubmitEvent.GetPooled());
+                else
+                    Press(EventType.MouseUp, Vector2.zero);     // down since the click that opened the list
+            }
+            Assert.AreEqual(field.choices[choice], field.value);
+            AssertListClosed(heard: 1);
+        }
+
+        /// <summary>Enter alone keeps what was chosen before.</summary>
+        [Test]
+        public void Settings_EnterInAListWithNothingMarked_IsHeardOnce()
+        {
+            var field = OpenSetting<DropdownField>("dropdown-quality");
+            string before = field.value;
+            Listen();
+            OpenList(field);
+            SendToList(NavigationSubmitEvent.GetPooled());
+            Assert.AreEqual(before, field.value);
+            AssertListClosed(heard: 1);
+        }
+
+        [Test]
+        public void Settings_EscapeInAList_AndAClickBesideIt_AreNotHeard()
+        {
+            var field = OpenSetting<DropdownField>("dropdown-quality");
+            Listen();
+            OpenList(field);
+            Press(EventType.MouseDown, Vector2.zero);
+            Press(EventType.MouseUp, Vector2.zero);
+            SendToList(NavigationCancelEvent.GetPooled());
+            AssertListClosed(heard: 0);
+        }
+
+        private void AssertListClosed(int heard)
+        {
+            Assert.IsFalse(settingsScreen.IsListOpen);
+            NextFrame();
+            CollectionAssert.AreEqual(Enumerable.Repeat(Sound("MenuSelect", 0.6f), heard), Heard());
+        }
+
+        private void SendToList(EventBase key)
+        {
+            using (key)
+            {
+                key.target = root.panel.visualTree.Q(className: GenericDropdownMenu.ussClassName).Q<ScrollView>().contentContainer;
+                key.target.SendEvent(key);
+            }
         }
 
         #endregion

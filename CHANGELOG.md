@@ -165,6 +165,7 @@ Several entries on the settings screen were saved but changed nothing. Now they 
 - On the way from one menu to another, one frame showed neither of them, or both: a flicker wherever the game runs slowly. `MenuController` switches all windows in one place now, and in the same frame
 - MAIN MENU opens the main menu while the screen is still black. A second Enter, or a double click, pressed what stood there before anybody could see it. Nothing can be pressed there now until the menu can be seen
 - A click in the settings or the high scores is heard now, like the keys
+- Four things in the menus made no sound: RETRY after a crash, choosing from the list of a drop-down, the new key for a control, and a click on the mode that was already selected. They click now like the rest
 - With ten runs, the high scores reached over the `AUTOPILOT` sign, which could be read right behind BACK. The multiplier and the signs at the bottom centre are hidden now while the high scores or the settings are open
 
 #### Displays on the HUD

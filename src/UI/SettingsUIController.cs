@@ -200,7 +200,19 @@ namespace Nightflow.UI
             valueShakeIntensity = root.Q<Label>("value-shake-intensity");
 
             // UI Toolkit adds the list of a drop-down to the panel, outside the HUD document and its style sheet
-            root.panel.visualTree.styleSheets.Add(root.styleSheets[0]);
+            VisualElement panel = root.panel.visualTree;
+            panel.styleSheets.Add(root.styleSheets[0]);
+            // RowSelection does not hear what is chosen there. Wherever the mouse is let go, that is the marked entry
+            panel.RegisterCallback<PointerUpEvent>(_ =>
+            {
+                if (panel.Query(className: GenericDropdownMenu.itemUssClassName).Hovered().First() != null)
+                    RowSelection.PlaySound();
+            }, TrickleDown.TrickleDown);
+            panel.RegisterCallback<NavigationSubmitEvent>(_ =>
+            {
+                if (IsListOpen)
+                    RowSelection.PlaySound();
+            }, TrickleDown.TrickleDown);
 
             // Buttons
             resetControlsButton = root.Q<Button>("reset-controls");
@@ -576,6 +588,7 @@ namespace Nightflow.UI
 
         private void OnKeyRebound(InputAction action, KeyCode key)
         {
+            RowSelection.PlaySound();
             HideRebindPrompt();
             RefreshBindingDisplay();
 

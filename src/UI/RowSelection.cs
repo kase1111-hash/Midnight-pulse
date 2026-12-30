@@ -68,7 +68,8 @@ namespace Nightflow.UI
                 PlaySound();            // once: a held key would rattle
         }
 
-        private static void PlaySound() => Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
+        /// <summary>The click of such a screen. Others only need it for what this class does not hear, such as the list of a drop-down.</summary>
+        public static void PlaySound() => Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
 
         // The next three return whether they did something that should be heard
 

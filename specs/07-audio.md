@@ -166,6 +166,8 @@ Near misses and emergency vehicles lift the intensity for a few seconds.
 | Damage critical, component failure | Warning, repeated every 6 s |
 | Run over, new high score | One each |
 
+`UIAudioSystem` plays the sounds of menus that open or close, of PRESS START and of the steps through the main menu. Any other click, such as on a setting or on RETRY, which closes no menu, goes straight to `AudioManager.PlayInterface`.
+
 ---
 
 ## Mix

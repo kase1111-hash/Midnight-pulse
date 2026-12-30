@@ -491,8 +491,7 @@ namespace Nightflow.UI
 
             if (gameState.CrashPhase == CrashFlowPhase.Summary)
             {
-                ScreenFlowSystem.DismissSummary(ref gameState);
-                entityManager.SetComponentData(gameStateEntity, gameState);
+                OnRestartClicked();
                 return;
             }
 
@@ -922,8 +921,7 @@ namespace Nightflow.UI
 
         private void SelectMode(int modeIndex)
         {
-            if (modeIndex != selectedModeIndex)
-                Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
+            Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
             selectedModeIndex = modeIndex;
             selectedModeButton = OnModes;   // the keys go on from a card that was clicked
 
@@ -993,6 +991,10 @@ namespace Nightflow.UI
             {
                 var entity = gameStateQuery.GetSingletonEntity();
                 var gameState = entityManager.GetComponentData<Components.GameState>(entity);
+
+                // UIAudioSystem hears menus open and close, but the summary is none
+                if (gameState.CrashPhase == CrashFlowPhase.Summary)
+                    Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect);
 
                 // From the summary: dismiss it; mid-run: end the run, reset the car
                 // under a quick fade and let the autopilot drive until the player
