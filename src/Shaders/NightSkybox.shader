@@ -125,8 +125,9 @@ Shader "Nightflow/NightSkybox"
                 float cityGlowDist = abs(y - _CityGlowHeight);
                 float cityGlow = exp(-cityGlowDist / _CityGlowWidth) * _CityGlowIntensity;
 
-                // Add variation to city glow
-                float glowNoise = Noise2D(float2(atan2(viewDir.z, viewDir.x) * 10, 0) + _Time.x * 0.1);
+                // Add variation to city glow, the same on both sides of +Z: an
+                // angle that counts all the way round has a seam somewhere
+                float glowNoise = Noise2D(float2(abs(atan2(viewDir.x, viewDir.z)) * 10, 0) + _Time.x * 0.1);
                 cityGlow *= 0.7 + glowNoise * 0.3;
 
                 skyColor += _CityGlowColor.rgb * cityGlow;

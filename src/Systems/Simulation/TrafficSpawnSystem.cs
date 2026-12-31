@@ -28,10 +28,12 @@ namespace Nightflow.Systems
         private const int BaseTrafficCount = 12;          // Target vehicles at start
         private const int MaxTrafficCount = 30;           // Maximum vehicles
         private const float SpawnAheadMin = 80f;          // Min spawn distance ahead (at low speed)
-        private const float SpawnAheadMax = 250f;         // Max spawn distance ahead (at low speed)
+        private const float SpawnAheadMax = 500f;         // Max spawn distance ahead (at low speed); closer together, cars wall off the road
         private const float SpawnLeadSeconds = 1.6f;      // At speed, spawn at least this far ahead in time
         private const float DespawnBehind = 60f;          // Distance behind to despawn
+        private const float DespawnAheadMargin = 100f;    // Distance beyond the furthest spawn to despawn
         private const float MinSpacing = 15f;             // Min distance between vehicles
+        private const float SirenClearSeconds = 4f;       // An emergency vehicle has this long until it meets a new car in its lane
         // GameConstants.LaneWidth uses GameConstants.GameConstants.LaneWidth
 
         // Speed parameters
@@ -67,8 +69,12 @@ namespace Nightflow.Systems
                 playerPos = transform.ValueRO.Position;
                 playerZ = playerPos.z;
                 playerSpeed = math.max(velocity.ValueRO.Forward, 0f);
-                distanceTraveled = scoreSession.ValueRO.Distance;
-                timeSurvived = summary.ValueRO.TimeSurvived;
+                if (scoreSession.ValueRO.Active)
+                {
+                    // After a run its numbers stay until the next one starts
+                    distanceTraveled = scoreSession.ValueRO.Distance;
+                    timeSurvived = summary.ValueRO.TimeSurvived;
+                }
                 playerLane = laneFollower.ValueRO.CurrentLane;
                 break;
             }
@@ -113,17 +119,27 @@ namespace Nightflow.Systems
             try
             {
                 // =============================================================
-                // Despawn Traffic Behind Player
+                // Despawn Traffic Behind Player And Far Ahead
                 // =============================================================
+                // Traffic that outruns a slow car (attract mode) would count
+                // toward the target forever and leave the road empty
 
                 float despawnZ = playerZ - DespawnBehind;
+                foreach (var siren in SystemAPI.Query<RefRO<WorldTransform>>().WithAll<EmergencyVehicleTag>())
+                {
+                    // Out of sight, the road is cleared for it
+                    if (siren.ValueRO.Position.z < playerZ)
+                        despawnZ = playerZ - EmergencyVehicleSystem.ClearedDistance;
+                }
+
+                float despawnAheadZ = playerZ + spawnAheadMax + DespawnAheadMargin;
 
                 foreach (var (transform, entity) in
                     SystemAPI.Query<RefRO<WorldTransform>>()
                         .WithAll<TrafficVehicleTag>()
                         .WithEntityAccess())
                 {
-                    if (transform.ValueRO.Position.z < despawnZ)
+                    if (transform.ValueRO.Position.z < despawnZ || transform.ValueRO.Position.z > despawnAheadZ)
                     {
                         ecb.DestroyEntity(entity);
                         currentCount--;
@@ -157,6 +173,7 @@ namespace Nightflow.Systems
 
                     // Find track segment for proper positioning
                     float3 candidatePos = float3.zero;
+                    quaternion candidateRot = quaternion.identity;
                     bool foundSegment = false;
 
                     foreach (var (segment, segSpline) in
@@ -166,13 +183,13 @@ namespace Nightflow.Systems
                         if (spawnZ >= segment.ValueRO.StartZ && spawnZ <= segment.ValueRO.EndZ)
                         {
                             HermiteSpline spline = segSpline.ValueRO;
-                            float t = (spawnZ - segment.ValueRO.StartZ) /
-                                      (segment.ValueRO.EndZ - segment.ValueRO.StartZ);
+                            float t = SplineUtilities.ParameterAtZ(spline.P0, spline.T0, spline.P1, spline.T1, spawnZ);
 
                             SplineUtilities.BuildFrameAtT(spline.P0, spline.T0, spline.P1, spline.T1, t,
                                 out float3 splinePos, out float3 forward, out float3 right, out float3 up);
 
                             candidatePos = splinePos + right * ((spawnLane - 1.5f) * GameConstants.LaneWidth) + up * 0.5f;
+                            candidateRot = quaternion.LookRotation(forward, up);
                             foundSegment = true;
                             break;
                         }
@@ -194,11 +211,24 @@ namespace Nightflow.Systems
                         }
                     }
 
+                    // Not right in front of an emergency vehicle that has just
+                    // passed the player
+                    foreach (var (sirenTransform, sirenLane, sirenVelocity) in
+                        SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
+                            .WithAll<EmergencyVehicleTag>())
+                    {
+                        float ahead = spawnZ - sirenTransform.ValueRO.Position.z;
+                        float closing = math.max(sirenVelocity.ValueRO.Forward - BaseFlowSpeed, 0f);
+                        tooClose |= math.abs(ahead) < MinSpacing ||
+                                    (sirenLane.ValueRO.TargetLane == spawnLane && ahead > 0f &&
+                                     ahead < MinSpacing + closing * SirenClearSeconds);
+                    }
+
                     if (tooClose)
                         continue;
 
                     // Spawn traffic vehicle with adaptive difficulty
-                    SpawnTrafficVehicle(ref ecb, candidatePos, spawnLane, levels.TrafficSpeedBonus, adaptiveDifficulty);
+                    SpawnTrafficVehicle(ref ecb, candidatePos, candidateRot, spawnLane, levels.TrafficSpeedBonus, adaptiveDifficulty);
                     trafficPositions.Add(candidatePos);
                     currentCount++;
                 }
@@ -213,7 +243,7 @@ namespace Nightflow.Systems
             }
         }
 
-        private void SpawnTrafficVehicle(ref EntityCommandBuffer ecb, float3 position, int lane, float speedBonus, float adaptiveDifficulty)
+        private void SpawnTrafficVehicle(ref EntityCommandBuffer ecb, float3 position, quaternion rotation, int lane, float speedBonus, float adaptiveDifficulty)
         {
             Entity entity = ecb.CreateEntity();
             _spawnCounter++;
@@ -238,7 +268,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(entity, new WorldTransform
             {
                 Position = position,
-                Rotation = quaternion.identity
+                Rotation = rotation
             });
 
             ecb.AddComponent(entity, new Velocity
@@ -251,7 +281,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(entity, new PreviousTransform
             {
                 Position = position,
-                Rotation = quaternion.identity
+                Rotation = rotation
             });
 
             // AI components
@@ -288,8 +318,10 @@ namespace Nightflow.Systems
             // Collision shape
             ecb.AddComponent(entity, new CollisionShape
             {
-                Size = new float3(0.9f, 0.6f, 2f)
+                Size = new float3(0.9f, 0.6f, VehicleContact.TrafficHalfLength)
             });
+            ecb.AddComponent(entity, new VehicleContactState());
+            ecb.AddComponent(entity, new PassingSound());
 
             // Light emitter for rendering
             ecb.AddComponent(entity, new LightEmitter

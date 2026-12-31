@@ -107,24 +107,16 @@ namespace Nightflow.Systems
                     // Severity > 0.8 AND v_impact > v_crash
                     // =============================================================
 
-                    if (collision.ValueRO.Occurred)
+                    // Barriers and wrecks have severity > 0.8; for moving cars
+                    // VehicleCollisionSystem marks the hits that wreck (Fatal)
+                    if (collision.ValueRO.Occurred &&
+                        (collision.ValueRO.Fatal ||
+                         (!collision.ValueRO.WithVehicle && collision.ValueRO.Severity > 0.8f &&
+                          collision.ValueRO.ImpactSpeed > crashable.ValueRO.CrashSpeed)))
                     {
-                        Entity hazardEntity = collision.ValueRO.OtherEntity;
-
-                        // Validate hazard entity before accessing components
-                        if (hazardEntity != Entity.Null &&
-                            state.EntityManager.Exists(hazardEntity) &&
-                            SystemAPI.HasComponent<Hazard>(hazardEntity))
-                        {
-                            var hazard = SystemAPI.GetComponent<Hazard>(hazardEntity);
-                            float vImpact = collision.ValueRO.ImpactSpeed;
-
-                            // Lethal hazards (Barrier, CrashedCar) have severity > 0.8
-                            if (hazard.Severity > 0.8f && vImpact > crashable.ValueRO.CrashSpeed)
-                            {
-                                reason = CrashReason.LethalHazard;
-                            }
-                        }
+                        reason = collision.ValueRO.WithVehicle
+                            ? CrashReason.VehicleCollision
+                            : CrashReason.LethalHazard;
                     }
 
                     // FIXME: Condition A uses CrashSpeed threshold from config, but there's no
@@ -304,15 +296,9 @@ namespace Nightflow.Systems
             laneFollower.MagnetStrength = GameConstants.DefaultMagnetStrength;
             SystemAPI.SetComponent(entity, laneFollower);
 
+            // Wheel straight; no lane change, press or wish outlives the crash
             var steering = SystemAPI.GetComponent<SteeringState>(entity);
-            steering.CurrentAngle = 0f;
-            steering.TargetAngle = 0f;
-            steering.ChangingLanes = false;
-            steering.LaneChangeAborting = false;
-            steering.LaneChangeTimer = 0f;
-            steering.LaneChangeRequested = false;
-            steering.LaneChangeDirection = 0;
-            SystemAPI.SetComponent(entity, steering);
+            SystemAPI.SetComponent(entity, new SteeringState { Smoothness = steering.Smoothness });
 
             // Collision bookkeeping
             collision = new CollisionEvent { OtherEntity = Entity.Null };
@@ -325,6 +311,7 @@ namespace Nightflow.Systems
             autopilot.Enabled = true;
             autopilot.Reason = AutopilotReason.Crash;
             autopilot.TargetSpeed = GameConstants.AutopilotRecoverySpeed;
+            autopilot.ResumeSpeed = 0f;
             autopilot.HumanInputDetected = false;
         }
     }

@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.UIElements;
 using Unity.Entities;
 using Nightflow.Components;
+using Nightflow.Input;
 using Nightflow.Tags;
 using Nightflow.Utilities;
 
@@ -20,6 +21,9 @@ namespace Nightflow.UI
     ///   NotificationController     - toast notification queue and lifecycle
     ///   PerformanceStatsController - FPS/frame time debug panel
     ///   ChallengeController        - daily/weekly challenge panel
+    ///   TutorialController         - driving hints for new players
+    ///   TouchController            - driving buttons for players without keys
+    ///   PhoneLayout                - size of all of it on phones and tablets
     /// </summary>
     public class UIController : MonoBehaviour
     {
@@ -42,6 +46,9 @@ namespace Nightflow.UI
         private NotificationController notifications;
         private PerformanceStatsController perfStats;
         private ChallengeController challenges;
+        private TutorialController tutorials;
+        private TouchController touch;
+        private PhoneLayout phone;
 
         // ECS access
         private EntityManager entityManager;
@@ -67,7 +74,8 @@ namespace Nightflow.UI
 
         private void TryInitializeECS()
         {
-            if (World.DefaultGameObjectInjectionWorld != null)
+            // No root element: InitializeSubControllers has already said so
+            if (menu != null && World.DefaultGameObjectInjectionWorld != null)
             {
                 entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
                 uiStateQuery = entityManager.CreateEntityQuery(typeof(UIState));
@@ -83,11 +91,11 @@ namespace Nightflow.UI
                 menu.Initialize(
                     uiDocument.rootVisualElement,
                     entityManager,
-                    uiStateQuery,
                     scoreSummaryQuery
                 );
                 perfStats.Initialize(uiDocument.rootVisualElement, entityManager, perfStatsQuery);
                 challenges.Initialize(uiDocument.rootVisualElement, entityManager, challengeQuery);
+                tutorials.Initialize(uiDocument.rootVisualElement, entityManager);
             }
         }
 
@@ -107,18 +115,30 @@ namespace Nightflow.UI
             notifications = new NotificationController();
             perfStats = new PerformanceStatsController();
             challenges = new ChallengeController();
+            tutorials = new TutorialController();
+            touch = new TouchController();
+            phone = new PhoneLayout();
 
             // Initialize UI-only sub-controllers (no ECS dependency)
             hud.Initialize(root, scoreAnimationSpeed, damageFlashDuration,
                 warningFlashRate, speedTiers,
                 (text, value, style) => notifications.ShowNotification(text, value, style));
             notifications.Initialize(root, notificationDuration);
+            touch.Initialize(root);
+            phone.Initialize(root, uiDocument.panelSettings);
 
-            // Menu, PerfStats, and Challenges need ECS queries — deferred to TryInitializeECS
+            // Menu, PerfStats, Challenges and Tutorials need ECS queries — deferred to TryInitializeECS
+        }
+
+        private void OnDestroy()
+        {
+            phone?.Restore();
         }
 
         private void Update()
         {
+            phone?.Update(TouchScreen.IsMainInput || InputBindingManager.IsTouchUsed);
+
             if (!ecsInitialized)
             {
                 TryInitializeECS();
@@ -130,12 +150,17 @@ namespace Nightflow.UI
 
             var uiState = uiStateQuery.GetSingleton<UIState>();
 
+            if (TouchScreen.WasLeft() || phone.Turned)
+                menu.PauseUnattended(uiState);
+
             menu.HandleMenuInput();
             hud.Update(uiState, Time.deltaTime);
+            touch.Update(uiState);
             menu.UpdateOverlays(uiState);
             notifications.Update();
             perfStats.Update();
             challenges.Update();
+            tutorials.Update();
         }
 
         // Public API (preserved for external callers and Unity event hooks)

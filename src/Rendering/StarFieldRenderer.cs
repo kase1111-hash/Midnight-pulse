@@ -2,14 +2,13 @@
 // Nightflow - Star Field Renderer
 // MonoBehaviour that renders a subtle star field for visual rotation tracking
 // Stars are deliberately dim to provide reference without distraction
+// The dome is built once around the origin and drawn around the camera; the
+// twinkle runs in the shader (Nightflow/NeonVertexGlow)
 // ============================================================================
 
 using UnityEngine;
 using UnityEngine.Rendering;
-using Unity.Entities;
-using Unity.Mathematics;
 using System.Collections.Generic;
-using Nightflow.Components;
 
 namespace Nightflow.Rendering
 {
@@ -19,6 +18,7 @@ namespace Nightflow.Rendering
     /// Attach to a GameObject in the scene to enable star rendering.
     /// </summary>
     [ExecuteAlways]
+    [DefaultExecutionOrder(100)] // After CameraSyncBridge has moved the camera
     public class StarFieldRenderer : MonoBehaviour
     {
         [Header("Rendering")]
@@ -29,8 +29,8 @@ namespace Nightflow.Rendering
         [Tooltip("Total number of stars")]
         [SerializeField] private int starCount = 200;
 
-        [Tooltip("Distance to star dome")]
-        [SerializeField] private float domeRadius = 2000f;
+        [Tooltip("Distance to star dome; must lie behind the moon and inside the camera's far clip plane (1000 m)")]
+        [SerializeField] private float domeRadius = 900f;
 
         [Tooltip("Minimum angle above horizon (degrees)")]
         [SerializeField] private float minElevation = 10f;
@@ -47,40 +47,20 @@ namespace Nightflow.Rendering
         [Range(0f, 0.5f)]
         [SerializeField] private float twinkleIntensity = 0.15f;
 
-        [Tooltip("Base star size in world units")]
-        [SerializeField] private float baseStarSize = 8f;
+        [Tooltip("Base star size in degrees across")]
+        [SerializeField] private float baseStarSize = 0.23f;
 
         [Header("Star Colors")]
         [SerializeField] private Color warmStarColor = new Color(1f, 0.9f, 0.8f, 1f);
         [SerializeField] private Color coolStarColor = new Color(0.85f, 0.9f, 1f, 1f);
         [SerializeField] private Color neutralStarColor = new Color(0.95f, 0.95f, 0.95f, 1f);
 
+        // First thing over the skybox: everything else is nearer
+        private const int StarQueue = (int)RenderQueue.GeometryLast + 10;
+
         // Mesh data
         private Mesh _starMesh;
-        private List<Vector3> _vertices = new List<Vector3>();
-        private List<Color> _colors = new List<Color>();
-        private List<int> _triangles = new List<int>();
-
-        // Star data (generated once, positions fixed)
-        private StarInstance[] _stars;
-        private float _twinkleTime;
         private bool _needsRebuild = true;
-
-        // ECS access
-        private EntityManager _entityManager;
-        private EntityQuery _starFieldQuery;
-        private bool _ecsInitialized;
-
-        private struct StarInstance
-        {
-            public float Azimuth;       // Horizontal angle (radians)
-            public float Elevation;     // Vertical angle (radians)
-            public float Brightness;    // Base brightness multiplier
-            public float Size;          // Size multiplier
-            public float TwinklePhase;  // Phase offset for twinkle
-            public float TwinkleSpeed;  // How fast this star twinkles
-            public float ColorTemp;     // 0=warm, 0.5=neutral, 1=cool
-        }
 
         private void Awake()
         {
@@ -92,21 +72,12 @@ namespace Nightflow.Rendering
             CreateDefaultMaterial();
         }
 
-        private void Start()
+#if UNITY_EDITOR
+        private void OnValidate()
         {
-            TryInitializeECS();
-            GenerateStarField();
+            _needsRebuild = true;
         }
-
-        private void TryInitializeECS()
-        {
-            if (World.DefaultGameObjectInjectionWorld != null)
-            {
-                _entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
-                _starFieldQuery = _entityManager.CreateEntityQuery(typeof(StarFieldTag));
-                _ecsInitialized = true;
-            }
-        }
+#endif
 
         private void CreateDefaultMaterial()
         {
@@ -120,6 +91,8 @@ namespace Nightflow.Rendering
                     starMaterial = new Material(glowShader);
                     starMaterial.SetFloat("_Intensity", 1.2f);
                     starMaterial.SetFloat("_FogInfluence", 0.1f);
+                    starMaterial.SetFloat("_TwinkleAmount", twinkleIntensity);
+                    starMaterial.renderQueue = StarQueue;
                     return;
                 }
 
@@ -138,26 +111,48 @@ namespace Nightflow.Rendering
                 starMaterial.DisableKeyword("_ALPHATEST_ON");
                 starMaterial.EnableKeyword("_ALPHABLEND_ON");
                 starMaterial.EnableKeyword("_ALPHAPREMULTIPLY_ON");
-                starMaterial.renderQueue = (int)RenderQueue.Transparent + 10;
+                starMaterial.renderQueue = StarQueue;
             }
         }
 
-        private void GenerateStarField()
+        private void LateUpdate()
         {
-            _stars = new StarInstance[starCount];
+            // The camera may be created after this renderer (auto-setup order);
+            // keep retrying so the effect follows the player instead of the origin
+            if (targetCamera == null)
+            {
+                targetCamera = Camera.main;
+            }
+
+            if (_needsRebuild)
+            {
+                BuildMesh();
+                _needsRebuild = false;
+            }
+
+            RenderStars();
+        }
+
+        private void BuildMesh()
+        {
+            var vertices = new List<Vector3>(starCount * 4);
+            var colors = new List<Color>(starCount * 4);
+            var animation = new List<Vector2>(starCount * 4);
+            var triangles = new List<int>(starCount * 6);
 
             // Use fixed seed for consistent star positions
             var random = new System.Random(98765);
 
             float minElev = minElevation * Mathf.Deg2Rad;
             float maxElev = maxElevation * Mathf.Deg2Rad;
+            float baseWorldSize = 2f * domeRadius * Mathf.Tan(baseStarSize * 0.5f * Mathf.Deg2Rad);
 
             for (int i = 0; i < starCount; i++)
             {
                 // Random position on sky dome
                 float azimuth = (float)random.NextDouble() * Mathf.PI * 2f;
 
-                // Distribute elevation with slight bias toward horizon (more stars lower)
+                // Distribute elevation with slight bias away from the horizon
                 float elevRoll = (float)random.NextDouble();
                 float elevation = Mathf.Lerp(minElev, maxElev, Mathf.Sqrt(elevRoll));
 
@@ -174,132 +169,62 @@ namespace Nightflow.Rendering
                 // Size variation - correlate with brightness
                 float size = 0.5f + brightness * 0.8f + (float)random.NextDouble() * 0.3f;
 
-                // Twinkle parameters
-                float twinklePhase = (float)random.NextDouble() * Mathf.PI * 2f;
-                float twinkleSpeed = 0.5f + (float)random.NextDouble() * 2f;
-
-                // Color temperature - slight variation
-                float colorTemp = (float)random.NextDouble();
-
-                _stars[i] = new StarInstance
-                {
-                    Azimuth = azimuth,
-                    Elevation = elevation,
-                    Brightness = brightness,
-                    Size = size,
-                    TwinklePhase = twinklePhase,
-                    TwinkleSpeed = twinkleSpeed,
-                    ColorTemp = colorTemp
-                };
-            }
-
-            _needsRebuild = true;
-        }
-
-        private void Update()
-        {
-            // The camera may be created after this renderer (auto-setup order);
-            // keep retrying so the effect follows the player instead of the origin
-            if (targetCamera == null)
-            {
-                targetCamera = Camera.main;
-            }
-
-            if (_stars == null || _stars.Length == 0)
-            {
-                GenerateStarField();
-                return;
-            }
-
-            // Update twinkle time
-            _twinkleTime += Time.deltaTime;
-
-            // Rebuild mesh with current twinkle state
-            BuildMesh();
-
-            // Render
-            RenderStars();
-        }
-
-        private void BuildMesh()
-        {
-            Vector3 playerPos = targetCamera != null ? targetCamera.transform.position : Vector3.zero;
-
-            // Clear lists
-            _vertices.Clear();
-            _colors.Clear();
-            _triangles.Clear();
-
-            // Camera vectors for billboarding
-            Vector3 camRight = targetCamera != null ? targetCamera.transform.right : Vector3.right;
-            Vector3 camUp = targetCamera != null ? targetCamera.transform.up : Vector3.up;
-
-            for (int i = 0; i < _stars.Length; i++)
-            {
-                ref var star = ref _stars[i];
-
-                // Calculate world position on sky dome
-                float cosElev = Mathf.Cos(star.Elevation);
-                float sinElev = Mathf.Sin(star.Elevation);
-                float cosAzi = Mathf.Cos(star.Azimuth);
-                float sinAzi = Mathf.Sin(star.Azimuth);
-
-                Vector3 starPos = new Vector3(
-                    playerPos.x + cosElev * sinAzi * domeRadius,
-                    playerPos.y + sinElev * domeRadius,
-                    playerPos.z + cosElev * cosAzi * domeRadius
+                // Twinkle parameters: phase (0-1) and speed (radians per second)
+                var twinkle = new Vector2(
+                    (float)random.NextDouble(),
+                    0.5f + (float)random.NextDouble() * 2f
                 );
 
-                // Calculate twinkle
-                float twinkle = Mathf.Sin(_twinkleTime * star.TwinkleSpeed + star.TwinklePhase);
-                float twinkleMultiplier = 1f + twinkle * twinkleIntensity;
+                // Color temperature - slight variation
+                Color starColor = GetStarColor((float)random.NextDouble());
+                starColor.a = brightness * baseOpacity;
 
-                // Final brightness (kept subtle)
-                float finalBrightness = star.Brightness * twinkleMultiplier * baseOpacity;
+                // Quad tangent to the dome, so it always faces the camera at its center
+                Vector3 direction = new Vector3(
+                    Mathf.Cos(elevation) * Mathf.Sin(azimuth),
+                    Mathf.Sin(elevation),
+                    Mathf.Cos(elevation) * Mathf.Cos(azimuth)
+                );
+                Vector3 right = new Vector3(Mathf.Cos(azimuth), 0f, -Mathf.Sin(azimuth));
+                Vector3 up = Vector3.Cross(direction, right);
 
-                // Get star color based on temperature
-                Color starColor = GetStarColor(star.ColorTemp);
-                starColor.a = finalBrightness;
+                Vector3 center = direction * domeRadius;
+                float halfSize = baseWorldSize * size * 0.5f;
+                right *= halfSize;
+                up *= halfSize;
 
-                // Star size
-                float size = baseStarSize * star.Size;
+                int baseVert = vertices.Count;
 
-                // Billboard quad
-                Vector3 right = camRight * size * 0.5f;
-                Vector3 up = camUp * size * 0.5f;
+                vertices.Add(center - right - up);
+                vertices.Add(center + right - up);
+                vertices.Add(center + right + up);
+                vertices.Add(center - right + up);
 
-                int baseVert = _vertices.Count;
+                for (int corner = 0; corner < 4; corner++)
+                {
+                    colors.Add(starColor);
+                    animation.Add(twinkle);
+                }
 
-                _vertices.Add(starPos - right - up);
-                _vertices.Add(starPos + right - up);
-                _vertices.Add(starPos + right + up);
-                _vertices.Add(starPos - right + up);
-
-                _colors.Add(starColor);
-                _colors.Add(starColor);
-                _colors.Add(starColor);
-                _colors.Add(starColor);
-
-                _triangles.Add(baseVert);
-                _triangles.Add(baseVert + 2);
-                _triangles.Add(baseVert + 1);
-                _triangles.Add(baseVert);
-                _triangles.Add(baseVert + 3);
-                _triangles.Add(baseVert + 2);
+                triangles.Add(baseVert);
+                triangles.Add(baseVert + 2);
+                triangles.Add(baseVert + 1);
+                triangles.Add(baseVert);
+                triangles.Add(baseVert + 3);
+                triangles.Add(baseVert + 2);
             }
 
-            // Build mesh
             if (_starMesh == null)
             {
                 _starMesh = new Mesh();
                 _starMesh.name = "StarField";
-                _starMesh.MarkDynamic();
             }
 
             _starMesh.Clear();
-            _starMesh.SetVertices(_vertices);
-            _starMesh.SetColors(_colors);
-            _starMesh.SetTriangles(_triangles, 0);
+            _starMesh.SetVertices(vertices);
+            _starMesh.SetColors(colors);
+            _starMesh.SetUVs(0, animation);
+            _starMesh.SetTriangles(triangles, 0);
         }
 
         private Color GetStarColor(float temperature)
@@ -328,8 +253,12 @@ namespace Nightflow.Rendering
         {
             if (_starMesh == null || starMaterial == null) return;
 
+            Matrix4x4 placement = targetCamera != null
+                ? Matrix4x4.Translate(targetCamera.transform.position)
+                : Matrix4x4.identity;
+
             // Draw stars (transparent additive layer, behind skyline)
-            Graphics.DrawMesh(_starMesh, Matrix4x4.identity, starMaterial, 0);
+            Graphics.DrawMesh(_starMesh, placement, starMaterial, 0);
         }
 
         private void OnDestroy()

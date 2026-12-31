@@ -5,7 +5,6 @@
 
 using UnityEngine;
 using Unity.Entities;
-using Unity.Mathematics;
 using Nightflow.Components;
 using Nightflow.Tags;
 
@@ -267,9 +266,8 @@ namespace Nightflow.Input
 
             int magnitude = (int)(impactForce * 100 * collisionIntensity);
 
-            // Determine collision direction
-            float3 normal = collision.Normal;
-            float lateralComponent = math.dot(normal, new float3(1, 0, 0));
+            // Determine collision direction, as seen from the car
+            float lateralComponent = collision.LocalNormal.x;
 
             if (Mathf.Abs(lateralComponent) > 0.5f)
             {

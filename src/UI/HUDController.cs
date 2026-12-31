@@ -6,6 +6,8 @@ using UnityEngine.UIElements;
 using Unity.Mathematics;
 using System.Collections.Generic;
 using Nightflow.Components;
+using Nightflow.Input;
+using Nightflow.Save;
 
 namespace Nightflow.UI
 {
@@ -15,13 +17,18 @@ namespace Nightflow.UI
     /// </summary>
     public class HUDController
     {
+        // The multiplier jumps up, stays there for a moment and goes back (s)
+        private const float MultiplierFlashDuration = 0.35f;
+
         // Configuration (set from UIController SerializeFields)
         private float scoreAnimationSpeed;
         private float damageFlashDuration;
         private float warningFlashRate;
         private float[] speedTiers;
 
-        // Top bar elements
+        private VisualElement hudRoot;
+
+        // Score, multiplier and distance elements
         private Label scoreValue;
         private Label multiplierValue;
         private VisualElement multiplierFill;
@@ -37,11 +44,13 @@ namespace Nightflow.UI
         // Speedometer elements
         private VisualElement speedometer;
         private Label speedValue;
+        private Label speedUnit;
         private VisualElement speedTierIndicator;
         private List<VisualElement> laneDots = new List<VisualElement>();
 
         // Status indicators
         private VisualElement autopilotIndicator;
+        private Label autopilotText;
         private VisualElement boostIndicator;
 
         // Emergency arrows
@@ -52,6 +61,7 @@ namespace Nightflow.UI
         // Animation state
         private float displayedScore;
         private float damageFlashTimer;
+        private float multiplierFlashTimer;
 
         // Cached state
         private float lastDamage;
@@ -63,8 +73,10 @@ namespace Nightflow.UI
         private int lastMultiplierTenths = -1;
         private int lastDistanceHundredths = -1;
         private int lastSpeedShown = -1;
+        private string lastSpeedUnit;
         private int lastSpeedTierMask = -1;
         private string lastWarningText;
+        private string lastAutopilotText;
         private readonly List<VisualElement> speedTierDots = new List<VisualElement>();
 
         // Notification callback (wired by UIController)
@@ -79,7 +91,9 @@ namespace Nightflow.UI
             speedTiers = tiers;
             onShowNotification = notificationCallback;
 
-            // Top bar
+            hudRoot = root.Q<VisualElement>("hud-root");
+
+            // Score, multiplier and distance
             scoreValue = root.Q<Label>("score-value");
             multiplierValue = root.Q<Label>("multiplier-value");
             multiplierFill = root.Q<VisualElement>("multiplier-fill");
@@ -100,6 +114,7 @@ namespace Nightflow.UI
             // Speedometer
             speedometer = root.Q<VisualElement>("speedometer");
             speedValue = root.Q<Label>("speed-value");
+            speedUnit = root.Q<Label>("speed-unit");
             speedTierIndicator = root.Q<VisualElement>("speed-tier-indicator");
 
             // Lane indicator
@@ -111,6 +126,7 @@ namespace Nightflow.UI
 
             // Status indicators
             autopilotIndicator = root.Q<VisualElement>("autopilot-indicator");
+            autopilotText = root.Q<Label>("autopilot-text");
             boostIndicator = root.Q<VisualElement>("boost-indicator");
 
             // Emergency arrows
@@ -121,16 +137,44 @@ namespace Nightflow.UI
 
         public void Update(UIState state, float deltaTime)
         {
+            // First, so that a flash that starts below is on screen for one frame
+            // at least, however long that frame takes
+            UpdateAnimations(deltaTime);
+
+            ApplyDisplaySettings();
             UpdateScore(state, deltaTime);
             UpdateMultiplier(state);
             UpdateDistance(state);
             UpdateSpeed(state);
             UpdateDamage(state);
-            UpdateLaneIndicator(0);
-            UpdateStatusIndicators(state.AutopilotActive, state.SpeedTier >= 2);
-            UpdateEmergencyWarnings(new float2(0, 1), state.EmergencyDistance);
-            UpdateWarningIndicator(state);
-            UpdateAnimations(deltaTime);
+            UpdateLaneIndicator(state.CurrentLane);
+            UpdateStatusIndicators(state);
+
+            // Nobody can act on a warning behind a menu or after a crash
+            bool canAct = state.TakeoverAllowed;
+            // Emergency vehicles only ever come from behind (angle 0)
+            UpdateEmergencyWarnings(new float2(1, 0), canAct ? state.EmergencyDistance : float.MaxValue);
+            UpdateWarningIndicator(state, canAct);
+        }
+
+        /// <summary>
+        /// Applies the HUD choices from the settings screen. Checked every frame
+        /// so Apply shows at once; the calls do nothing when nothing changed.
+        /// </summary>
+        private void ApplyDisplaySettings()
+        {
+            var saveManager = SaveManager.Instance;
+            if (saveManager == null) return;
+
+            var display = saveManager.GetSettings()?.Display;
+            if (display == null) return;
+
+            speedometer?.EnableInClassList("hidden", !display.ShowSpeedometer);
+            damageIndicator?.EnableInClassList("hidden", !display.ShowDamageIndicator);
+
+            // The sheet scales each panel towards its own corner of the screen
+            hudRoot?.EnableInClassList("hud-small", display.HUDScale == HUDScale.Small);
+            hudRoot?.EnableInClassList("hud-large", display.HUDScale == HUDScale.Large);
         }
 
         private void UpdateScore(UIState state, float deltaTime)
@@ -149,7 +193,9 @@ namespace Nightflow.UI
         {
             if (multiplierValue != null)
             {
-                int currentMult = Mathf.RoundToInt(state.Multiplier);
+                // Halves count up: Mathf.RoundToInt makes both x1.5 and x2.5 a 2,
+                // the steps from one speed tier to the next
+                int currentMult = Mathf.FloorToInt(state.Multiplier + 0.5f);
                 int tenths = Mathf.RoundToInt(state.Multiplier * 10f);
                 if (tenths != lastMultiplierTenths)
                 {
@@ -159,15 +205,12 @@ namespace Nightflow.UI
 
                 if (currentMult > lastMultiplier && lastMultiplier > 0)
                 {
-                    multiplierValue.AddToClassList("flash");
+                    StartFlash(multiplierValue, ref multiplierFlashTimer, MultiplierFlashDuration);
                     if (state.MultiplierFlash)
                     {
-                        onShowNotification?.Invoke("MULTIPLIER UP!", $"x{state.Multiplier:F1}", "bonus");
+                        // Without the number: the live one is right above the pop-up
+                        onShowNotification?.Invoke("MULTIPLIER UP!", null, "bonus");
                     }
-                }
-                else
-                {
-                    multiplierValue.RemoveFromClassList("flash");
                 }
                 lastMultiplier = currentMult;
             }
@@ -191,7 +234,14 @@ namespace Nightflow.UI
 
         private void UpdateSpeed(UIState state)
         {
-            int speedShown = Mathf.RoundToInt(state.SpeedKmh);
+            string unit = SpeedDisplay.UnitLabel;
+            if (speedUnit != null && unit != lastSpeedUnit)
+            {
+                lastSpeedUnit = unit;
+                speedUnit.text = unit;
+            }
+
+            int speedShown = Mathf.RoundToInt(SpeedDisplay.UseMph ? state.SpeedMph : state.SpeedKmh);
             if (speedValue != null && speedShown != lastSpeedShown)
             {
                 lastSpeedShown = speedShown;
@@ -256,27 +306,18 @@ namespace Nightflow.UI
 
             if (damageBarFill != null)
             {
-                float inversePercent = (1f - damagePercent) * 100f;
-                damageBarFill.style.width = new StyleLength(new Length(inversePercent, LengthUnit.Percent));
+                damageBarFill.style.width = new StyleLength(new Length(damagePercent * 100f, LengthUnit.Percent));
 
-                damageBarFill.RemoveFromClassList("warning");
-                damageBarFill.RemoveFromClassList("critical");
-
-                if (damagePercent > 0.75f)
-                    damageBarFill.AddToClassList("critical");
-                else if (damagePercent > 0.5f)
-                    damageBarFill.AddToClassList("warning");
-
-                if (damagePercent > lastDamage + 0.01f)
-                {
-                    damageFlashTimer = damageFlashDuration;
-                    if (damageIndicator != null)
-                    {
-                        damageIndicator.AddToClassList("flash");
-                    }
-                }
-                lastDamage = damagePercent;
+                // Taking a class off and putting it back restyles the element,
+                // so only touch the ones that change
+                damageBarFill.EnableInClassList("critical", damagePercent > 0.75f);
+                damageBarFill.EnableInClassList("warning", damagePercent > 0.5f && damagePercent <= 0.75f);
             }
+
+            // Only hits add damage: even a light one, that hardly moves the bar, shows
+            if (damagePercent > lastDamage)
+                StartFlash(damageIndicator, ref damageFlashTimer, damageFlashDuration);
+            lastDamage = damagePercent;
 
             for (int i = 0; i < damageZones.Count && i < 8; i++)
             {
@@ -284,13 +325,8 @@ namespace Nightflow.UI
                 bool isDamaged = (damageZoneMask & (1 << i)) != 0;
                 bool isCritical = (damageZoneMask & (1 << (i + 8))) != 0;
 
-                zone.RemoveFromClassList("damaged");
-                zone.RemoveFromClassList("critical");
-
-                if (isCritical)
-                    zone.AddToClassList("critical");
-                else if (isDamaged)
-                    zone.AddToClassList("damaged");
+                zone.EnableInClassList("critical", isCritical);
+                zone.EnableInClassList("damaged", isDamaged && !isCritical);
             }
         }
 
@@ -324,22 +360,36 @@ namespace Nightflow.UI
             }
         }
 
-        private void UpdateStatusIndicators(bool autopilot, bool boosting)
+        private void UpdateStatusIndicators(UIState state)
         {
             if (autopilotIndicator != null)
             {
-                autopilotIndicator.style.display = autopilot ? DisplayStyle.Flex : DisplayStyle.None;
+                autopilotIndicator.style.display = state.AutopilotActive ? DisplayStyle.Flex : DisplayStyle.None;
             }
 
-            if (boostIndicator != null)
+            if (autopilotText != null && state.AutopilotActive)
             {
-                boostIndicator.style.display = boosting ? DisplayStyle.Flex : DisplayStyle.None;
+                // With no menu open the first control the player moves takes the
+                // wheel and starts the run, and nothing else on screen says so
+                bool touch = InputBindingManager.IsTouchUsed;
+                string text = !state.TakeoverAllowed ? "AUTOPILOT"
+                    : touch ? "AUTOPILOT\nTAP TO DRIVE"
+                    : state.TakeoverNeedsRelease ? "AUTOPILOT - LET GO OF THE CONTROLS FIRST"
+                    : "AUTOPILOT - ACCELERATE OR STEER TO DRIVE";
+                if (text != lastAutopilotText)
+                {
+                    lastAutopilotText = text;
+                    autopilotText.text = text;
+                }
             }
+
+            boostIndicator?.EnableInClassList("hidden", state.SpeedTier < 2);
         }
 
         private void UpdateEmergencyWarnings(float2 direction, float distance)
         {
             bool hasEmergency = distance < 200f && distance > 0f;
+            hudRoot?.EnableInClassList("siren", hasEmergency);
 
             if (!hasEmergency)
             {
@@ -395,13 +445,13 @@ namespace Nightflow.UI
                 arrow.RemoveFromClassList("flash");
         }
 
-        private void UpdateWarningIndicator(UIState state)
+        private void UpdateWarningIndicator(UIState state, bool canAct)
         {
-            bool showWarning = state.WarningPriority > 0 || state.PausePending;
+            bool showWarning = canAct && (state.WarningPriority > 0 || state.PausePending);
 
             if (warningIndicator != null)
             {
-                warningIndicator.style.display = showWarning ? DisplayStyle.Flex : DisplayStyle.None;
+                warningIndicator.EnableInClassList("hidden", !showWarning);
 
                 if (showWarning && warningText != null)
                 {
@@ -435,14 +485,65 @@ namespace Nightflow.UI
 
         private void UpdateAnimations(float deltaTime)
         {
-            if (damageFlashTimer > 0f)
+            UpdateFlash(damageIndicator, ref damageFlashTimer, deltaTime);
+            UpdateFlash(multiplierValue, ref multiplierFlashTimer, deltaTime);
+        }
+
+        /// <summary>
+        /// Gives the element its "flash" style for this long. The sheet says what
+        /// that looks like and how it goes back to normal: Unity knows transitions,
+        /// but no @keyframes.
+        /// </summary>
+        private static void StartFlash(VisualElement element, ref float timer, float duration)
+        {
+            if (element == null) return;
+
+            element.AddToClassList("flash");
+            timer = duration;
+        }
+
+        private static void UpdateFlash(VisualElement element, ref float timer, float deltaTime)
+        {
+            if (timer <= 0f) return;
+
+            timer -= deltaTime;
+            if (timer <= 0f)
+                element.RemoveFromClassList("flash");
+        }
+    }
+
+    /// <summary>
+    /// Shows speeds in the unit chosen on the settings screen.
+    /// </summary>
+    public static class SpeedDisplay
+    {
+        private const float KmhPerMs = 3.6f;
+        private const float MphPerKmh = 0.621371f;
+
+        /// <summary>True when the player asked for miles per hour.</summary>
+        public static bool UseMph
+        {
+            get
             {
-                damageFlashTimer -= deltaTime;
-                if (damageFlashTimer <= 0f && damageIndicator != null)
-                {
-                    damageIndicator.RemoveFromClassList("flash");
-                }
+                var saveManager = SaveManager.Instance;
+                return saveManager != null &&
+                       saveManager.GetSettings()?.Gameplay?.SpeedUnit == SpeedUnit.MPH;
             }
+        }
+
+        /// <summary>Unit suffix for the current setting.</summary>
+        public static string UnitLabel => UseMph ? "mph" : "km/h";
+
+        /// <summary>Speed with its unit, from km/h.</summary>
+        public static string FormatKmh(float kmh)
+        {
+            return $"{Mathf.RoundToInt(UseMph ? kmh * MphPerKmh : kmh)} {UnitLabel}";
+        }
+
+        /// <summary>Speed with its unit, from m/s.</summary>
+        public static string FormatMs(float metersPerSecond)
+        {
+            return FormatKmh(metersPerSecond * KmhPerMs);
         }
     }
 }

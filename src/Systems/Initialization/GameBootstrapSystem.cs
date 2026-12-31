@@ -9,22 +9,19 @@ using Unity.Collections;
 using Nightflow.Components;
 using Nightflow.Buffers;
 using Nightflow.Tags;
-using Nightflow.Utilities;
 using Nightflow.Config;
 
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Initializes the game world with player vehicle, initial track segments,
-    /// and camera. Runs once in InitializationSystemGroup.
+    /// Initializes the game world with player vehicle and camera. Runs once in
+    /// InitializationSystemGroup; TrackGenerationSystem builds the first stretch
+    /// of road under the car later in the same frame.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     public partial struct GameBootstrapSystem : ISystem
     {
         private bool _initialized;
-
-        // Track parameters - using GameConstants for SegmentLength, NumLanes, GameConstants.LaneWidth
-        private const int InitialSegments = 5;
 
         // Player spawn
         private const float PlayerStartZ = 50f;
@@ -47,31 +44,6 @@ namespace Nightflow.Systems
 
             try
             {
-
-            // =============================================================
-            // Create Initial Track Segments
-            // =============================================================
-
-            uint globalSeed = 12345u;
-            float3 currentPos = float3.zero;
-            float3 currentTangent = new float3(0, 0, 1); // Start heading forward
-
-            for (int seg = 0; seg < InitialSegments; seg++)
-            {
-                Entity segmentEntity = CreateTrackSegment(
-                    ref ecb,
-                    ref state,
-                    seg,
-                    globalSeed,
-                    currentPos,
-                    currentTangent,
-                    out float3 endPos,
-                    out float3 endTangent
-                );
-
-                currentPos = endPos;
-                currentTangent = endTangent;
-            }
 
             // =============================================================
             // Create Player Vehicle
@@ -128,6 +100,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(playerEntity, new LaneTransition());
             ecb.AddComponent(playerEntity, new DriftState());
             ecb.AddComponent(playerEntity, new TractionState());
+            ecb.AddComponent(playerEntity, new DriftVisualState());   // tire smoke
             ecb.AddComponent(playerEntity, new SpeedTier { Tier = 0, Multiplier = 1f });
 
             // Lane following
@@ -137,7 +110,7 @@ namespace Nightflow.Systems
                 TargetLane = PlayerStartLane,
                 LateralOffset = 0f,
                 MagnetStrength = GameConstants.DefaultMagnetStrength,
-                SplineParameter = PlayerStartZ / GameConstants.SegmentLength,
+                SplineParameter = 0f,
                 TotalLanes = GameConstants.DefaultNumLanes
             });
 
@@ -242,48 +215,27 @@ namespace Nightflow.Systems
             ecb.AddComponent(playerEntity, new EngineAudio
             {
                 IsActive = true,
-                RPM = 800f,
-                TargetRPM = 800f,
-                ThrottleInput = 0f,
-                Load = 0f,
-                IdleVolume = 0.5f,
-                LowRPMVolume = 0f,
-                MidRPMVolume = 0f,
-                HighRPMVolume = 0f,
-                BasePitch = 1f,
-                CurrentPitch = 1f,
-                State = EngineState.Idle,
-                StateTimer = 0f
+                RPM = 950f,
+                TargetRPM = 950f,
+                Tune = 1f
             });
 
             ecb.AddComponent(playerEntity, new TireAudio
             {
                 IsActive = true,
-                Speed = 0f,
-                SlipRatio = 0f,
-                SurfaceType = 0f,
-                RollVolume = 0f,
-                SkidVolume = 0f,
-                WheelSlip = float4.zero
+                RollPitch = 1f,
+                SkidPitch = 1f
             });
 
             ecb.AddComponent(playerEntity, new WindAudio
             {
                 IsActive = true,
-                Speed = 0f,
-                Volume = 0f,
-                Pitch = 1f,
-                TurbulenceAmount = 0f
+                Pitch = 1f
             });
 
             ecb.AddComponent(playerEntity, new ScrapeAudio
             {
-                IsActive = false,
-                ContactPoint = float3.zero,
-                Intensity = 0f,
-                Volume = 0f,
-                Pitch = 1f,
-                Duration = 0f
+                Pitch = 1f
             });
 
             // =============================================================
@@ -304,6 +256,9 @@ namespace Nightflow.Systems
                 Mode = 0
             });
 
+            // SaveManager writes the player's setting into it
+            ecb.AddComponent(cameraEntity, new CameraSettings { ShakeScale = 1f });
+
             ecb.AddComponent(cameraEntity, new WorldTransform
             {
                 Position = playerPos - new float3(0, -3f, 8f),
@@ -314,9 +269,7 @@ namespace Nightflow.Systems
             ecb.AddComponent(cameraEntity, new AudioListener
             {
                 Position = playerPos - new float3(0, -3f, 8f),
-                Velocity = float3.zero,
-                Forward = new float3(0, 0, 1),
-                Up = new float3(0, 1, 0)
+                Velocity = float3.zero
             });
 
             // =============================================================
@@ -325,59 +278,37 @@ namespace Nightflow.Systems
 
             Entity audioEntity = ecb.CreateEntity();
 
-            // Audio configuration singleton
+            // Audio configuration singleton (SaveManager writes the player's
+            // volume settings into it)
             ecb.AddComponent(audioEntity, new AudioConfig
             {
                 MasterVolume = 1f,
                 MusicVolume = 0.7f,
-                SFXVolume = 0.8f,
+                SFXVolume = 1f,
                 EngineVolume = 0.8f,
                 AmbientVolume = 0.5f,
-                DopplerScale = 1f,
+                UIVolume = 0.8f,
+                MuteInBackground = true,
+                DopplerScale = 2f,
                 SpeedOfSound = 343f,
-                MinDistance = 2f,
-                MaxDistance = 100f,
-                RolloffFactor = 1f,
-                EngineRPMSmoothing = 5f,
-                EnginePitchRange = 1.2f,
-                MusicIntensitySmoothing = 2f,
-                MusicCrossfadeDuration = 2f
+                MaxDistance = 300f,
+                EngineRPMSmoothing = 8f,
+                MusicIntensitySmoothing = 1f
             });
 
-            // Music state
             ecb.AddComponent(audioEntity, new MusicState
             {
-                IsPlaying = true,
-                CurrentTrack = MusicTrack.MainGameplay,
-                Intensity = 0.3f,
-                TargetIntensity = 0.3f,
-                IntensitySmoothing = 2f,
-                BaseLayerVolume = 0.8f,
-                LowIntensityVolume = 0f,
-                HighIntensityVolume = 0f,
-                StingerVolume = 0f,
-                BPM = 120f,
-                CurrentBeat = 0f,
-                MeasurePosition = 0f,
-                PendingTransition = MusicTransition.None,
-                TransitionProgress = 0f
+                CurrentTrack = MusicTrack.Menu
             });
 
-            // Ambient audio - start with open road
             ecb.AddComponent(audioEntity, new AmbientAudio
             {
-                IsActive = true,
-                Type = AmbientType.OpenRoad,
-                Volume = 0.3f,
-                TargetVolume = 0.3f,
-                FadeSpeed = 1f,
-                Pitch = 1f
+                OpenRoadVolume = 1f,
+                DistantTrafficVolume = 1f
             });
 
             // Audio event buffers
-            ecb.AddBuffer<UIAudioEvent>(audioEntity);
             ecb.AddBuffer<OneShotAudioRequest>(audioEntity);
-            ecb.AddBuffer<CollisionAudioEvent>(audioEntity);
             ecb.AddBuffer<MusicIntensityEvent>(audioEntity);
 
             // =============================================================
@@ -417,13 +348,6 @@ namespace Nightflow.Systems
                 Signal1 = float4.zero,
                 Signal2 = float4.zero,
                 Signal3 = float4.zero,
-                ShowPauseMenu = false,
-                ShowCrashOverlay = false,
-                ShowScoreSummary = false,
-                ShowModeSelect = false,
-                ShowMainMenu = true,      // Start at main menu
-                ShowCredits = false,
-                OverlayAlpha = 0f,
                 ShowPressStart = true,    // Show "Press Start" initially
                 MainMenuSelection = 0,
                 AutopilotActive = true
@@ -449,10 +373,6 @@ namespace Nightflow.Systems
 
             ecb.AddComponent<UIControllerTag>(uiEntity);
             ecb.AddBuffer<HUDNotification>(uiEntity);
-
-            // Copy audio buffers to UI entity for event system access
-            ecb.AddBuffer<UIAudioEvent>(uiEntity);
-            ecb.AddBuffer<OneShotAudioRequest>(uiEntity);
 
             // =============================================================
             // Create Force Feedback Event Entity (for wheel support)
@@ -540,18 +460,26 @@ namespace Nightflow.Systems
             ecb.AddComponent(speedLineEntity, new SpeedLineEffect
             {
                 IsActive = false,
-                Intensity = 0f,
-                SpeedThreshold = 55.5f,     // ~200 km/h
-                LineLength = 2.0f,
-                LineDensity = 30f,
-                LineColor = new float4(0.7f, 0.9f, 1f, 0.6f),  // Cyan-white
-                FadeSpeed = 3.0f
+                Intensity = 0f
             });
 
-            // Speed-line particle emitter + storage (SpeedLinesSystem / ParticleRenderSystem)
+            // Speed-line particle emitter + storage (ParticleRenderSystem). Length,
+            // color and speed of the lines are up to SpeedLinesSystem
             ecb.AddComponent(speedLineEntity, new ParticleEmitter
             {
                 Type = ParticleType.SpeedLine,
+                IsActive = true,
+                MaxParticles = 200
+            });
+            ecb.AddBuffer<Particle>(speedLineEntity);
+            ecb.AddBuffer<ParticleSpawnRequest>(speedLineEntity);
+
+            // Tire-smoke particle emitter + storage. An entity of its own: the
+            // player already carries the spark emitter (TireSmokeParticleSystem)
+            Entity tireSmokeEntity = ecb.CreateEntity();
+            ecb.AddComponent(tireSmokeEntity, new ParticleEmitter
+            {
+                Type = ParticleType.TireSmoke,
                 Position = float3.zero,
                 Direction = new float3(0f, 0f, -1f),
                 Spread = float3.zero,
@@ -560,20 +488,20 @@ namespace Nightflow.Systems
                 IsActive = true,
                 IsBurst = false,
                 BurstCount = 0,
-                MaxParticles = 200,
-                ColorStart = new float4(0.7f, 0.9f, 1f, 0.6f),
-                ColorEnd = new float4(0.7f, 0.9f, 1f, 0f),
-                SizeStart = 1f,
-                SizeEnd = 1f,
-                SpeedMin = 0f,
-                SpeedMax = 0f,
-                LifetimeMin = 0.3f,
-                LifetimeMax = 0.6f,
+                MaxParticles = 64,          // 30 per second for 1.4 s at most
+                ColorStart = new float4(0.6f, 0.6f, 0.65f, 0.4f),
+                ColorEnd = new float4(0.4f, 0.4f, 0.45f, 0f),
+                SizeStart = 0.3f,
+                SizeEnd = 1.5f,
+                SpeedMin = 1f,
+                SpeedMax = 3f,
+                LifetimeMin = 1f,
+                LifetimeMax = 1.4f,
                 GravityMultiplier = 0f,
-                Drag = 0f
+                Drag = 2f
             });
-            ecb.AddBuffer<Particle>(speedLineEntity);
-            ecb.AddBuffer<ParticleSpawnRequest>(speedLineEntity);
+            ecb.AddBuffer<Particle>(tireSmokeEntity);
+            ecb.AddBuffer<ParticleSpawnRequest>(tireSmokeEntity);
 
             // Adaptive difficulty profile singleton (AdaptiveDifficultySystem, spawners)
             Entity difficultyEntity = ecb.CreateEntity();
@@ -602,11 +530,6 @@ namespace Nightflow.Systems
                 SmokeLifetime = 1.5f,
                 SmokeDrag = 2f,
 
-                // Speed line settings
-                SpeedLineThreshold = 55.5f,
-                SpeedLineMaxIntensity = 1f,
-                SpeedLineColor = new float4(0.8f, 0.9f, 1f, 0.5f),
-
                 // Global settings
                 MaxTotalParticles = 500,
                 GlobalIntensityMultiplier = 1f
@@ -624,97 +547,6 @@ namespace Nightflow.Systems
             {
                 ecb.Dispose();
             }
-        }
-
-        private Entity CreateTrackSegment(
-            ref EntityCommandBuffer ecb,
-            ref SystemState state,
-            int segmentIndex,
-            uint globalSeed,
-            float3 startPos,
-            float3 startTangent,
-            out float3 endPos,
-            out float3 endTangent)
-        {
-            // Generate segment parameters deterministically
-            uint segHash = SplineUtilities.Hash(globalSeed, (uint)segmentIndex);
-
-            // For initial segments, keep them straight
-            float yawChange = 0f;
-            if (segmentIndex > 2)
-            {
-                // Add gentle curves after first few segments
-                yawChange = SplineUtilities.HashToFloatRange(
-                    SplineUtilities.Hash(segHash, 0),
-                    -0.1f, 0.1f
-                );
-            }
-
-            // Apply yaw rotation to tangent
-            quaternion yawRot = quaternion.RotateY(yawChange);
-            endTangent = math.mul(yawRot, startTangent);
-
-            // Calculate end position
-            float length = GameConstants.SegmentLength;
-            endPos = startPos + math.normalize(startTangent) * length;
-
-            // Scale tangents for Hermite (alpha = 0.5)
-            float alpha = 0.5f;
-            float3 t0 = startTangent * length * alpha;
-            float3 t1 = endTangent * length * alpha;
-
-            // Create segment entity
-            Entity segmentEntity = ecb.CreateEntity();
-
-            ecb.AddComponent(segmentEntity, new TrackSegment
-            {
-                Index = segmentIndex,
-                Type = 0, // Straight
-                StartZ = startPos.z,
-                EndZ = endPos.z,
-                Length = length,
-                NumLanes = GameConstants.DefaultNumLanes
-            });
-
-            ecb.AddComponent(segmentEntity, new HermiteSpline
-            {
-                P0 = startPos,
-                P1 = endPos,
-                T0 = t0,
-                T1 = t1
-            });
-
-            ecb.AddComponent(segmentEntity, new WorldTransform
-            {
-                Position = startPos,
-                Rotation = quaternion.LookRotation(startTangent, new float3(0, 1, 0))
-            });
-
-            // Add spline sample buffer
-            var buffer = ecb.AddBuffer<SplineSample>(segmentEntity);
-
-            // Pre-sample spline at regular intervals
-            const int samples = 20;
-            for (int i = 0; i <= samples; i++)
-            {
-                float t = i / (float)samples;
-
-                SplineUtilities.BuildFrameAtT(startPos, t0, endPos, t1, t,
-                    out float3 position, out float3 forward, out float3 right, out float3 up);
-
-                buffer.Add(new SplineSample
-                {
-                    Position = position,
-                    Forward = forward,
-                    Right = right,
-                    ArcLength = t * length,
-                    Parameter = t
-                });
-            }
-
-            ecb.AddComponent<TrackSegmentTag>(segmentEntity);
-
-            return segmentEntity;
         }
     }
 }

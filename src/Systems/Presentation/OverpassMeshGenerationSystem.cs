@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Overpass Mesh Generation System
-// Generates overpass pillar and elevated barrier geometry
+// Generates overpass pillar and bridge barrier geometry
 // ============================================================================
 
 using Unity.Entities;
@@ -74,7 +74,7 @@ namespace Nightflow.Systems
                 triangles.Clear();
                 subMeshes.Clear();
 
-                GeneratePillarMesh(vertices, triangles, subMeshes, geometry.ValueRO);
+                GeneratePillar(vertices, triangles, subMeshes, geometry.ValueRO);
 
                 meshData.ValueRW.IsGenerated = true;
                 meshData.ValueRW.VertexCount = vertices.Length;
@@ -82,7 +82,10 @@ namespace Nightflow.Systems
             }
         }
 
-        private void GeneratePillarMesh(
+        /// <summary>
+        /// Generates one pillar.
+        /// </summary>
+        public static void GeneratePillar(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -97,7 +100,8 @@ namespace Nightflow.Systems
 
             float halfWidth = width / 2f;
 
-            // Box pillar: 8 vertices, 12 triangles (6 faces)
+            // Box pillar: 8 vertices, 8 triangles (4 sides; the deck hides the
+            // top and nothing ever sees the bottom)
             // Bottom vertices
             vertices.Add(new MeshVertex
             {
@@ -159,37 +163,12 @@ namespace Nightflow.Systems
                 Color = PillarColor
             });
 
-            // Front face (0, 1, 5, 4)
-            triangles.Add(new MeshTriangle { Index = 0 });
-            triangles.Add(new MeshTriangle { Index = 1 });
-            triangles.Add(new MeshTriangle { Index = 5 });
-            triangles.Add(new MeshTriangle { Index = 0 });
-            triangles.Add(new MeshTriangle { Index = 5 });
-            triangles.Add(new MeshTriangle { Index = 4 });
-
-            // Right face (1, 2, 6, 5)
-            triangles.Add(new MeshTriangle { Index = 1 });
-            triangles.Add(new MeshTriangle { Index = 2 });
-            triangles.Add(new MeshTriangle { Index = 6 });
-            triangles.Add(new MeshTriangle { Index = 1 });
-            triangles.Add(new MeshTriangle { Index = 6 });
-            triangles.Add(new MeshTriangle { Index = 5 });
-
-            // Back face (2, 3, 7, 6)
-            triangles.Add(new MeshTriangle { Index = 2 });
-            triangles.Add(new MeshTriangle { Index = 3 });
-            triangles.Add(new MeshTriangle { Index = 7 });
-            triangles.Add(new MeshTriangle { Index = 2 });
-            triangles.Add(new MeshTriangle { Index = 7 });
-            triangles.Add(new MeshTriangle { Index = 6 });
-
-            // Left face (3, 0, 4, 7)
-            triangles.Add(new MeshTriangle { Index = 3 });
-            triangles.Add(new MeshTriangle { Index = 0 });
-            triangles.Add(new MeshTriangle { Index = 4 });
-            triangles.Add(new MeshTriangle { Index = 3 });
-            triangles.Add(new MeshTriangle { Index = 4 });
-            triangles.Add(new MeshTriangle { Index = 7 });
+            // The four sides, clockwise from outside
+            for (int side = 0; side < 4; side++)
+            {
+                int next = (side + 1) % 4;
+                WirePanels.AddQuad(triangles, side, side + 4, next + 4, next);
+            }
 
             // Add sub-mesh
             subMeshes.Add(new SubMeshRange
@@ -202,7 +181,9 @@ namespace Nightflow.Systems
     }
 
     /// <summary>
-    /// Generates elevated barrier geometry for overpass sections.
+    /// Generates the side barriers of an overpass. They follow the road edge,
+    /// stand taller than the guardrail and reach down past the road surface, so
+    /// the road reads as a bridge deck where a bend shows it from the side.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
@@ -259,7 +240,7 @@ namespace Nightflow.Systems
                 triangles.Clear();
                 subMeshes.Clear();
 
-                GenerateElevatedBarriers(vertices, triangles, subMeshes, geometry.ValueRO, spline.ValueRO);
+                GenerateBarriers(vertices, triangles, subMeshes, geometry.ValueRO, spline.ValueRO);
 
                 meshData.ValueRW.IsGenerated = true;
                 meshData.ValueRW.VertexCount = vertices.Length;
@@ -267,7 +248,10 @@ namespace Nightflow.Systems
             }
         }
 
-        private void GenerateElevatedBarriers(
+        /// <summary>
+        /// Generates the barriers on both sides of one segment.
+        /// </summary>
+        public static void GenerateBarriers(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
@@ -275,61 +259,96 @@ namespace Nightflow.Systems
             HermiteSpline spline)
         {
             int lengthSegments = geometry.LengthSegments;
-            float amplitude = geometry.ElevationAmplitude;
             float barrierHeight = geometry.BarrierHeight;
+            float deckDepth = geometry.DeckDepth;
 
-            const float roadHalfWidth = 8.7f; // Approximate road half-width
+            // The road's own rows, so the posts stand on the cross lines of its grid
+            var rows = new NativeArray<float>(lengthSegments + 1, Allocator.Temp);
+            SplineUtilities.EvenlySpacedParameters(spline.P0, spline.T0, spline.P1, spline.T1, rows);
 
-            // Generate elevated barriers on both sides
+            // 4 verts per cross-section (left-bottom, left-top, right-top, right-bottom)
+            const int vertsPerSection = 4;
+
             // Barrier on each side; no managed arrays (Burst-compiled)
             for (int side = 0; side < 2; side++)
             {
-                float offset = side == 0 ? -roadHalfWidth : roadHalfWidth;
+                bool leftBarrier = side == 0;
+                float innerOffset = geometry.BarrierOffset;
+                float outerOffset = innerOffset + BarrierWidth;
+                float leftOffset = leftBarrier ? -outerOffset : innerOffset;
+                float rightOffset = leftBarrier ? -innerOffset : outerOffset;
+
+                // Only the face away from the road covers the edge of the deck
+                float leftBottom = leftBarrier ? -deckDepth : 0f;
+                float rightBottom = leftBarrier ? 0f : -deckDepth;
+
                 int startVert = vertices.Length;
 
                 for (int z = 0; z <= lengthSegments; z++)
                 {
-                    float t = z / (float)lengthSegments;
-                    float elevation = amplitude * math.sin(math.PI * t);
+                    float t = rows[z];
 
                     SplineUtilities.BuildFrameAtT(
                         spline.P0, spline.T0, spline.P1, spline.T1, t,
                         out float3 position, out float3 forward, out float3 right, out float3 up);
 
-                    float3 basePos = position + right * offset + up * elevation;
+                    float3 leftEdge = position + right * leftOffset;
+                    float3 rightEdge = position + right * rightOffset;
 
-                    // Bottom
+                    // Left bottom
                     vertices.Add(new MeshVertex
                     {
-                        Position = basePos,
-                        Normal = offset > 0 ? right : -right,
-                        UV = new float2(0, t),
+                        Position = leftEdge + up * leftBottom,
+                        Normal = -right,
+                        UV = new float2(0f, t),
                         Color = BarrierColor
                     });
 
-                    // Top
+                    // Left top
                     vertices.Add(new MeshVertex
                     {
-                        Position = basePos + up * barrierHeight,
-                        Normal = offset > 0 ? right : -right,
-                        UV = new float2(1, t),
+                        Position = leftEdge + up * barrierHeight,
+                        Normal = -right,
+                        UV = new float2(0f, t),
+                        Color = BarrierColor
+                    });
+
+                    // Right top
+                    vertices.Add(new MeshVertex
+                    {
+                        Position = rightEdge + up * barrierHeight,
+                        Normal = right,
+                        UV = new float2(1f, t),
+                        Color = BarrierColor
+                    });
+
+                    // Right bottom
+                    vertices.Add(new MeshVertex
+                    {
+                        Position = rightEdge + up * rightBottom,
+                        Normal = right,
+                        UV = new float2(1f, t),
                         Color = BarrierColor
                     });
                 }
 
-                // Generate triangles
+                // Left, top and right face of each length step: rails along the
+                // barrier, posts on its sides, a plain top
                 for (int z = 0; z < lengthSegments; z++)
                 {
-                    int baseIdx = startVert + z * 2;
+                    for (int face = 0; face < vertsPerSection - 1; face++)
+                    {
+                        int near = startVert + z * vertsPerSection + face;
+                        int far = near + vertsPerSection;
 
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
+                        WirePanels.AddQuad(triangles, near, far, far + 1, near + 1,
+                            fadeBC: GetPostFade(face, isEnd: z == lengthSegments - 1),
+                            fadeDA: GetPostFade(face, isEnd: z == 0));
+                    }
                 }
             }
+
+            rows.Dispose();
 
             subMeshes.Add(new SubMeshRange
             {
@@ -337,6 +356,14 @@ namespace Nightflow.Systems
                 IndexCount = triangles.Length,
                 MaterialType = 4 // Overpass material
             });
+        }
+
+        private static float GetPostFade(int face, bool isEnd)
+        {
+            if (face == 1)
+                return WirePanels.NoLine;
+
+            return isEnd ? WirePanels.EdgeLine : WirePanels.FullLine;
         }
     }
 }

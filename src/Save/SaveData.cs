@@ -143,7 +143,16 @@ namespace Nightflow.Save
         [Range(0f, 1f)] public float CameraShakeIntensity = 1f;
         public bool MotionBlur = true;
         public bool Tutorials = true;
+        public int TutorialProgress = 0;   // TutorialGuide.Learned
+        public int TutorialShowings = 0;   // TutorialGuide.Showings
         public GameMode LastPlayedMode = GameMode.Nightflow;
+
+        /// <summary>Turn the driving hints on or off. Turned on, they start over.</summary>
+        public void SetTutorials(bool on)
+        {
+            if (on != Tutorials) TutorialProgress = TutorialShowings = 0;
+            Tutorials = on;
+        }
     }
 
     /// <summary>
@@ -670,10 +679,10 @@ namespace Nightflow.Save
             preset.Bindings.Add(new InputBinding(InputAction.Pause, "Start"));
             preset.Bindings.Add(new InputBinding(InputAction.Confirm, "ButtonA"));
             preset.Bindings.Add(new InputBinding(InputAction.Cancel, "ButtonB"));
-            preset.Bindings.Add(new InputBinding(InputAction.MenuUp, "") { GamepadAxis = "DPadVertical", GamepadAxisPositive = true });
-            preset.Bindings.Add(new InputBinding(InputAction.MenuDown, "") { GamepadAxis = "DPadVertical", GamepadAxisPositive = false });
-            preset.Bindings.Add(new InputBinding(InputAction.MenuLeft, "") { GamepadAxis = "DPadHorizontal", GamepadAxisPositive = false });
-            preset.Bindings.Add(new InputBinding(InputAction.MenuRight, "") { GamepadAxis = "DPadHorizontal", GamepadAxisPositive = true });
+            preset.Bindings.Add(new InputBinding(InputAction.MenuUp, "DPadUp") { GamepadAxis = "DPadVertical", GamepadAxisPositive = true });
+            preset.Bindings.Add(new InputBinding(InputAction.MenuDown, "DPadDown") { GamepadAxis = "DPadVertical", GamepadAxisPositive = false });
+            preset.Bindings.Add(new InputBinding(InputAction.MenuLeft, "DPadLeft") { GamepadAxis = "DPadHorizontal", GamepadAxisPositive = false });
+            preset.Bindings.Add(new InputBinding(InputAction.MenuRight, "DPadRight") { GamepadAxis = "DPadHorizontal", GamepadAxisPositive = true });
 
             return preset;
         }

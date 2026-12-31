@@ -21,16 +21,21 @@
 // Grip - why it ends:
 //
 //   grip(v) = GripBase * tyres * suspension / (1 + (v / LiftSpeed)^2)
-//   load    = v^2 * curvature + LaneLoadFactor(v) * lane-spring acceleration
+//   load    = CurveLoadShare * v^2 * curvature
+//           + LaneLoadFactor(v) * sideways acceleration
+//
+//   The driver's hands move the car sideways (PlayerSteering), or the lane
+//   spring: under the autopilot and in a handbrake slide or a drift.
 //
 //   The car goes light as it gets faster while corners and lane changes ask
 //   for more. Past usage 1 the tyres let go: the car runs wide, the rear steps
 //   out and the nose stops following the road. Catch it (brake, counter-steer,
 //   stop asking for more) and the tyres bite again; let the slip angle pass
-//   LostControlSlip(v) and the run is over. The generated road's tightest
-//   bends (R = 300 m for only a metre or two at segment joins) start to slide
-//   at ~97 m/s and spin out at ~120 m/s; lane changes on a straight slide from
-//   ~108 m/s and spin out at ~140 m/s (see the GeneratedBend_* tests).
+//   LostControlSlip(v) and the run is over. The road is banked in its bends
+//   and built for the speed the car will have there (RoadPlan): holding the
+//   lane takes about half the grip, up to three quarters for a driver who
+//   suddenly stays on the gas. Lane changes on a straight slide from ~108 m/s
+//   and spin out from ~140 m/s (see PlayerSteeringTests).
 //
 // Every integrator here is frame-rate independent: callers split a frame into
 // SubSteps() of at most MaxSubStep, and damping uses exact exponentials. A
@@ -57,7 +62,7 @@ namespace Nightflow.Systems
         /// <summary>Lane magnetism modulation (autopilot, speed, handbrake, drift, damage).</summary>
         public float Magnetism;
 
-        /// <summary>Acceleration needed to follow the road's curve (v^2 * curvature, + = right).</summary>
+        /// <summary>What following the road's curve asks of the tyres (m/s^2, + = right), see CurveAcceleration.</summary>
         public float CurveAccel;
 
         /// <summary>Current grip limit (m/s^2), see GripLimit.</summary>
@@ -74,6 +79,15 @@ namespace Nightflow.Systems
 
         /// <summary>Car yaw relative to the lane (rad), for the drift slip coupling.</summary>
         public float Yaw;
+
+        /// <summary>
+        /// The driver's hands move the car (PlayerSteering) and not the lane
+        /// spring; TargetOffset is then where they take it.
+        /// </summary>
+        public bool Driven;
+
+        /// <summary>What they do, if Driven.</summary>
+        public SideMotion Side;
     }
 
     /// <summary>
@@ -148,6 +162,9 @@ namespace Nightflow.Systems
         /// <summary>How hard the car is pulled up to the pace (1/s of the gap).</summary>
         public const float PaceCatchUpRate = 0.8f;
 
+        /// <summary>How fast a resumed run gets back to the speed it was paused at (m/s^2).</summary>
+        public const float ResumeAccel = 12f;
+
         /// <summary>Upper bound of the pull toward the pace (m/s^2).</summary>
         public const float PaceCatchUpMaxAccel = 3f;
 
@@ -201,15 +218,19 @@ namespace Nightflow.Systems
         /// The autopilot's grip on top of the car's own (damage still applies).
         /// With its speed held to GameFlowLogic.SuspendedRunHoldSpeed and its
         /// own calm lane changes (AutopilotLogic.LaneChangeDuration), even a
-        /// dodge in the tightest generated bend stays clear of the squeal, at
-        /// any held speed and any damage a running car can have. A run paused
-        /// faster than that is shed at AutopilotLogic.SettleDecel; until then a
-        /// dodge in a tight bend can briefly chirp the tyres (running over the
-        /// hazard instead would cost far more).
+        /// dodge in the sharpest bend stays clear of the squeal, at any held
+        /// speed and any damage a running car can have. So it does while a run
+        /// that was paused faster is brought down at AutopilotLogic.SettleDecel.
         /// </summary>
         public const float AutopilotGripFactor = 2f;
 
-        /// <summary>Share of the lane spring's acceleration counted as tyre load at speed.</summary>
+        /// <summary>
+        /// Share of a bend's sideways pull that the tyres have to hold: the road
+        /// leans into its bends (SplineUtilities.BankAngle) and takes the rest.
+        /// </summary>
+        public const float CurveLoadShare = 1f / 3f;
+
+        /// <summary>Share of the sideways acceleration (lane spring or driver's hands) counted as tyre load at speed.</summary>
         public const float LaneLoadScale = 0.5f;
 
         /// <summary>Lane changes below this speed put (almost) no load on the tyres.</summary>
@@ -218,7 +239,7 @@ namespace Nightflow.Systems
         /// <summary>Speed span over which the lane-change load share grows by LaneLoadScale.</summary>
         public const float LaneLoadReferenceSpeed = 40f;
 
-        /// <summary>Lane-spring acceleration counted toward load is clamped to this (m/s^2).</summary>
+        /// <summary>Sideways acceleration counted toward load is clamped to this (m/s^2).</summary>
         public const float MaxSpringLoad = 60f;
 
         /// <summary>How quickly tyre load builds and fades (1/s).</summary>
@@ -234,7 +255,7 @@ namespace Nightflow.Systems
         /// <summary>Lane spring natural frequency (rad/s), critically damped.</summary>
         public const float LaneOmega = 8f;
 
-        /// <summary>Steering past this starts a lane change (SteeringSystem).</summary>
+        /// <summary>Steering past this is a press that asks for a lane change (PlayerSteering).</summary>
         public const float LaneChangeSteerThreshold = 0.35f;
 
         /// <summary>How far analog steering below the lane-change threshold leans the car (m).</summary>
@@ -246,7 +267,10 @@ namespace Nightflow.Systems
         /// </summary>
         public const float LeanResponse = 6f;
 
-        /// <summary>Lateral speed limit while the tyres grip (m/s).</summary>
+        /// <summary>
+        /// Lateral speed limit of the lane spring while the tyres grip (m/s). The
+        /// driver's hands have their own (PlayerSteering.SideSpeed).
+        /// </summary>
         public const float MaxGripLateralSpeed = 6f;
 
         /// <summary>Lateral speed limit while sliding past the limit (m/s).</summary>
@@ -269,6 +293,17 @@ namespace Nightflow.Systems
 
         /// <summary>Fastest the emergency-vehicle yield offset may move (m/s).</summary>
         public const float AvoidanceRate = 1.5f;
+
+        /// <summary>
+        /// The yield never aims further off the lane than this (m): the car
+        /// keeps clear of whatever drives or stands in the next lane.
+        /// </summary>
+        public const float MaxYieldOffset = 0.7f;
+
+        // Share of a lane the yield aims for at full urgency (k_a), and what
+        // is left of it while the driver steers against it
+        private const float YieldStrength = 0.8f;
+        private const float YieldMinShare = 0.3f;
 
         /// <summary>The yield never aims closer than this to the soft edge (m).</summary>
         public const float AvoidanceEdgeMargin = 0.5f;
@@ -385,6 +420,23 @@ namespace Nightflow.Systems
             return PaceStart + math.max(growthScale, 0f) * climb;
         }
 
+        /// <summary>
+        /// Mode scale on the climb of the pace: Redline builds harder, in Freeflow
+        /// the driver chooses the speed.
+        /// </summary>
+        public static float PaceGrowth(GameMode mode)
+        {
+            return mode == GameMode.Redline ? RedlinePaceScale
+                : mode == GameMode.Freeflow ? 0f
+                : 1f;
+        }
+
+        /// <summary>Mode scale on the throttle boost.</summary>
+        public static float BoostScale(GameMode mode)
+        {
+            return mode == GameMode.Redline ? RedlineBoostScale : 1f;
+        }
+
         /// <summary>Lowest speed the brake can trim the car to at this pace (m/s).</summary>
         public static float MomentumFloor(float pace)
         {
@@ -442,6 +494,51 @@ namespace Nightflow.Systems
             return math.max(next, GameConstants.MinForwardSpeed);
         }
 
+        /// <summary>
+        /// Where the yield to a siren aims, as an offset from the lane (m):
+        /// further off the more urgent it is, less while the driver steers.
+        /// </summary>
+        /// <param name="urgency">0 to 1.</param>
+        /// <param name="direction">-1 left, 1 right.</param>
+        /// <param name="steer">Steering input, -1 to 1.</param>
+        public static float YieldOffset(float urgency, float direction, float steer)
+        {
+            float offset = math.min(YieldStrength * urgency * GameConstants.LaneWidth, MaxYieldOffset);
+            return direction * offset * math.clamp(1f - math.abs(steer), YieldMinShare, 1f);
+        }
+
+        /// <summary>
+        /// One frame of getting a resumed run back up to the speed it was paused
+        /// at: under the pause menu the autopilot may have had to slow down
+        /// behind traffic, and a pause must not shed speed. The brake holds the
+        /// pull off and gives up what it could have taken off anyway, so
+        /// nothing below the floor.
+        /// </summary>
+        /// <param name="speed">Current forward speed (m/s).</param>
+        /// <param name="resumeSpeed">Speed to get back to (m/s); 0 once that is done.</param>
+        /// <param name="floor">Lowest speed the brake may reach (m/s).</param>
+        /// <param name="braking">Whether the player is on the brake.</param>
+        /// <param name="safeSpeed">Fastest speed that what is ahead leaves room for (m/s).</param>
+        /// <param name="deltaTime">Frame time (s).</param>
+        public static float StepResumeSpeed(float speed, ref float resumeSpeed, float floor,
+            bool braking, float safeSpeed, float deltaTime)
+        {
+            if (braking)
+                resumeSpeed = math.min(resumeSpeed, math.max(floor, speed));
+
+            if (!(resumeSpeed > speed))
+            {
+                resumeSpeed = 0f;
+                return speed;
+            }
+
+            if (braking)
+                return speed;
+
+            float next = math.min(speed + ResumeAccel * math.max(deltaTime, 0f), resumeSpeed);
+            return math.max(speed, math.min(next, safeSpeed));
+        }
+
         // =====================================================================
         // Grip
         // =====================================================================
@@ -482,19 +579,22 @@ namespace Nightflow.Systems
             return tyres * suspension;
         }
 
-        /// <summary>Acceleration needed to follow a curve (m/s^2, sign of the curvature).</summary>
+        /// <summary>
+        /// What following a bend of the road asks of the tyres (m/s^2, sign of
+        /// the curvature).
+        /// </summary>
         public static float CurveAcceleration(float speed, float signedCurvature)
         {
-            return speed * speed * signedCurvature;
+            return CurveLoadShare * speed * speed * signedCurvature;
         }
 
-        /// <summary>Share of the lane spring's acceleration that loads the tyres at this speed.</summary>
+        /// <summary>Share of the sideways acceleration (lane spring or driver's hands) that loads the tyres at this speed.</summary>
         public static float LaneLoadFactor(float speed)
         {
             return LaneLoadScale * math.max(0f, speed - LaneLoadSpeedOffset) / LaneLoadReferenceSpeed;
         }
 
-        /// <summary>Signed lateral tyre load (m/s^2): the curve plus a speed-weighted share of the lane spring.</summary>
+        /// <summary>Signed lateral tyre load (m/s^2): the curve plus a speed-weighted share of the lane spring or the driver's hands.</summary>
         public static float TractionDemand(float springAccel, float curveAccel, float speed)
         {
             float spring = math.clamp(springAccel, -MaxSpringLoad, MaxSpringLoad);
@@ -519,7 +619,7 @@ namespace Nightflow.Systems
 
         /// <summary>
         /// Lane-frame lateral acceleration the tyres actually deliver. Within grip
-        /// the lane spring gets what it asks for; past the limit the whole tyre
+        /// the car gets what it asks for; past the limit the whole tyre
         /// force is scaled back, so the car runs wide of the curve and lags the
         /// lane it wanted.
         /// </summary>
@@ -556,8 +656,8 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// Smoothstep lane-change blend (0 = old lane, 1 = new lane) and its rate
-        /// of change (1/s) at this point of the change.
+        /// Smoothstep blend of a timed lane change (0 = old lane, 1 = new lane)
+        /// and its rate of change (1/s) at this point of the change.
         /// </summary>
         public static float LaneBlend(float timer, float duration, out float blendRate)
         {
@@ -565,24 +665,6 @@ namespace Nightflow.Systems
             float s = math.saturate(timer / d);
             blendRate = s < 1f ? 6f * s * (1f - s) / d : 0f;
             return s * s * (3f - 2f * s);
-        }
-
-        /// <summary>
-        /// Lane-change blend toward TargetLane, run backwards while the change is
-        /// being aborted. SteeringSystem mirrors the timer on an abort
-        /// (timer' = duration - timer), and because smoothstep is symmetric
-        /// (1 - λ(1 - s) == λ(s)) the blend, and so the car's lateral target,
-        /// carries on from exactly where it was, back to the original lane.
-        /// </summary>
-        public static float LaneBlend(float timer, float duration, bool aborting, out float blendRate)
-        {
-            float blend = LaneBlend(timer, duration, out blendRate);
-            if (aborting)
-            {
-                blend = 1f - blend;
-                blendRate = -blendRate;
-            }
-            return blend;
         }
 
         /// <summary>
@@ -644,8 +726,8 @@ namespace Nightflow.Systems
         /// The emergency yield during a lane change that takes it over
         /// (LaneChangeTakesYield): the change itself moves the car, so the
         /// yield fades out with the lane-change blend and the car ends the
-        /// change exactly in its new lane (or, run backwards by an abort, hands
-        /// the yield back). Returns the share to add to the lane target;
+        /// change exactly in its new lane (or keeps what is left of it when the
+        /// player takes the wheel). Returns the share to add to the lane target;
         /// <paramref name="fadeVelocity"/> is its rate, which is smooth (the
         /// blend's rate starts and ends at zero), so it is fed to the spring
         /// with the blend's own velocity and the damper never sees the target
@@ -700,21 +782,38 @@ namespace Nightflow.Systems
         }
 
         /// <summary>
-        /// One lateral integration step (call with a SubSteps() step): critically
-        /// damped lane spring toward the moving target, grip-limited, plus the
-        /// drift slip coupling and the barrier push.
+        /// How much quicker than normal the car changes lanes: 0 up to a steering
+        /// sensitivity of 1, 1 at 2 (PlayerInput.SteerSensitivity).
+        /// </summary>
+        public static float SteerQuickness(float sensitivity)
+        {
+            return math.saturate(sensitivity - 1f);
+        }
+
+        /// <summary>
+        /// One lateral integration step (call with a SubSteps() step): the driver's
+        /// hands, or a critically damped lane spring toward the moving target,
+        /// grip-limited, plus the drift slip coupling and the barrier push.
         /// </summary>
         public static void StepLateral(ref LateralState state, in LateralInputs input, float h)
         {
-            float error = state.Offset - input.TargetOffset;
-            float springAccel = input.Magnetism *
-                (-LaneOmega * LaneOmega * error - 2f * LaneOmega * (state.Velocity - input.TargetVelocity));
+            float laneAccel;
+            if (input.Driven)
+            {
+                laneAccel = PlayerSteering.Acceleration(state, input.TargetOffset, input.TargetVelocity, input.Side);
+            }
+            else
+            {
+                float error = state.Offset - input.TargetOffset;
+                laneAccel = input.Magnetism *
+                    (-LaneOmega * LaneOmega * error - 2f * LaneOmega * (state.Velocity - input.TargetVelocity));
+            }
 
-            float demand = TractionDemand(springAccel, input.CurveAccel, input.ForwardSpeed);
+            float demand = TractionDemand(laneAccel, input.CurveAccel, input.ForwardSpeed);
             state.Usage = SmoothUsage(state.Usage, TractionUsage(demand, input.Grip), h);
             state.LoadDirection = math.sign(demand);
 
-            float accel = ResolveLateralAcceleration(springAccel, input.CurveAccel, state.Usage);
+            float accel = ResolveLateralAcceleration(laneAccel, input.CurveAccel, state.Usage);
             accel += EdgeAcceleration(state.Offset, input.HalfRoadWidth);
 
             bool drifting = input.SlipCoupling > 0f;
@@ -724,9 +823,12 @@ namespace Nightflow.Systems
                 accel += input.SlipCoupling * math.sin(WrapAngle(input.Yaw - heading)) * input.ForwardSpeed;
             }
 
-            float limit = drifting
-                ? MaxDriftLateralSpeed
-                : (state.Usage > 1f ? MaxSlideLateralSpeed : MaxGripLateralSpeed);
+            // The driver's hands ask for no more speed than they can use
+            float limit = MaxDriftLateralSpeed;
+            if (!drifting && state.Usage > 1f)
+                limit = MaxSlideLateralSpeed;
+            else if (!drifting && !input.Driven)
+                limit = MaxGripLateralSpeed;
 
             float previous = math.abs(state.Velocity);
             float next = state.Velocity + accel * h;

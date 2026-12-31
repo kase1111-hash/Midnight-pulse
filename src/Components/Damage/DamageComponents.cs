@@ -88,6 +88,50 @@ namespace Nightflow.Components
 
         /// <summary>Contact point in world space.</summary>
         public float3 ContactPoint;
+
+        /// <summary>
+        /// Normal in the car's own frame (x = right, z = forward), so a hit on
+        /// the nose stays a hit on the nose where the road bends.
+        /// </summary>
+        public float3 LocalNormal;
+
+        /// <summary>
+        /// Normal along the axes the car's speed is measured on (x = across the
+        /// road, y = along it): a car that has spun round is still slowed by
+        /// running into the one ahead.
+        /// </summary>
+        public float2 RoadNormal;
+
+        /// <summary>Severity of what was hit [0, 1].</summary>
+        public float Severity;
+
+        /// <summary>Mass factor of what was hit [0, 1].</summary>
+        public float MassFactor;
+
+        /// <summary>The other party is a moving vehicle, not a road hazard.</summary>
+        public bool WithVehicle;
+
+        /// <summary>Wrecks the car whatever its damage.</summary>
+        public bool Fatal;
+    }
+
+    /// <summary>
+    /// On traffic and emergency vehicles: what contact with the player does to
+    /// them. Written by VehicleCollisionSystem.
+    /// </summary>
+    public struct VehicleContactState : IComponentData
+    {
+        /// <summary>
+        /// Seconds until this car can hurt the player again. While it runs the
+        /// car is reeling from a hit and tries to get out of the way.
+        /// </summary>
+        public float Cooldown;
+
+        /// <summary>The player has hit this car: passing it earns nothing any more.</summary>
+        public bool Hit;
+
+        /// <summary>They last touched bumper to bumper, not side to side.</summary>
+        public bool EndOn;
     }
 
     /// <summary>
@@ -138,7 +182,10 @@ namespace Nightflow.Components
         ComponentFailure = 4,
 
         /// <summary>Slid too far sideways for the speed: the momentum outran the tyres.</summary>
-        LostControl = 5
+        LostControl = 5,
+
+        /// <summary>Ran into traffic too fast, or was rammed by an emergency vehicle.</summary>
+        VehicleCollision = 6
     }
 
     // =========================================================================

@@ -1,108 +1,130 @@
 // ============================================================================
 // Nightflow - Replay Playback System
-// Drives ghost vehicles from recorded input logs
+// Drives the ghost of the previous run (Ghost mode)
 // ============================================================================
 
 using Unity.Entities;
 using Unity.Burst;
 using Unity.Mathematics;
 using Nightflow.Components;
+using Nightflow.Config;
 using Nightflow.Tags;
 using Nightflow.Buffers;
 using Nightflow.Archetypes;
+using Nightflow.Utilities;
 
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Plays back recorded inputs to drive ghost vehicles.
-    /// Interpolates between logged inputs for smooth playback.
+    /// Moves the ghost along the previous run's path, once, from its start.
     ///
-    /// From spec:
-    /// - Second PlayerVehicle entity driven by log (identical sim)
-    /// - Deterministic via seeded PRNG and pure math
+    /// The ghost runs on the player's own run clock: with t seconds on the
+    /// clock it stands where the last run stood after t seconds, measured from
+    /// the point where this run began. The clock stops while the autopilot
+    /// drives (pause, idle), so the ghost then simply keeps its gap.
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
-    [UpdateBefore(typeof(SteeringSystem))]
+    [UpdateAfter(typeof(ScoringSystem))]      // position, clock and distance all belong to this frame
     public partial struct ReplayPlaybackSystem : ISystem
     {
+        private const float RideHeight = 0.5f;            // m, as the player's car
+
+        // The renderer draws every vehicle solid. Inside the player's car the
+        // ghost would only tangle the two wireframes, so it stays out of sight
+        // until the cars no longer overlap.
+        private const float OverlapLength = 4.5f;         // m
+        private const float OverlapWidth = 1.8f;          // m
+        private const float HiddenHeight = -1000f;        // m
+
         public void OnCreate(ref SystemState state)
         {
-            state.RequireForUpdate<ReplaySystemState>();
+            state.RequireForUpdate<GhostVehicleTag>();
+            state.RequireForUpdate<GhostPathSample>();
         }
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
-            float deltaTime = SystemAPI.Time.DeltaTime;
+            float runTime = 0f;
+            float runDistance = 0f;
+            float playerZ = 0f;
+            float playerLateral = 0f;
 
-            // Process each ghost vehicle
-            foreach (var (replayState, input, transform, velocity, buffer, trailBuffer) in
-                SystemAPI.Query<RefRW<ReplayState>, RefRW<PlayerInput>, RefRW<WorldTransform>,
-                               RefRW<Velocity>, DynamicBuffer<InputLogEntry>,
+            foreach (var (scoreSession, summary, transform, laneFollower) in
+                SystemAPI.Query<RefRO<ScoreSession>, RefRO<ScoreSummary>, RefRO<WorldTransform>, RefRO<LaneFollower>>()
+                    .WithAll<PlayerVehicleTag>())
+            {
+                runTime = summary.ValueRO.TimeSurvived;
+                runDistance = scoreSession.ValueRO.Distance;
+                playerZ = transform.ValueRO.Position.z;
+                playerLateral = laneFollower.ValueRO.LateralOffset;
+                break;
+            }
+
+            DynamicBuffer<GhostPathSample> path = SystemAPI.GetSingletonBuffer<GhostPathSample>(true);
+
+            foreach (var (replayState, transform, laneFollower, trailBuffer) in
+                SystemAPI.Query<RefRW<ReplayState>, RefRW<WorldTransform>, RefRW<LaneFollower>,
                                DynamicBuffer<GhostTrailPoint>>()
                     .WithAll<GhostVehicleTag>())
             {
-                if (!replayState.ValueRO.IsPlaying || replayState.ValueRO.IsComplete)
+                if (!replayState.ValueRO.IsPlaying || path.Length == 0)
                     continue;
 
-                // Advance playback time
-                float playbackSpeed = replayState.ValueRO.PlaybackSpeed;
-                replayState.ValueRW.PlaybackTime += deltaTime * playbackSpeed;
+                replayState.ValueRW.PlaybackTime = runTime;
 
-                float currentTime = replayState.ValueRO.PlaybackTime;
-
-                // Check for playback completion
-                if (currentTime >= replayState.ValueRO.TotalDuration)
+                // The last run ended here. The ghost fades and is removed.
+                if (runTime >= replayState.ValueRO.TotalDuration)
                 {
-                    if (replayState.ValueRO.Loop)
-                    {
-                        // Reset to beginning
-                        ResetPlayback(ref replayState.ValueRW, ref transform.ValueRW,
-                                     ref velocity.ValueRW);
-                    }
-                    else
-                    {
-                        replayState.ValueRW.IsComplete = true;
-                        replayState.ValueRW.IsPlaying = false;
-                        continue;
-                    }
-                }
-
-                // Find input entries surrounding current time
-                int bufferLength = buffer.Length;
-                if (bufferLength == 0)
+                    replayState.ValueRW.IsComplete = true;
+                    replayState.ValueRW.IsPlaying = false;
                     continue;
-
-                int currentIndex = replayState.ValueRO.CurrentInputIndex;
-
-                // Advance index to find correct position
-                while (currentIndex < bufferLength - 1 &&
-                       buffer[currentIndex + 1].Timestamp <= currentTime)
-                {
-                    currentIndex++;
                 }
 
-                replayState.ValueRW.CurrentInputIndex = currentIndex;
+                // =============================================================
+                // Where the last run was at this time
+                // =============================================================
 
-                // Interpolate between entries
-                InputLogEntry entry0 = buffer[currentIndex];
-                InputLogEntry entry1 = currentIndex < bufferLength - 1
-                    ? buffer[currentIndex + 1]
-                    : entry0;
-
-                float t = 0f;
-                float timeDiff = entry1.Timestamp - entry0.Timestamp;
-                if (timeDiff > 0.0001f)
+                int index = replayState.ValueRO.CurrentInputIndex;
+                while (index < path.Length - 1 && path[index + 1].Sample.Time <= runTime)
                 {
-                    t = math.saturate((currentTime - entry0.Timestamp) / timeDiff);
+                    index++;
+                }
+                replayState.ValueRW.CurrentInputIndex = index;
+
+                RunPathSample from = path[index].Sample;
+                RunPathSample to = path[math.min(index + 1, path.Length - 1)].Sample;
+                float span = to.Time - from.Time;
+                float t = span > 0.0001f ? math.saturate((runTime - from.Time) / span) : 0f;
+
+                float gap = math.lerp(from.Distance, to.Distance, t) - runDistance;
+                float lateral = math.lerp(from.LateralOffset, to.LateralOffset, t);
+                float yaw = VehicleDynamics.WrapAngle(
+                    from.YawOffset + VehicleDynamics.WrapAngle(to.YawOffset - from.YawOffset) * t);
+
+                laneFollower.ValueRW.LateralOffset = lateral;
+
+                // =============================================================
+                // Put it on this run's road, the same distance along
+                // =============================================================
+
+                bool overlapsPlayer = math.abs(gap) < OverlapLength &&
+                                      math.abs(lateral - playerLateral) < OverlapWidth;
+
+                if (overlapsPlayer ||
+                    !FindTrackFrame(ref state, FindRoadDistance(ref state, playerZ) + gap, out float3 centre,
+                        out float3 forward, out float3 right, out float3 up))
+                {
+                    // Inside the player's car, or beyond the road that exists
+                    transform.ValueRW.Position = new float3(0f, HiddenHeight, playerZ + gap);
+                    trailBuffer.Clear();
+                    continue;
                 }
 
-                // Apply interpolated input
-                input.ValueRW.Steer = math.lerp(entry0.Steer, entry1.Steer, t);
-                input.ValueRW.Throttle = math.lerp(entry0.Throttle, entry1.Throttle, t);
-                input.ValueRW.Brake = math.lerp(entry0.Brake, entry1.Brake, t);
-                input.ValueRW.Handbrake = t < 0.5f ? entry0.Handbrake : entry1.Handbrake;
+                transform.ValueRW.Position = centre + right * lateral + up * RideHeight;
+                transform.ValueRW.Rotation = math.mul(
+                    quaternion.LookRotation(forward, up), quaternion.RotateY(yaw));
 
                 // =============================================================
                 // Trail Recording
@@ -111,22 +133,22 @@ namespace Nightflow.Systems
                 // Add trail point at regular intervals
                 const float TrailSampleInterval = 0.1f;
                 bool shouldAddTrail = trailBuffer.Length == 0 ||
-                    (currentTime - trailBuffer[trailBuffer.Length - 1].Timestamp) >= TrailSampleInterval;
+                    (runTime - trailBuffer[trailBuffer.Length - 1].Timestamp) >= TrailSampleInterval;
 
-                if (shouldAddTrail && trailBuffer.Length < trailBuffer.Capacity)
+                if (shouldAddTrail)
                 {
                     trailBuffer.Add(new GhostTrailPoint
                     {
                         Position = transform.ValueRO.Position,
                         Rotation = transform.ValueRO.Rotation,
-                        Timestamp = currentTime,
+                        Timestamp = runTime,
                         Alpha = 1f
                     });
                 }
 
                 // Trim old trail points
                 const float MaxTrailAge = 2f;
-                float cutoffTime = currentTime - MaxTrailAge;
+                float cutoffTime = runTime - MaxTrailAge;
                 while (trailBuffer.Length > 0 && trailBuffer[0].Timestamp < cutoffTime)
                 {
                     trailBuffer.RemoveAt(0);
@@ -134,136 +156,169 @@ namespace Nightflow.Systems
             }
         }
 
-        private void ResetPlayback(ref ReplayState replayState, ref WorldTransform transform,
-                                   ref Velocity velocity)
+        /// <summary>
+        /// Metres along the road, from its start to the given Z (NaN where no
+        /// track segment is loaded). Z itself is shorter wherever the road
+        /// heads away from it.
+        /// </summary>
+        private float FindRoadDistance(ref SystemState state, float z)
         {
-            replayState.PlaybackTime = 0f;
-            replayState.CurrentInputIndex = 0;
-            replayState.IsComplete = false;
+            foreach (var (segment, spline) in
+                SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
+                    .WithAll<TrackSegmentTag>())
+            {
+                if (z < segment.ValueRO.StartZ || z > segment.ValueRO.EndZ)
+                    continue;
 
-            // Reset to starting position/rotation
-            transform.Position = replayState.StartPosition;
-            transform.Rotation = replayState.StartRotation;
+                // The spline covers a segment evenly
+                return segment.ValueRO.FirstDash * RoadGrid.DashSpacing + segment.ValueRO.Length *
+                    SplineUtilities.ParameterAtZ(
+                        spline.ValueRO.P0, spline.ValueRO.T0,
+                        spline.ValueRO.P1, spline.ValueRO.T1, z);
+            }
 
-            // Reset velocity
-            velocity.Forward = 0f;
-            velocity.Lateral = 0f;
-            velocity.Angular = 0f;
+            return float.NaN;
+        }
+
+        /// <summary>
+        /// Road centre and direction this many metres along the road, or false
+        /// where no track segment is loaded.
+        /// </summary>
+        private bool FindTrackFrame(ref SystemState state, float roadDistance,
+            out float3 centre, out float3 forward, out float3 right, out float3 up)
+        {
+            foreach (var (segment, spline) in
+                SystemAPI.Query<RefRO<TrackSegment>, RefRO<HermiteSpline>>()
+                    .WithAll<TrackSegmentTag>())
+            {
+                float ahead = roadDistance - segment.ValueRO.FirstDash * RoadGrid.DashSpacing;
+                if (!(ahead >= 0f && ahead <= segment.ValueRO.Length) || segment.ValueRO.Length < 0.001f)
+                    continue;
+
+                SplineUtilities.BuildFrameAtT(
+                    spline.ValueRO.P0, spline.ValueRO.T0,
+                    spline.ValueRO.P1, spline.ValueRO.T1,
+                    ahead / segment.ValueRO.Length,
+                    out centre, out forward, out right, out up);
+                return true;
+            }
+
+            centre = float3.zero;
+            forward = new float3(0f, 0f, 1f);
+            right = new float3(1f, 0f, 0f);
+            up = new float3(0f, 1f, 0f);
+            return false;
         }
     }
 
     /// <summary>
-    /// Spawns and manages ghost vehicle lifecycle.
+    /// Puts the ghost of the previous run on the road when a Ghost mode run
+    /// starts, and takes it away when that run ends.
     /// </summary>
     [UpdateInGroup(typeof(SimulationSystemGroup))]
+    [UpdateAfter(typeof(ReplayRecordingSystem))]  // hands over the finished path
     [UpdateBefore(typeof(ReplayPlaybackSystem))]
     public partial struct GhostSpawnSystem : ISystem
     {
+        // Run the current ghost belongs to: each run gets one ghost, once
+        private int _ghostRun;
+
         public void OnCreate(ref SystemState state)
         {
+            _ghostRun = 0;
             state.RequireForUpdate<ReplaySystemState>();
+            state.RequireForUpdate<GameModeState>();
+            state.RequireForUpdate<GameSessionState>();
+            state.RequireForUpdate<GhostPathSample>();
         }
 
         public void OnUpdate(ref SystemState state)
         {
-            // Ghosts are a Ghost-mode feature; recording restarts on every run
-            // in every mode, so without this gate a phantom car would spawn next
-            // to the player a fraction of a second into each Nightflow run.
-            if (!SystemAPI.TryGetSingleton<GameModeState>(out var modeState) ||
-                modeState.CurrentMode != GameMode.Ghost)
+            bool runActive = false;
+            foreach (var scoreSession in SystemAPI.Query<RefRO<ScoreSession>>().WithAll<PlayerVehicleTag>())
             {
-                return;
+                runActive = scoreSession.ValueRO.Active;
+                break;
             }
 
-            EntityManager entityManager = state.EntityManager;
-            EntityCommandBuffer ecb = new EntityCommandBuffer(Unity.Collections.Allocator.Temp);
+            var replaySystemState = SystemAPI.GetSingleton<ReplaySystemState>();
+            int run = SystemAPI.GetSingleton<GameSessionState>().RunCount;
+            bool racing = runActive && SystemAPI.GetSingleton<GameModeState>().CurrentMode == GameMode.Ghost;
 
-            try
-            {
+            // =============================================================
+            // The run is over: so is its ghost
+            // =============================================================
 
-            foreach (var replaySystemState in SystemAPI.Query<RefRW<ReplaySystemState>>())
+            if (replaySystemState.GhostActive && (!racing || run != _ghostRun))
             {
-                // Check if we should spawn a ghost
-                if (!replaySystemState.ValueRO.GhostActive &&
-                    replaySystemState.ValueRO.InputsRecorded > 10) // Need minimum inputs
+                if (state.EntityManager.Exists(replaySystemState.GhostVehicle))
                 {
-                    // Get player position and inputs for ghost
-                    float3 playerPos = float3.zero;
-                    quaternion playerRot = quaternion.identity;
-                    uint seed = replaySystemState.ValueRO.CurrentSeed;
-
-                    foreach (var (transform, buffer) in
-                        SystemAPI.Query<RefRO<WorldTransform>, DynamicBuffer<InputLogEntry>>()
-                            .WithAll<PlayerVehicleTag>())
-                    {
-                        if (buffer.Length > 0)
-                        {
-                            // Use first recorded position
-                            playerPos = transform.ValueRO.Position;
-                            playerRot = transform.ValueRO.Rotation;
-
-                            // Create ghost entity
-                            Entity ghost = ecb.CreateEntity(EntityArchetypes.GhostVehicle);
-
-                            // Set starting position (offset slightly to side)
-                            float3 ghostPos = playerPos + new float3(-2f, 0f, 0f);
-
-                            ecb.SetComponent(ghost, new WorldTransform
-                            {
-                                Position = ghostPos,
-                                Rotation = playerRot
-                            });
-
-                            ecb.SetComponent(ghost, new ReplayState
-                            {
-                                GlobalSeed = seed,
-                                RunId = (int)(seed % 10000),
-                                PlaybackTime = 0f,
-                                CurrentInputIndex = 0,
-                                IsPlaying = true,
-                                IsComplete = false,
-                                Loop = true,
-                                PlaybackSpeed = 1f,
-                                TotalDuration = buffer[buffer.Length - 1].Timestamp,
-                                StartPosition = ghostPos,
-                                StartRotation = playerRot
-                            });
-
-                            ecb.SetComponent(ghost, new GhostRenderState
-                            {
-                                Alpha = 0.5f,
-                                BaseAlpha = 0.5f,
-                                ShowTrail = true,
-                                TrailLength = 2f,
-                                TrailFade = 0.8f,
-                                WireframeColor = new float3(0.3f, 0.8f, 1f), // Cyan ghost
-                                PulsePhase = 0f,
-                                PulseSpeed = 1f
-                            });
-
-                            // Copy input log to ghost
-                            DynamicBuffer<InputLogEntry> ghostBuffer =
-                                ecb.SetBuffer<InputLogEntry>(ghost);
-                            for (int i = 0; i < buffer.Length; i++)
-                            {
-                                ghostBuffer.Add(buffer[i]);
-                            }
-
-                            replaySystemState.ValueRW.GhostVehicle = ghost;
-                            replaySystemState.ValueRW.GhostActive = true;
-                        }
-                        break;
-                    }
+                    state.EntityManager.DestroyEntity(replaySystemState.GhostVehicle);
                 }
+
+                replaySystemState.GhostVehicle = Entity.Null;
+                replaySystemState.GhostActive = false;
+                SystemAPI.SetSingleton(replaySystemState);
             }
 
-            ecb.Playback(entityManager);
+            // =============================================================
+            // A new run: send out the previous one
+            // =============================================================
 
-            }
-            finally
+            if (!racing || run == _ghostRun)
+                return;
+
+            _ghostRun = run;
+
+            float duration = 0f;
+            DynamicBuffer<GhostPathSample> path = SystemAPI.GetSingletonBuffer<GhostPathSample>(true);
+            if (path.Length > 0)
             {
-                ecb.Dispose();
+                duration = path[path.Length - 1].Sample.Time;
             }
+
+            if (duration <= 0f)
+                return; // First run of the session: nothing to race yet
+
+            Entity ghost = state.EntityManager.CreateEntity(EntityArchetypes.GhostVehicle);
+
+            // ReplayPlaybackSystem places it later this frame
+            state.EntityManager.SetComponentData(ghost, new WorldTransform
+            {
+                Position = float3.zero,
+                Rotation = quaternion.identity
+            });
+
+            state.EntityManager.SetComponentData(ghost, new ReplayState
+            {
+                GlobalSeed = replaySystemState.CurrentSeed,
+                RunId = run - 1,
+                PlaybackTime = 0f,
+                CurrentInputIndex = 0,
+                IsPlaying = true,
+                IsComplete = false,
+                Loop = false,
+                PlaybackSpeed = 1f,
+                TotalDuration = duration,
+                StartPosition = float3.zero,
+                StartRotation = quaternion.identity
+            });
+
+            state.EntityManager.SetComponentData(ghost, new GhostRenderState
+            {
+                Alpha = 0.5f,
+                BaseAlpha = 0.5f,
+                ShowTrail = true,
+                TrailLength = 2f,
+                TrailFade = 0.8f,
+                WireframeColor = new float3(0.3f, 0.8f, 1f), // Cyan ghost
+                PulsePhase = 0f,
+                PulseSpeed = 1f
+            });
+
+            replaySystemState.GhostVehicle = ghost;
+            replaySystemState.GhostActive = true;
+            SystemAPI.SetSingleton(replaySystemState);
         }
     }
 }

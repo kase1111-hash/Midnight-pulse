@@ -95,6 +95,9 @@ namespace Nightflow.Archetypes
                 typeof(EmergencyDetection),
                 // Collision
                 typeof(CollisionShape),
+                typeof(VehicleContactState),
+                // Audio
+                typeof(PassingSound),
                 // Buffers
                 typeof(NearbyVehicle),
                 // Procedural Mesh Generation
@@ -124,6 +127,7 @@ namespace Nightflow.Archetypes
                 typeof(EmergencyAI),
                 // Collision
                 typeof(CollisionShape),
+                typeof(VehicleContactState),
                 // Signaling
                 typeof(LightEmitter),
                 // Buffers

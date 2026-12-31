@@ -1,16 +1,13 @@
 // ============================================================================
 // Nightflow - City Skyline Renderer
 // MonoBehaviour that renders the procedural city skyline backdrop
-// Works in conjunction with CitySkylineSystem (ECS) for data
+// The meshes are built once around the origin and drawn around the camera;
+// windows switch on and off in the shader (Nightflow/NeonVertexGlow)
 // ============================================================================
 
 using UnityEngine;
 using UnityEngine.Rendering;
-using Unity.Entities;
-using Unity.Mathematics;
-using Unity.Collections;
 using System.Collections.Generic;
-using Nightflow.Components;
 
 namespace Nightflow.Rendering
 {
@@ -20,6 +17,7 @@ namespace Nightflow.Rendering
     /// Attach to a GameObject in the scene to enable skyline rendering.
     /// </summary>
     [ExecuteAlways]
+    [DefaultExecutionOrder(100)] // After CameraSyncBridge has moved the camera
     public class CitySkylineRenderer : MonoBehaviour
     {
         [Header("Rendering")]
@@ -28,10 +26,17 @@ namespace Nightflow.Rendering
         [SerializeField] private Camera targetCamera;
 
         [Header("Skyline Settings")]
+        [Tooltip("Must stay nearer than the moon and the stars, which it hides")]
         [SerializeField] private float skylineDistance = 800f;
         [SerializeField] private float minBuildingHeight = 40f;
         [SerializeField] private float maxBuildingHeight = 280f;
         [SerializeField] private int buildingCount = 120;
+
+        [Tooltip("Height of the city's streets relative to the camera, about where the road is")]
+        [SerializeField] private float streetLevel = -3f;
+
+        [Tooltip("How far the buildings reach below street level, dissolving into the glow there, so a road running downhill never shows their feet")]
+        [SerializeField] private float foundationDepth = 60f;
 
         [Header("Window Colors")]
         [SerializeField] private Color windowYellow = new Color(1f, 0.85f, 0.4f, 1f);
@@ -40,29 +45,32 @@ namespace Nightflow.Rendering
         [SerializeField] private Color windowCyan = new Color(0.4f, 0.9f, 1f, 1f);
         [SerializeField] private Color silhouetteColor = new Color(0.02f, 0.02f, 0.05f, 1f);
 
+        [Tooltip("Horizon haze the lower floors dissolve into; close to the sky just above the horizon")]
+        [SerializeField] private Color hazeColor = new Color(0.09f, 0.055f, 0.14f, 1f);
+
+        [Tooltip("What the foundations dissolve into; close to the sky just below the horizon")]
+        [SerializeField] private Color groundGlowColor = new Color(0.165f, 0.082f, 0.22f, 1f);
+
         [Header("Animation")]
         // TODO: Window toggle should synchronize with music beat when BPM detection is available
+        [Tooltip("Seconds between two chances for a window to switch")]
         [SerializeField] private float windowToggleInterval = 8f;
         [SerializeField] private float windowLitRatio = 0.65f;
+
+        private const float WindowSize = 2.5f;
+
+        // Windows level with the wall would fight it for depth: at this
+        // distance a 24-bit WebGL depth buffer resolves about 0.13 m
+        private const float WindowInset = 4f;
+
+        // Drawn after the skybox and before the road, which covers what is behind it
+        private const int WindowQueue = (int)RenderQueue.GeometryLast + 30;
 
         // Procedural mesh data
         private Mesh _silhouetteMesh;
         private Mesh _windowMesh;
-        private List<Vector3> _silhouetteVertices = new List<Vector3>();
-        private List<int> _silhouetteTriangles = new List<int>();
-        private List<Vector3> _windowVertices = new List<Vector3>();
-        private List<Color> _windowColors = new List<Color>();
-        private List<int> _windowTriangles = new List<int>();
-
-        // Building data (generated once, windows animated)
         private BuildingData[] _buildings;
-        private float _animationTime;
         private bool _needsRebuild = true;
-
-        // ECS access
-        private EntityManager _entityManager;
-        private EntityQuery _skylineQuery;
-        private bool _ecsInitialized;
 
         private struct BuildingData
         {
@@ -71,10 +79,6 @@ namespace Nightflow.Rendering
             public float Height;
             public int WindowColumns;
             public int WindowRows;
-            public uint WindowSeed;
-            public bool[] WindowLit;
-            public int[] WindowColorIndex;
-            public float[] NextToggleTime;
         }
 
         private void Awake()
@@ -87,29 +91,38 @@ namespace Nightflow.Rendering
             CreateDefaultMaterials();
         }
 
-        private void Start()
+#if UNITY_EDITOR
+        private void OnValidate()
         {
-            TryInitializeECS();
-            GenerateSkyline();
+            _needsRebuild = true;
         }
-
-        private void TryInitializeECS()
-        {
-            if (World.DefaultGameObjectInjectionWorld != null)
-            {
-                _entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
-                _skylineQuery = _entityManager.CreateEntityQuery(typeof(CitySkylineTag));
-                _ecsInitialized = true;
-            }
-        }
+#endif
 
         private void CreateDefaultMaterials()
         {
+            var shader = Shader.Find("Nightflow/NeonVertexGlow");
+
             // Create silhouette material if not assigned
             if (silhouetteMaterial == null)
             {
-                silhouetteMaterial = new Material(Shader.Find("Unlit/Color"));
-                silhouetteMaterial.color = silhouetteColor;
+                if (shader != null)
+                {
+                    // Opaque and without distance fog, which would paint the
+                    // whole city in the flat fog color at this distance
+                    silhouetteMaterial = new Material(shader);
+                    silhouetteMaterial.SetFloat("_Intensity", 1f);
+                    silhouetteMaterial.SetFloat("_FogInfluence", 0f);
+                    silhouetteMaterial.SetFloat("_SrcBlend", (float)BlendMode.One);
+                    silhouetteMaterial.SetFloat("_DstBlend", (float)BlendMode.Zero);
+                    silhouetteMaterial.SetFloat("_ZWrite", 1f);
+                }
+                else
+                {
+                    silhouetteMaterial = new Material(Shader.Find("Unlit/Color"));
+                    silhouetteMaterial.color = silhouetteColor;
+                }
+
+                // Opaque queue: its depth hides the stars and the moon behind it
                 silhouetteMaterial.renderQueue = (int)RenderQueue.Background;
             }
 
@@ -118,32 +131,33 @@ namespace Nightflow.Rendering
             {
                 // Prefer the vertex glow shader: additive HDR, partially
                 // fogged so distant windows read as soft halos in the haze
-                var shader = Shader.Find("Nightflow/NeonVertexGlow");
                 if (shader != null)
                 {
                     windowMaterial = new Material(shader);
                     windowMaterial.SetFloat("_Intensity", 2f);
                     windowMaterial.SetFloat("_FogInfluence", 0.35f);
-                    return;
+                    windowMaterial.SetFloat("_BlinkInterval", windowToggleInterval);
+                    windowMaterial.SetFloat("_LitRatio", windowLitRatio);
+                }
+                else
+                {
+                    // Fallback: any additive-capable shader
+                    shader = Shader.Find("Particles/Standard Unlit");
+                    if (shader == null) shader = Shader.Find("Unlit/Color");
+
+                    windowMaterial = new Material(shader);
+                    windowMaterial.SetFloat("_Mode", 2); // Additive
                 }
 
-                // Fallback: any additive-capable shader
-                shader = Shader.Find("Particles/Standard Unlit");
-                if (shader == null) shader = Shader.Find("Unlit/Color");
-
-                windowMaterial = new Material(shader);
-                windowMaterial.SetFloat("_Mode", 2); // Additive
-                windowMaterial.renderQueue = (int)RenderQueue.Transparent;
+                windowMaterial.renderQueue = WindowQueue;
             }
         }
 
-        private void GenerateSkyline()
+        private void GenerateBuildings()
         {
-            // Initialize building array
             _buildings = new BuildingData[buildingCount];
 
             var random = new System.Random(54321);
-            float angleStep = Mathf.PI * 2f / buildingCount;
             float currentAngle = 0f;
 
             for (int i = 0; i < buildingCount; i++)
@@ -161,55 +175,28 @@ namespace Nightflow.Rendering
                 else
                     height = 0.8f + (heightRoll - 0.85f) * 1.33f;
 
-                // Window grid
-                int windowCols = Mathf.RoundToInt(Mathf.Lerp(4, 12, widthAngle / 0.045f));
-                int windowRows = Mathf.RoundToInt(Mathf.Lerp(8, 40, height));
-                int totalWindows = windowCols * windowRows;
-
-                // Generate initial window states
-                bool[] windowLit = new bool[totalWindows];
-                int[] windowColors = new int[totalWindows];
-                float[] nextToggle = new float[totalWindows];
-
-                for (int w = 0; w < totalWindows; w++)
-                {
-                    windowLit[w] = random.NextDouble() < windowLitRatio;
-
-                    // Color distribution: 75% yellow, 10% white, 10% orange, 5% cyan
-                    float colorRoll = (float)random.NextDouble();
-                    if (colorRoll < 0.75f)
-                        windowColors[w] = 0;
-                    else if (colorRoll < 0.85f)
-                        windowColors[w] = 1;
-                    else if (colorRoll < 0.95f)
-                        windowColors[w] = 2;
-                    else
-                        windowColors[w] = 3;
-
-                    // Random toggle time
-                    nextToggle[w] = (float)random.NextDouble() * windowToggleInterval * 2f;
-                }
-
                 _buildings[i] = new BuildingData
                 {
                     Angle = currentAngle,
                     WidthAngle = widthAngle,
                     Height = height,
-                    WindowColumns = windowCols,
-                    WindowRows = windowRows,
-                    WindowSeed = (uint)random.Next(),
-                    WindowLit = windowLit,
-                    WindowColorIndex = windowColors,
-                    NextToggleTime = nextToggle
+                    WindowColumns = Mathf.RoundToInt(Mathf.Lerp(4, 12, widthAngle / 0.045f)),
+                    WindowRows = Mathf.RoundToInt(Mathf.Lerp(8, 40, height))
                 };
 
                 currentAngle += widthAngle + Mathf.Lerp(0.005f, 0.015f, (float)random.NextDouble());
             }
 
-            _needsRebuild = true;
+            // Share out what is left of the circle, so the city closes behind
+            // the player instead of ending in one wide hole
+            float extraGap = (Mathf.PI * 2f - currentAngle) / buildingCount;
+            for (int i = 0; i < buildingCount; i++)
+            {
+                _buildings[i].Angle += extraGap * i;
+            }
         }
 
-        private void Update()
+        private void LateUpdate()
         {
             // The camera may be created after this renderer (auto-setup order);
             // keep retrying so the effect follows the player instead of the origin
@@ -218,184 +205,182 @@ namespace Nightflow.Rendering
                 targetCamera = Camera.main;
             }
 
-            if (_buildings == null || _buildings.Length == 0)
+            if (_needsRebuild)
             {
-                GenerateSkyline();
-                return;
+                GenerateBuildings();
+                BuildSilhouettes();
+                BuildWindows();
+                _needsRebuild = false;
             }
 
-            // Animate windows
-            _animationTime += Time.deltaTime;
-            AnimateWindows();
-
-            // Rebuild meshes
-            BuildMeshes();
-
-            // Render
             RenderSkyline();
         }
 
-        private void AnimateWindows()
+        /// <summary>
+        /// Position on the skyline ring around the origin, with the height
+        /// measured from street level.
+        /// </summary>
+        private Vector3 GetRingPosition(float angle, float distance, float height)
         {
-            var random = new System.Random((int)(_animationTime * 100));
-
-            for (int b = 0; b < _buildings.Length; b++)
-            {
-                ref var building = ref _buildings[b];
-                int totalWindows = building.WindowColumns * building.WindowRows;
-
-                for (int w = 0; w < totalWindows; w++)
-                {
-                    if (_animationTime >= building.NextToggleTime[w])
-                    {
-                        // Toggle window
-                        building.WindowLit[w] = !building.WindowLit[w];
-
-                        // Schedule next toggle
-                        float variance = windowToggleInterval * 0.5f;
-                        building.NextToggleTime[w] = _animationTime +
-                            windowToggleInterval + (float)(random.NextDouble() - 0.5) * variance * 2f;
-
-                        _needsRebuild = true;
-                    }
-                }
-            }
+            return new Vector3(Mathf.Cos(angle) * distance, streetLevel + height, Mathf.Sin(angle) * distance);
         }
 
-        private void BuildMeshes()
+        private float GetBuildingHeight(in BuildingData building)
         {
-            if (!_needsRebuild) return;
+            return minBuildingHeight + building.Height * (maxBuildingHeight - minBuildingHeight);
+        }
 
-            Vector3 playerPos = targetCamera != null ? targetCamera.transform.position : Vector3.zero;
+        private void BuildSilhouettes()
+        {
+            var vertices = new List<Vector3>(_buildings.Length * 8);
+            var colors = new List<Color>(_buildings.Length * 8);
+            var triangles = new List<int>(_buildings.Length * 12);
 
-            // Clear lists
-            _silhouetteVertices.Clear();
-            _silhouetteTriangles.Clear();
-            _windowVertices.Clear();
-            _windowColors.Clear();
-            _windowTriangles.Clear();
+            // Unity converts material colors to linear space, but not vertex colors
+            bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+            Color wall = linear ? silhouetteColor.linear : silhouetteColor;
+            Color haze = linear ? hazeColor.linear : hazeColor;
+            Color ground = linear ? groundGlowColor.linear : groundGlowColor;
 
-            // Generate geometry for each building
             for (int b = 0; b < _buildings.Length; b++)
             {
                 ref var building = ref _buildings[b];
+                float startAngle = building.Angle;
+                float endAngle = building.Angle + building.WidthAngle;
+                float height = GetBuildingHeight(building);
 
-                float buildingHeight = minBuildingHeight + building.Height * (maxBuildingHeight - minBuildingHeight);
+                // The haze lies low: taller buildings rise further out of it
+                Color top = Color.Lerp(haze, wall, height / maxBuildingHeight + 0.5f);
+                AddWall(-foundationDepth, 0f, ground, haze);
+                AddWall(0f, height, haze, top);
 
-                // Calculate corner positions
-                Vector3 GetPos(float angle, float height)
+                void AddWall(float from, float to, Color fromColor, Color toColor)
                 {
-                    float x = playerPos.x + Mathf.Cos(angle) * skylineDistance;
-                    float z = playerPos.z + Mathf.Sin(angle) * skylineDistance;
-                    return new Vector3(x, height, z);
+                    int baseVert = vertices.Count;
+                    vertices.Add(GetRingPosition(startAngle, skylineDistance, from));
+                    vertices.Add(GetRingPosition(endAngle, skylineDistance, from));
+                    vertices.Add(GetRingPosition(endAngle, skylineDistance, to));
+                    vertices.Add(GetRingPosition(startAngle, skylineDistance, to));
+
+                    colors.Add(fromColor);
+                    colors.Add(fromColor);
+                    colors.Add(toColor);
+                    colors.Add(toColor);
+
+                    AddQuad(triangles, baseVert);
                 }
+            }
 
-                Vector3 bl = GetPos(building.Angle, 0);
-                Vector3 br = GetPos(building.Angle + building.WidthAngle, 0);
-                Vector3 tl = GetPos(building.Angle, buildingHeight);
-                Vector3 tr = GetPos(building.Angle + building.WidthAngle, buildingHeight);
+            PrepareMesh(ref _silhouetteMesh, "SkylineSilhouette");
+            _silhouetteMesh.SetVertices(vertices);
+            _silhouetteMesh.SetColors(colors);
+            _silhouetteMesh.SetTriangles(triangles, 0);
+            _silhouetteMesh.UploadMeshData(true);
+        }
 
-                // Add silhouette quad
-                int baseVert = _silhouetteVertices.Count;
-                _silhouetteVertices.Add(bl);
-                _silhouetteVertices.Add(br);
-                _silhouetteVertices.Add(tr);
-                _silhouetteVertices.Add(tl);
+        private void BuildWindows()
+        {
+            int windowCount = 0;
+            for (int b = 0; b < _buildings.Length; b++)
+            {
+                windowCount += _buildings[b].WindowColumns * _buildings[b].WindowRows;
+            }
 
-                _silhouetteTriangles.Add(baseVert);
-                _silhouetteTriangles.Add(baseVert + 2);
-                _silhouetteTriangles.Add(baseVert + 1);
-                _silhouetteTriangles.Add(baseVert);
-                _silhouetteTriangles.Add(baseVert + 3);
-                _silhouetteTriangles.Add(baseVert + 2);
+            var vertices = new List<Vector3>(windowCount * 4);
+            var colors = new List<Color32>(windowCount * 4);
+            var animation = new List<Vector2>(windowCount * 4);
+            var triangles = new List<int>(windowCount * 6);
 
-                // Add lit windows
-                int totalWindows = building.WindowColumns * building.WindowRows;
-                for (int w = 0; w < totalWindows; w++)
+            var random = new System.Random(98765);
+            float distance = skylineDistance - WindowInset;
+
+            for (int b = 0; b < _buildings.Length; b++)
+            {
+                ref var building = ref _buildings[b];
+                float height = GetBuildingHeight(building);
+
+                Vector3 start = GetRingPosition(building.Angle, distance, 0f);
+                Vector3 end = GetRingPosition(building.Angle + building.WidthAngle, distance, 0f);
+                Vector3 along = (end - start).normalized * (WindowSize * 0.5f);
+                Vector3 up = Vector3.up * (WindowSize * 0.5f);
+
+                for (int row = 0; row < building.WindowRows; row++)
                 {
-                    if (!building.WindowLit[w]) continue;
-
-                    int col = w % building.WindowColumns;
-                    int row = w / building.WindowColumns;
-
-                    float u = (col + 0.5f) / building.WindowColumns;
                     float v = (row + 0.5f) / building.WindowRows;
-
-                    // Window position
-                    Vector3 windowPos = Vector3.Lerp(
-                        Vector3.Lerp(bl, br, u),
-                        Vector3.Lerp(tl, tr, u),
-                        v
-                    );
-
-                    // Window size (billboard quad)
-                    float windowSize = 2.5f;
-                    Vector3 right = (br - bl).normalized * windowSize * 0.5f;
-                    Vector3 up = Vector3.up * windowSize * 0.5f;
-
-                    // Window color
-                    Color color = GetWindowColor(building.WindowColorIndex[w]);
 
                     // Fade based on height (lower windows dimmer due to "fog")
                     float fade = Mathf.Lerp(0.3f, 1f, v);
-                    color *= fade;
-                    color.a = 1f;
 
-                    // Add window quad
-                    int wBase = _windowVertices.Count;
-                    _windowVertices.Add(windowPos - right - up);
-                    _windowVertices.Add(windowPos + right - up);
-                    _windowVertices.Add(windowPos + right + up);
-                    _windowVertices.Add(windowPos - right + up);
+                    for (int col = 0; col < building.WindowColumns; col++)
+                    {
+                        float u = (col + 0.5f) / building.WindowColumns;
+                        Vector3 center = Vector3.Lerp(start, end, u) + Vector3.up * (v * height);
 
-                    _windowColors.Add(color);
-                    _windowColors.Add(color);
-                    _windowColors.Add(color);
-                    _windowColors.Add(color);
+                        Color color = PickWindowColor((float)random.NextDouble()) * fade;
+                        color.a = 1f;
 
-                    _windowTriangles.Add(wBase);
-                    _windowTriangles.Add(wBase + 2);
-                    _windowTriangles.Add(wBase + 1);
-                    _windowTriangles.Add(wBase);
-                    _windowTriangles.Add(wBase + 3);
-                    _windowTriangles.Add(wBase + 2);
+                        // Every window is in the mesh, dark ones too: the shader
+                        // decides from this phase when each of them is lit
+                        var phase = new Vector2((float)random.NextDouble(), 0f);
+
+                        int baseVert = vertices.Count;
+                        vertices.Add(center - along - up);
+                        vertices.Add(center + along - up);
+                        vertices.Add(center + along + up);
+                        vertices.Add(center - along + up);
+
+                        for (int corner = 0; corner < 4; corner++)
+                        {
+                            colors.Add(color);
+                            animation.Add(phase);
+                        }
+
+                        AddQuad(triangles, baseVert);
+                    }
                 }
             }
 
-            // Build meshes
-            if (_silhouetteMesh == null)
-            {
-                _silhouetteMesh = new Mesh();
-                _silhouetteMesh.name = "SkylineSilhouette";
-            }
-            _silhouetteMesh.Clear();
-            _silhouetteMesh.SetVertices(_silhouetteVertices);
-            _silhouetteMesh.SetTriangles(_silhouetteTriangles, 0);
-            _silhouetteMesh.RecalculateNormals();
-
-            if (_windowMesh == null)
-            {
-                _windowMesh = new Mesh();
-                _windowMesh.name = "SkylineWindows";
-            }
-            _windowMesh.Clear();
-            _windowMesh.SetVertices(_windowVertices);
-            _windowMesh.SetColors(_windowColors);
-            _windowMesh.SetTriangles(_windowTriangles, 0);
-
-            _needsRebuild = false;
+            PrepareMesh(ref _windowMesh, "SkylineWindows");
+            _windowMesh.indexFormat = IndexFormat.UInt32; // About 117,000 vertices
+            _windowMesh.SetVertices(vertices);
+            _windowMesh.SetColors(colors);
+            _windowMesh.SetUVs(0, animation);
+            _windowMesh.SetTriangles(triangles, 0);
+            _windowMesh.UploadMeshData(true);
         }
 
-        private Color GetWindowColor(int colorIndex)
+        /// <summary>
+        /// Adds a quad that faces the center of the ring. Its corners run along
+        /// the bottom edge by increasing angle, then back along the top edge.
+        /// </summary>
+        private static void AddQuad(List<int> triangles, int baseVert)
         {
-            return colorIndex switch
-            {
-                0 => windowYellow,
-                1 => windowWhite,
-                2 => windowOrange,
-                3 => windowCyan,
-                _ => windowYellow
-            };
+            triangles.Add(baseVert);
+            triangles.Add(baseVert + 1);
+            triangles.Add(baseVert + 2);
+            triangles.Add(baseVert);
+            triangles.Add(baseVert + 2);
+            triangles.Add(baseVert + 3);
+        }
+
+        private Color PickWindowColor(float roll)
+        {
+            // 75% yellow, 10% white, 10% orange, 5% cyan
+            if (roll < 0.75f) return windowYellow;
+            if (roll < 0.85f) return windowWhite;
+            if (roll < 0.95f) return windowOrange;
+            return windowCyan;
+        }
+
+        /// <summary>
+        /// Replaces the mesh with an empty one. The finished meshes give up
+        /// their CPU copy (UploadMeshData), so they cannot be written again.
+        /// </summary>
+        private static void PrepareMesh(ref Mesh mesh, string name)
+        {
+            DestroyMesh(ref mesh);
+            mesh = new Mesh();
+            mesh.name = name;
         }
 
         private void RenderSkyline()
@@ -403,37 +388,40 @@ namespace Nightflow.Rendering
             if (_silhouetteMesh == null || _windowMesh == null) return;
             if (silhouetteMaterial == null || windowMaterial == null) return;
 
+            // The backdrop travels with the camera, height included: the road
+            // climbs and sinks by hundreds of meters over a long run
+            Matrix4x4 placement = targetCamera != null
+                ? Matrix4x4.Translate(targetCamera.transform.position)
+                : Matrix4x4.identity;
+
             // Draw silhouettes (background layer)
-            Graphics.DrawMesh(_silhouetteMesh, Matrix4x4.identity, silhouetteMaterial, 0);
+            Graphics.DrawMesh(_silhouetteMesh, placement, silhouetteMaterial, 0);
 
             // Draw windows (transparent/additive layer)
-            Graphics.DrawMesh(_windowMesh, Matrix4x4.identity, windowMaterial, 0);
+            Graphics.DrawMesh(_windowMesh, placement, windowMaterial, 0);
         }
 
         private void OnDestroy()
         {
-            if (_silhouetteMesh != null)
-            {
-                if (Application.isPlaying)
-                    Destroy(_silhouetteMesh);
-                else
-                    DestroyImmediate(_silhouetteMesh);
-            }
+            DestroyMesh(ref _silhouetteMesh);
+            DestroyMesh(ref _windowMesh);
+        }
 
-            if (_windowMesh != null)
+        private static void DestroyMesh(ref Mesh mesh)
+        {
+            if (mesh != null)
             {
                 if (Application.isPlaying)
-                    Destroy(_windowMesh);
+                    Destroy(mesh);
                 else
-                    DestroyImmediate(_windowMesh);
+                    DestroyImmediate(mesh);
+                mesh = null;
             }
         }
 
         // Editor visualization
         private void OnDrawGizmosSelected()
         {
-            if (_buildings == null) return;
-
             Gizmos.color = Color.cyan;
             Vector3 center = transform.position;
 

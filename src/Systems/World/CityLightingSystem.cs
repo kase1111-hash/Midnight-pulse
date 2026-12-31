@@ -25,6 +25,7 @@ namespace Nightflow.Systems
     /// - Distance-based light intensity
     /// - Haze/fog for depth
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     [UpdateAfter(typeof(BuildingFadeSystem))]
@@ -201,6 +202,7 @@ namespace Nightflow.Systems
     /// Manages city ambient lighting contribution.
     /// Adds glow to the overall scene based on visible city density.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     [UpdateAfter(typeof(CityLightingSystem))]
@@ -244,6 +246,7 @@ namespace Nightflow.Systems
     /// Creates atmospheric depth with distance haze.
     /// Enhances the sense of scale for the city skyline.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     [UpdateAfter(typeof(CityAmbientSystem))]
@@ -275,6 +278,7 @@ namespace Nightflow.Systems
     /// Adds random lights to rooftops and building details.
     /// Sparse lights for visual interest without GPU cost.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     public partial struct RooftopLightSystem : ISystem
@@ -308,6 +312,7 @@ namespace Nightflow.Systems
     /// Coordinates city lighting with existing game lighting systems.
     /// Ensures city lights blend with reflections and headlights.
     /// </summary>
+    [DisableAutoCreation] // Deferred with CityGenerationSystem
     [BurstCompile]
     [UpdateInGroup(typeof(PresentationSystemGroup))]
     [UpdateAfter(typeof(ReflectionSystem))]

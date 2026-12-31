@@ -31,9 +31,13 @@ Risk events spike temporary `riskMultiplier`:
 | Hazard dodges | Spike risk multiplier |
 | Emergency clears | Spike risk multiplier |
 | Drift recoveries | Spike risk multiplier |
-| Slide saves (tyres past the limit for 0.25 s+, caught without crashing) | Spike risk multiplier, more the further past the limit |
-| Perfect segments | One-time bonus |
+| Slide saves (tyres past the limit for 0.4 s+, caught without crashing; the short slide of a quick lane change is none) | Spike risk multiplier, more the further past the limit |
+| Perfect segments (200 m without damage, at 25 m/s or more) | One-time bonus |
 | Full spins | One-time bonus |
+
+How close a pass was counts while the cars are side by side, not how close in front of the other one the player pulls in.
+
+An emergency vehicle counts as cleared once it has been within 15 m of the player and is then more than 30 m ahead, without having hit the player. Each one pays once.
 
 ---
 
@@ -59,7 +63,7 @@ Damage: Reduces cap and rebuild rate
 - Score accrues per metre, so it grows with the momentum; the anti-exploit cap is a rate (5000/s), not a per-frame amount, so no speed or frame rate loses score
 - Braking stops score accumulation
 - Crashing ends score run
-- Score saved on crash/save action
+- After a crash, the run is saved by itself if it is one of the ten best of its mode
 
 ---
 
@@ -70,6 +74,7 @@ Natural scaling via endurance (no discrete levels):
 | Factor | Progression |
 |--------|-------------|
 | Base Speed | Increases over time with no ceiling (the run's pace, see 02-vehicle-systems) |
+| Road | Straight and calm at first; bends and hills build up over about two and a half minutes, with straight stretches between them (03-track-generation) |
 | Traffic Density | Increases with distance |
 | Hazard Frequency | Increases with distance |
 | Fork Complexity | More complex choices appear |

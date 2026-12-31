@@ -1,5 +1,6 @@
 // Nightflow - Track Generation Tests
-// Validates deterministic seeding, spline math, and segment management
+// Validates deterministic seeding, spline math, and segment constants. The road
+// itself is in RoadPlanTests and RoadSystemsTests
 
 using NUnit.Framework;
 using Unity.Mathematics;

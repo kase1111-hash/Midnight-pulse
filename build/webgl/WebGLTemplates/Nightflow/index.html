@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Midnight Pulse</title>
+<meta name="description" content="An endless night drive on a neon freeway. One life: flow or crash.">
+<meta name="theme-color" content="#0e0d1f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230e0d1f'/%3E%3Cpath d='M3 29 14 6M29 29 18 6' stroke='%234588ff' stroke-width='3'/%3E%3Cpath d='M16 29v-7m0-5v-4' stroke='%23ffb054' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --night: #0e0d1f;
+    --haze: #232048;
+    --lane: #4588ff;
+    --sodium: #ffb054;
+    --text: #e3e5f7;
+    --muted: #b4b7d9;
+    /* Road-sign lettering: Bahnschrift ships with Windows, DIN Alternate with macOS */
+    --sign: Bahnschrift, "DIN Alternate", "Barlow", "Roboto", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--night); color: var(--text); font: 16px/1.45 var(--sign); }
+  /* Fingers drive: nothing scrolls, zooms, or is selected under them. Only the start screen scrolls, if it has to */
+  body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: var(--night); outline: none; }
+
+  #cover { position: fixed; inset: 0; display: grid; grid-template: 1fr auto / 100%; overflow: auto; touch-action: pan-y; background: var(--night); transition: opacity .5s; }
+  #cover.leaving { opacity: 0; pointer-events: none; overflow: hidden; }
+  #cover[hidden] { display: none; }
+  /* The picture: the script paints its parts, places them and sets them in motion */
+  #scene, #scene * { position: absolute; }
+  /* As high as the text, should that be higher than the window */
+  #scene { inset: 0; grid-area: 1 / 1 / -1 / -1; overflow: hidden; transition: transform .5s ease-in; }
+  .leaving #scene { transform: scale(1.2); }
+  .road, .sweep { overflow: hidden; }
+  .rush { transform-style: preserve-3d; }
+  .line { background: linear-gradient(transparent, rgb(110 80 230 / .28) 38%, #8d6cff 50%, rgb(110 80 230 / .28) 62%, transparent); }
+  .mark { background: #7fb0ff; box-shadow: 0 0 14px 1px rgb(69 136 255 / .7); }
+  /* Dark, with a bright front near its lower edge */
+  .veil { background:
+    linear-gradient(transparent calc(100% - 16px), rgb(255 176 84 / .5) calc(100% - 9px), #ffe0b0 calc(100% - 8px), rgb(255 176 84 / .5) calc(100% - 7px), transparent),
+    linear-gradient(rgb(8 7 18 / .7) calc(100% - 8px), transparent 0); }
+  .dusk { background: linear-gradient(transparent 30%, rgb(8 7 17 / .8) 88%); }
+  .shade { border-radius: 16px; background: rgb(8 7 17 / .8); box-shadow: 0 0 36px 30px rgb(8 7 17 / .8); }
+  .sweep { --edge: linear-gradient(90deg, transparent, #000 94%, transparent); -webkit-mask: var(--edge); mask: var(--edge); }
+
+  /* --cap: how high the letters of the title are. There is room for the spike above them and for the pulse line below them */
+  .title { --cap: min(6.95vw, 12.2vh); position: relative; align-self: start; padding: calc(.95 * var(--cap)) 5vw 0; }
+  h1 { width: calc(12.01 * var(--cap)); height: var(--cap); font: 600 calc(1.15 * var(--cap))/1 var(--sign); }
+  /* The picture shows the title as drawn letters, in the box of this heading */
+  .drawn h1 { overflow: hidden; text-indent: 100vw; white-space: nowrap; }
+  /* It ends before the spike */
+  .title p { margin-top: calc(.32 * var(--cap)); max-width: calc(6.7 * var(--cap)); font-size: clamp(15px, 1.6vw, max(26px, 2.4vh)); line-height: 1.35; }
+  .title span { display: inline-block; }
+
+  .dash { position: relative; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 18px 28px; padding: 24px 5vw clamp(18px, 5vh, 54px); font-size: clamp(16px, max(1.1vw, 1.6vh), max(22px, 2vh)); }
+  dl { display: grid; grid-template-columns: auto auto; gap: .4em 1.1em; }
+  dt { color: var(--muted); }
+  dd { white-space: nowrap; }
+  kbd { font: inherit; padding: .06em .44em; border: 1px solid var(--lane); border-radius: .25em; background: var(--haze); }
+  /* As wide as the longest text while loading */
+  .go { display: grid; gap: .6em; justify-items: end; min-width: 12em; margin-left: auto; text-align: right; }
+  #status { color: var(--muted); max-width: 46ch; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
+  /* No wider than its column, so that the car keeps its place. Unity's messages hold long names of files */
+  .error #status { color: var(--sodium); max-width: 12em; overflow-wrap: anywhere; }
+
+  button { font: 600 1.25em/1 var(--sign); cursor: pointer; }
+  /* A bar shows how much is loaded, in the place that the button takes when the game is ready */
+  .slot { position: relative; }
+  .slot::before { content: ''; position: absolute; inset: 0 0 auto; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--sodium) var(--loaded, 0%), rgb(255 176 84 / .25) 0); }
+  .error .slot { display: none; }
+  #start { position: relative; display: block; padding: .8em 1.4em; border: 0; border-radius: 6px; background: var(--sodium); color: #1d1206; }
+  #start:hover { background: #ffc37d; }
+  #start[hidden] { visibility: hidden; }
+  :focus-visible { outline: 3px solid var(--lane); outline-offset: 3px; }
+
+  /* The game shows nothing in this corner. At the top the button covered the distance */
+  #fullscreen { position: fixed; bottom: 12px; right: 12px; padding: 9px 12px; border: 1px solid var(--haze); border-radius: 4px; background: rgb(14 13 31 / .7); color: var(--text); font-size: 15px; font-weight: 400; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  body.pointer #fullscreen, #fullscreen:focus-visible { opacity: 1; pointer-events: auto; }
+  body:not(.playing) #fullscreen { display: none; }
+  :fullscreen #fullscreen { display: none; }                      /* a rule of its own: Safari before 16.4 drops it */
+  /* In a narrow window the lines at the bottom of the game reach into the corner */
+  @media (max-aspect-ratio: 6/5) { #fullscreen { bottom: 17vh; } }
+
+  .fingers { display: none; }
+  @media (pointer: coarse) { .keys { display: none; } .fingers { display: block; } }
+  .upright { display: none; }
+  /* On phones. A tablet shows enough of the road in both directions */
+  @media (pointer: coarse) and (orientation: portrait) and (max-device-width: 599px) and (min-height: 520px) { .upright { display: block; } }
+  /* An upright window has the title in two lines, with the spike beside them */
+  @media (max-aspect-ratio: 1/1) {
+    .title { --cap: min(9.6vw, 6.4vh); padding-top: max(56px, 1.1 * var(--cap)); }
+    h1 { width: calc(6.13 * var(--cap)); height: calc(2.8 * var(--cap)); }
+    .title p { max-width: none; margin-top: calc(.5 * var(--cap)); font-size: clamp(15px, 2.3vw, 24px); }
+    .title span { display: block; }
+  }
+  @media (max-width: 560px) {
+    .title p { font-size: clamp(13px, 4vw, 15px); }
+    .dash { padding-bottom: 24px; font-size: clamp(13px, 4vw, 16px); }
+    .go { grid-template-columns: 1fr auto; align-items: center; width: 100%; text-align: left; justify-items: start; }
+    .slot::before { top: calc(50% - 4px); }
+    #status { font-size: .95em; }
+    .error #status { grid-column: 1 / -1; max-width: none; }
+    #start { padding: .8em 1.1em; }
+  }
+  /* A phone on its side: text and button in one column, the vehicles beside it */
+  @media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+    .title { --cap: min(6.6vw, 14vh); padding-top: calc(.85 * var(--cap)); }
+    .title p { font-size: clamp(13px, 1.6vw, 15px); }
+    .dash { flex-flow: column; align-items: start; gap: 9px; padding: 8px 5vw 14px; font-size: clamp(13px, min(1.66vw, 4vh), 16px); }
+    dl { gap: .3em 1em; }
+    .go { grid-template-columns: auto 1fr; align-items: center; justify-items: start; gap: .5em 1em; max-width: 24em; margin: 0; text-align: left; }
+    .slot { order: -1; }
+    .slot::before { top: calc(50% - 4px); }
+    #start { padding: .7em 1.2em; }
+    .error #status { grid-column: 1 / -1; max-width: none; }
+  }
+  /* Lower still: bar and button first */
+  @media (max-height: 365px) and (min-aspect-ratio: 1/1) { .dash { padding-bottom: 8px; } .go { order: -1; } }
+  @media (prefers-reduced-motion: reduce) { #cover, #scene, #fullscreen { transition: none; } .leaving #scene { transform: none; } }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720" tabindex="-1" aria-label="Midnight Pulse game"></canvas>
+
+<main id="cover">
+  <div id="scene" aria-hidden="true"></div>
+  <div class="title">
+    <h1>Midnight Pulse</h1>
+    <p>One freeway, one life. <span>Speed builds until you lose the car.</span></p>
+  </div>
+  <div class="dash">
+    <!-- Keys, or the buttons that the game shows on the screen for fingers -->
+    <dl>
+      <dt>Steer</dt>
+      <dd class="keys"><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd></dd>
+      <dd class="fingers">Tap or hold <kbd>‹</kbd> <kbd>›</kbd></dd>
+      <dt>Accelerate, brake</dt>
+      <dd class="keys"><kbd>W</kbd> <kbd>S</kbd> or <kbd>↑</kbd> <kbd>↓</kbd></dd>
+      <dd class="fingers">Hold <kbd>Gas</kbd> or <kbd>Brake</kbd></dd>
+      <dt>Handbrake</dt>
+      <dd class="keys"><kbd>Space</kbd></dd>
+      <dd class="fingers"><kbd>E-Brake</kbd>, while you are slow</dd>
+      <dt>Pause</dt>
+      <dd class="keys"><kbd>P</kbd></dd>
+      <dd class="fingers">In the top right corner</dd>
+      <dt class="upright">See more road</dt>
+      <dd class="upright">Turn the phone sideways</dd>
+    </dl>
+    <div class="go" id="go">
+      <p id="status" role="status">Loading the game: <span id="number" aria-hidden="true">0%</span></p>
+      <div class="slot"><button id="start" type="button" hidden>Start driving</button></div>
+    </div>
+  </div>
+</main>
+
+<button id="fullscreen" type="button">Full screen</button>
+
+<script>
+// The picture on the start screen: the second script fills these in. The game loads and starts without it, too
+const picture = { show() {}, paint() {}, progress() {}, remove() {} };
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const game = $('game'), cover = $('cover'), go = $('go'), status = $('status'), number = $('number'), start = $('start');
+
+  // part: 0 to 1. The loader reports far more often than the number changes, and goes on after an error
+  let percent = 0;
+  function loaded(part) {
+    if (Math.round(100 * part) === percent || go.classList.contains('error')) return;
+    percent = Math.round(100 * part);
+    number.textContent = percent + '%';                           // hidden from screen readers: they would read out every one
+    start.parentNode.style.setProperty('--loaded', percent + '%');
+    picture.progress(percent);
+  }
+
+  function fail(message) {
+    status.textContent = message;
+    go.classList.add('error');
+    picture.paint();                                              // the vehicles make room for the text
+  }
+  // After its first line, a message of Unity's lists places in the code. Some come wrapped in "abort(…) at …"
+  const brief = error => String(error && error.message || error).split('\n')[0]
+    .replace(/^abort\((.*)\) at .*$/, '$1').replace(/\.$/, '');
+
+  const fingers = matchMedia('(pointer: coarse)');                // phones and tablets
+  if (!document.createElement('canvas').getContext('webgl2')) {
+    fail(`This browser has WebGL\u00a02 turned off. ${fingers.matches ? 'Open' : 'Turn on hardware acceleration in the browser settings, or open'} this page in a current version of Chrome, Edge, Firefox or Safari.`);
+    return;
+  }
+
+  const config = {
+    dataUrl: 'Build/{{{ DATA_FILENAME }}}',
+    frameworkUrl: 'Build/{{{ FRAMEWORK_FILENAME }}}',
+    codeUrl: 'Build/{{{ CODE_FILENAME }}}',
+    streamingAssetsUrl: 'StreamingAssets',
+    companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+    productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+    productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+    // Write saves to the browser's storage as soon as the game writes them
+    autoSyncPersistentDataPath: true,
+    // Bloom at full 4K costs more than it shows
+    devicePixelRatio: Math.min(devicePixelRatio || 1, 1.5),
+    showBanner: (message, type) => {
+      if (type === 'error') fail(`The game stopped (${brief(message)}). Reload the page to try again.`);
+      else console.warn(message);
+    }
+  };
+
+  const loader = document.createElement('script');
+  loader.src = 'Build/{{{ LOADER_FILENAME }}}';
+  loader.onerror = () => fail('The game files did not load. Check your connection, then reload the page. If you opened this file from disk, it has to be served by a web server.');
+  loader.onload = async () => {
+    try {
+      const instance = createUnityInstance(game, config, loaded);
+      picture.show();                                             // now that the game's files are on their way
+      window.unityInstance = await instance;
+      status.textContent = 'Ready';
+      go.classList.remove('error');
+      start.hidden = false;
+      start.focus();
+    } catch (error) {
+      console.error(error);
+      fail(`The game could not start (${brief(error)}). Reload the page to try again.`);
+    }
+  };
+  document.body.appendChild(loader);
+  // Unity's loader does not say when the data file is missing or breaks off. It only trips over it
+  addEventListener('unhandledrejection', ({ reason }) => {
+    if (start.hidden && String(reason && reason.stack).includes(loader.src))
+      fail('The game files did not load. Check your connection, then reload the page.');
+  });
+
+  // Unity listens to the whole window and would keep Enter from the button. Until the start, no key is for the game,
+  // and no button of a game controller
+  const started = () => cover.classList.contains('leaving');
+  for (const type of ['keydown', 'keypress', 'keyup'])
+    addEventListener(type, event => { if (!started()) event.stopImmediatePropagation(); }, true);
+  const pads = navigator.getGamepads && navigator.getGamepads.bind(navigator);
+  if (pads) navigator.getGamepads = () => started() ? pads() : [];
+
+  // On a phone held sideways, the bars of the browser take a quarter of the height. An iPhone cannot hide them
+  function fillPhone() {
+    if (fingers.matches && Math.min(screen.width, screen.height) < 600 && document.fullscreenEnabled && !document.fullscreenElement)
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(console.warn);
+  }
+
+  // Browsers only give a page the keyboard and sound after a click or key press
+  start.addEventListener('click', () => {
+    cover.classList.add('leaving');
+    game.focus();
+    fillPhone();
+    setTimeout(() => {
+      cover.hidden = true;
+      document.body.classList.add('playing');
+      picture.remove();
+    }, 500);
+  });
+
+  // Unity keeps the browser from giving the game the focus at a touch, but after a tap beside the game it gets no keys
+  // without it. And whoever has looked at another app comes back to a page with bars
+  let away = false;
+  document.addEventListener('visibilitychange', () => { if (document.hidden && started()) away = true; });
+  game.addEventListener('touchend', () => {
+    game.focus();
+    if (away) fillPhone();
+    away = false;
+  });
+
+  $('fullscreen').addEventListener('click', async () => {
+    try {
+      await document.documentElement.requestFullscreen();
+      // Chrome and Edge can hand Escape to the game while in full screen
+      if (navigator.keyboard && navigator.keyboard.lock) await navigator.keyboard.lock(['Escape']);
+    } catch (e) { console.warn(e); }
+    game.focus();
+  });
+
+  // Only for a mouse: with fingers, the button would lie under a thumb
+  let idle;
+  addEventListener('pointermove', ({ pointerType }) => {
+    if (pointerType === 'touch') return;
+    document.body.classList.add('pointer');
+    clearTimeout(idle);
+    idle = setTimeout(() => document.body.classList.remove('pointer'), 2000);
+  });
+})();
+</script>
+<script>
+/* The picture on the start screen: a drive into the city at night. The title stands on a pulse line that spikes between
+   its words, and an ambulance overtakes. build() paints the parts once for the size of the window. After that nothing is
+   painted again: the browser's compositor moves and blends the finished parts, so the picture stays smooth while the
+   game keeps this thread busy. */
+(() => {
+  const cover = document.getElementById('cover'), scene = document.getElementById('scene');
+  const EYE = 1.9;                                                // height of the camera in metres
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let percent = 0, dpr, view, veil, heart = [];                   // percent loaded; view: where things stand, see plan()
+
+  const random = seed => () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const mix = (a, b, k) => a + (b - a) * k;
+  const bump = (x, at, wide) => Math.exp(-(((x - at) / wide) ** 2));
+  const snap = v => Math.round(v * dpr) / dpr;                    // to whole pixels of the screen
+
+  // An empty sheet to paint on, in CSS pixels. g.w, g.h: its true size
+  function sheet(w, h, scale = dpr) {
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    c.width = Math.max(1, Math.ceil(w * scale)); c.height = Math.max(1, Math.ceil(h * scale));
+    g.scale(scale, scale); g.w = c.width / scale; g.h = c.height / scale;
+    return g;
+  }
+  function put(g, s, alpha = 1, mode = 'source-over') {
+    g.globalAlpha = alpha; g.globalCompositeOperation = mode;
+    g.drawImage(s.canvas, 0, 0, s.w, s.h);
+    g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  }
+  // The light around everything on a sheet: halved again and again, then added up on the way back
+  function bloom(s, steps = 5, keep = .9) {
+    const chain = [s];
+    for (let i = 1; i <= steps; i++) put(chain[i] = sheet(s.w, s.h, dpr / 2 ** i), chain[i - 1]);
+    for (let i = steps; i > 1; i--) put(chain[i - 1], chain[i], keep, 'lighter');
+    return chain[1];
+  }
+  // Colours from y0 to y1, evenly spread or with a place: '#fff' or [.3, '#fff']
+  function fade(g, y0, y1, ...colours) {
+    const f = g.createLinearGradient(0, y0, 0, y1), last = colours.length - 1;
+    colours.forEach((c, i) => Array.isArray(c) ? f.addColorStop(...c) : f.addColorStop(i / last, c));
+    return f;
+  }
+  // A soft spot of light, rx by ry; strength: from the middle to the rim
+  function spot(g, x, y, rx, ry, rgb, ...strength) {
+    const f = g.createRadialGradient(0, 0, 0, 0, 0, 1), last = strength.length - 1;
+    strength.forEach((a, i) => f.addColorStop(i / last, `rgb(${rgb} / ${a})`));
+    g.save(); g.translate(x, y); g.scale(rx, ry); g.fillStyle = f; g.fillRect(-1, -1, 2, 2); g.restore();
+  }
+
+  // ---------- Where everything stands, read from the layout of the text
+
+  function plan() {
+    const box = name => cover.querySelector(name).getBoundingClientRect();
+    const W = cover.clientWidth, H = cover.clientHeight;
+    const name = box('h1'), text = box('.title p'), keys = box('dl'), go = box('.go');
+    // The title, two lines in an upright window. Pixels to a unit: k of its letters, b of the heartbeat
+    const stacked = name.width < 5 * name.height, k = name.width / (stacked ? 613 : 1201), b = stacked ? 1.45 * k : k;
+    // The letters stand on the pulse line, at `base`. sx: the spike, between the words or after them
+    const base = Math.round(name.bottom + 11 * k), sx = stacked ? name.right + 80 * b : name.left + 703 * k;
+    const tip = Math.max(stacked ? 54 : 8, base - (stacked ? 222 : 172) * b);
+    // Heartbeats, [place, height, width]: calm, the spike, then racing
+    const beats = [[sx, base - tip, b]];
+    for (let x = name.left - 62 * b; x > -80 * b; x -= 190 * b) beats.push([x, 34 * b, .8 * b]);
+    for (let i = 0, x = stacked ? sx + 142 * b : name.right + 46 * b; x < W + 40 * b; x += 56 * b)
+      beats.push([x, (58 + 9 * Math.min(i, 4) + 4 * Math.sin(2.4 * i++)) * b, .4 * b]);
+    // The city stays below the text. The vehicles stand beside keys and button or above them, wherever they get larger;
+    // the road leads to the spike if there is room. f: focal length in pixels
+    const roofs = text.bottom + 10;
+    const fit = (left, right, floor) => {
+      const f = Math.max(60, Math.min((floor - roofs) * (H > 480 ? 1.94 : 2.3), (right - left) / .845));
+      const hy = Math.max(roofs + 40, floor - .289 * f);
+      return { f, vx: Math.min(Math.max(sx, left + .414 * f), right - .431 * f), hy, room: hy + .289 * f < floor + 10 };
+    };
+    const beside = go.left > keys.right ? fit(keys.right + 14, go.left - 14, .925 * H)
+      : fit(Math.max(keys.right, go.right) + 24, W - 10, .95 * H);
+    const above = fit(10, W - 10, Math.min(keys.top, go.top) - 10);
+    // The end of the road, and u, the measure of the city: 175 of them from the shore up to the text
+    const { f, vx, hy, room } = beside.f > above.f ? beside : above, u = (Math.round(hy) - roofs) / 175;
+    return {
+      W, H: Math.max(scene.clientHeight, hy + 40), name, keys, go, stacked, k, b, sx, tip, base, beats, roofs,
+      f, vx: Math.round(vx), hy: Math.round(hy), room, u, moon: { x: W * (stacked ? .2 : .845), y: roofs + 64 * u, r: Math.min(60 * u, .1 * W) }
+    };
+  }
+  // A place on the road in the picture; in metres to the right, up, ahead
+  const seen = (x, y, z) => [view.vx + view.f * x / z, view.hy + view.f * (EYE - y) / z];
+
+  // ---------- The pulse line
+
+  // One heartbeat as a monitor draws it, x from the spike: P wave, Q, R (the spike), S, T wave
+  const beat = x => .06 * bump(x, -58, 11) - .06 * bump(x, -17, 5) + Math.max(0, 1 - Math.abs(x) / 14) ** 1.15
+    - .19 * bump(x, 19, 6) + .12 * bump(x, 62, 16);
+  const pulse = x => view.base - view.beats.reduce((sum, [at, high, wide]) => sum + high * beat((x - at) / wide), 0);
+
+  function trace(...strokes) {
+    const { W, hy, b, sx } = view, g = sheet(W, hy), line = new Path2D();
+    for (let x = sx % .5 - .5; x <= W + 1; x += .5) line.lineTo(x, pulse(x));
+    g.lineJoin = g.lineCap = 'round';
+    for (const [wide, colour] of strokes) { g.lineWidth = wide * Math.max(.72, b); g.strokeStyle = colour; g.stroke(line); }
+    return g;
+  }
+
+  // ---------- The title
+
+  // Letters of the title: [width, path of a stroke 18 wide], 100 high
+  const LETTERS = {
+    M: [92, 'M9 100V0L46 74L83 0V100'],
+    I: [18, 'M9 0V100'],
+    D: [77, 'M9 9H42a26 26 0 0 1 26 26V65a26 26 0 0 1-26 26H9z'],
+    N: [78, 'M9 100V0L69 100V0'],
+    G: [77, 'M68 32V31a22 22 0 0 0-22-22H31a22 22 0 0 0-22 22V69a22 22 0 0 0 22 22H68V52H42'],
+    H: [76, 'M9 0V100M67 0V100M9 50H67'],
+    T: [72, 'M0 9H72M36 9V100'],
+    P: [74, 'M9 100V9H44a21 21 0 0 1 21 21V39a21 21 0 0 1-21 21H9'],
+    U: [76, 'M9 0V67a24 24 0 0 0 24 24H43a24 24 0 0 0 24-24V0'],
+    L: [55, 'M9 0V91H60'],
+    S: [73, 'M66 9H29a20 20 0 0 0-20 20V30a20 20 0 0 0 20 20H44a20 20 0 0 1 20 20V71a20 20 0 0 1-20 20H7'],
+    E: [65, 'M65 9H9V91H65M9 50H58']
+  };
+
+  function paintTitle(g) {
+    const { W, name, stacked, k, b, sx, base } = view, s = sheet(W, base + 60), H = s.h;
+    const write = (word, x, y, size = 1) => {
+      s.save(); s.translate(name.left + x * k, name.top + y * k); s.scale(k * size, k * size);
+      s.beginPath(); s.rect(-9, 0, 2000, 100); s.clip();          // cuts the points of M and N flat
+      s.lineWidth = 18; s.strokeStyle = fade(s, 0, 100, '#fff', '#f3f2ff', '#c3c0f4');
+      for (const letter of word) {
+        const [width, path] = LETTERS[letter];
+        s.stroke(new Path2D(path)); s.translate(width + 15, 0);
+      }
+      s.restore();
+    };
+    write('MIDNIGHT', 0, 0);
+    if (stacked) write('PULSE', 0, 128, 1.521); else write('PULSE', 798, 0);
+
+    const glow = bloom(s);
+    glow.globalCompositeOperation = 'source-in'; glow.fillStyle = '#5546ff'; glow.fillRect(0, 0, W, H);
+    // Red light on their feet from the pulse line, and from the spike
+    s.globalCompositeOperation = 'source-atop';
+    s.fillStyle = fade(s, base, base - 76 * b, 'rgb(255 36 72 / .85)', [.2, 'rgb(255 36 72 / .5)'], [.55, 'rgb(255 36 72 / .12)'], 'rgb(255 36 72 / 0)');
+    s.fillRect(0, 0, W, H);
+    spot(s, sx, base - 30 * b, 200 * b, 190 * b, '255 28 64', .9, .6, .36, .14, .05, 0);
+    put(g, glow, .46, 'lighter'); put(g, s);
+  }
+
+  // ---------- Sky and moon
+
+  function paintSky(g) {
+    const { W, hy, u, roofs, sx, vx } = view, rnd = random(3);
+    g.fillStyle = fade(g, 0, hy, '#05050c', [.3, '#0a0919'], [.62, '#171233'], [.86, '#2c2058'], '#4a2c70');
+    g.fillRect(0, 0, W, hy);
+    for (let i = 0; i < W * hy / 2400; i++) {                     // stars
+      const y = rnd() ** 1.4 * hy * .8, size = rnd() < .08 ? 1.6 : 1, colour = rnd() < .25 ? '180 200 255' : '255 250 240';
+      g.fillStyle = `rgb(${colour} / ${(.15 + .85 * rnd() ** 4) * (1 - y / hy)})`;
+      g.fillRect(snap(rnd() * W), snap(y), size, size);
+    }
+    // Haze over the city, lit by its lamps, brightest where the road ends
+    g.globalCompositeOperation = 'lighter';
+    spot(g, vx, hy, .62 * W, 220 * u, '148 55 134', .78, .34, 0);
+    spot(g, (sx + vx) / 2, hy, 330 * u, 140 * u, '240 104 98', .5, .17, 0);
+    spot(g, vx, hy, 140 * u, 76 * u, '255 160 124', .85, .32, 0);
+    for (let i = 0; i < 12; i++) {
+      const x = rnd() * W, y = mix(roofs - 20 * u, hy - 60 * u, rnd()), rx = (150 + 260 * rnd()) * u, ry = (4 + 7 * rnd()) * u;
+      spot(g, x, y, rx, ry, rnd() < .5 ? '190 40 90' : '90 70 180', .08 + .12 * rnd(), 0);
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  // Its dark seas: place and size
+  const SEAS = [
+    [-.34, -.4, .4], [-.04, -.62, .2], [.12, -.36, .3], [.34, -.14, .34], [.7, -.3, .16], [.56, .12, .26],
+    [.3, .34, .18], [-.6, -.06, .38], [-.5, .28, .28], [-.3, .5, .2], [-.12, .3, .2]
+  ];
+  function paintMoon(g) {
+    const { x, y, r } = view.moon, rnd = random(77);
+    g.globalCompositeOperation = 'lighter';
+    spot(g, x, y, 5 * r, 5 * r, '126 130 242', .42, .13, 0);
+    g.globalCompositeOperation = 'source-over';
+    g.save(); g.beginPath(); g.arc(x, y, r, 0, 7); g.clip();
+    g.fillStyle = '#a3a2d8'; g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    spot(g, x + .12 * r, y - .16 * r, 1.3 * r, 1.3 * r, '254 253 252', 1, .87, 0);
+    for (const [a, b, size] of SEAS) for (let i = 0; i < 6; i++) {
+      const wide = r * size * (.5 + .5 * rnd()), off = r * size * .6 * rnd(), turn = i + rnd();
+      spot(g, x + a * r + off * Math.cos(turn), y + b * r + off * Math.sin(turn), wide, wide, '98 94 166', .15, .11, 0);
+    }
+    for (let i = 0; i < 60; i++) {                                // craters
+      const turn = rnd() * 6.283, off = rnd() ** .5 * r, size = r * (.015 + .04 * rnd() ** 4);
+      spot(g, x + off * Math.cos(turn), y + off * Math.sin(turn), size, size, '255 255 255', 0, .3, 0);
+    }
+    g.restore();
+  }
+
+  // ---------- The city
+
+  // Rows of houses from far to near. deep: how much of a side wall shows; pane, step: size and distance of windows
+  const ROWS = [
+    { wall: '#3d2b6b', deep: 0, wide: [12, 30], high: [.62, 1.12], gap: 1, pane: [1, 1], step: [2, 3], light: .3 },
+    {
+      wall: '#20183f', side: '#2b2050', deep: .02, wide: [20, 44], high: [.48, 1.2], gap: 6,
+      pane: [2, 1], step: [3, 3], light: .62
+    },
+    {
+      wall: '#0c0a1b', side: '#17122e', deep: .06, wide: [30, 68], high: [.34, 1.16], gap: 16,
+      pane: [3, 2], step: [4, 5], light: 1
+    }
+  ];
+  const WARM = ['#ffd966', '#ffd966', '#ffcb52', '#ffe6a3', '#ffae52'], COLD = ['#eef2ff', '#a8e8ff', '#ffe9b0', '#eef2ff'];
+  const NEON = ['#ff3fd0', '#22e6ff', '#ff8800', '#ff3fd0'], SHORE = ['#ffb054', '#ffd966', '#ffe9b0', '#ff5a4d', '#a8e8ff'];
+
+  // Two sheets: walls and haze on g, all that shines on e
+  function paintCity() {
+    const { W, hy, roofs, u, sx, vx, moon } = view, g = sheet(W, hy), e = sheet(W, hy);
+    const px = v => Math.max(1 / dpr, snap(v * u)), dot = px(1), near = (x, at, wide) => bump(x, at, wide * u);
+    // How high the houses reach at x, 1 = up to the text
+    const rise = x => Math.max(.2, .64 + .16 * near(x, sx, 170) + .14 * near(x, vx - 260 * u, 90) + .22 * near(x, 0, 60)
+      + .2 * near(x, W, 50) - .36 * near(x, moon.x, 85));
+
+    ROWS.forEach((row, i) => {
+      if (i === 2) tower();
+      // From the road outwards, so that the middle of the city is the same in every window
+      for (const way of [-1, 1]) {
+        const rnd = random(733 + 10 * i + way), houses = [];
+        for (let x = 7 * i * u; x < W;) {
+          const tall = rnd() ** 1.4, w = mix(row.wide[1], row.wide[0], .6 * tall + .4 * rnd()) * u;
+          const left = way > 0 ? vx + x : vx - x - w, middle = left + w / 2;
+          let h = rise(middle) * mix(...row.high, tall);
+          if (i && Math.abs(middle - sx) < w / 2 + 24 * u) h = Math.min(h, .66 - .16 * i);     // low in front of the tower
+          houses.push([row, left, w, 175 * u * h, random(1 + rnd() * 1e9 | 0)]);
+          x += w + rnd() * row.gap * u;
+        }
+        houses.reverse().forEach(h => house(...h));
+      }
+      // Haze in front of every row
+      const thick = `rgb(200 84 126 / ${.48 - .06 * i})`;
+      g.fillStyle = fade(g, hy - 110 * u, hy, 'rgb(110 50 140 / 0)', 'rgb(120 55 140 / .16)', thick);
+      g.fillRect(0, hy - 110 * u, W, 110 * u);
+    });
+
+    const rnd = random(5);
+    for (let x = 0; x < W; x += (3 + 9 * rnd()) * u) {            // lamps along the shore
+      e.globalAlpha = .5 + .5 * rnd(); e.fillStyle = SHORE[5 * rnd() ** 2 | 0];
+      e.fillRect(snap(x), snap(hy - (2 + 2 * rnd()) * u), dot, dot);
+    }
+    e.globalAlpha = 1;
+
+    // Red light of the pulse on walls and haze
+    g.globalCompositeOperation = 'source-atop';
+    g.fillStyle = fade(g, roofs, roofs + 110 * u, 'rgb(255 24 60 / .34)', 'rgb(255 24 60 / .12)', 'rgb(255 24 60 / 0)');
+    g.fillRect(0, 0, W, hy);
+    spot(g, sx, roofs + 10 * u, 190 * u, 130 * u, '255 30 60', .6, .24, 0);
+    g.globalCompositeOperation = 'source-over';
+    return [g, e];
+
+    function wall(x, top, w, colour) {                            // hides what shines behind it
+      g.fillStyle = colour; g.fillRect(x, top, w, hy - top);
+      e.fillStyle = '#000'; e.fillRect(x, top, w, hy - top);
+    }
+    function roof(x, top, w) {                                    // its edge catches the light of the pulse
+      const light = .12 + .75 * near(top, roofs, 90) * (.4 + .6 * near(x + w / 2, sx, 260));
+      g.fillStyle = `rgb(255 60 90 / ${light})`; g.fillRect(x, top, w, dot);
+    }
+    function mast(x, top, high) {
+      wall(snap(x), snap(top - high), dot, '#2a1e4a');
+      e.fillStyle = '#ff3b4d'; e.fillRect(snap(x - dot / 2), snap(top - high), 2 * dot, 2 * dot);
+    }
+
+    // blocks: how many smaller ones stand on its roof. change: how often a dash of lit windows begins or ends
+    function house(row, x, w, h, rnd, blocks = rnd() < .4 ? 1 + (rnd() < .4) : 0, look = {
+      tint: rnd() < .26 ? COLD : WARM, lit: mix(.2, .74, rnd()), change: [.14, .38, .38, .7][rnd() * 4 | 0]
+    }) {
+      x = snap(x); w = snap(w);
+      const top = snap(hy - Math.min(h, 158 * u)), sign = rnd();
+      // The side wall runs along the road from corner to end; s: its scale there
+      const corner = x + w / 2 < vx ? x + w : x, s = 1 - row.deep, end = vx + (corner - vx) * s;
+      if (blocks) {
+        const inset = w * mix(.12, .24, rnd());
+        house(row, x + inset, w - 2 * inset, h + mix(8, 20, rnd()) * u, rnd, blocks - 1, look);
+      } else if (row.deep && rnd() < .3) mast(x + w * mix(.3, .7, rnd()), top, mix(8, 22, rnd()) * u);
+
+      wall(x, top, w, row.wall); roof(x, top, w);
+      if (row.deep) for (const [c, colour] of [[g, row.side], [e, '#000']]) {
+        c.fillStyle = colour; c.beginPath(); c.moveTo(corner, top); c.lineTo(end, hy - (hy - top) * s);
+        c.lineTo(end, hy); c.lineTo(corner, hy); c.fill();
+      }
+      windows(row, x, top, w, corner, end, rnd, look);
+
+      // Some carry a neon sign, along the roof or down the corner
+      e.globalAlpha = Math.min(1, 1.3 * row.light); e.fillStyle = NEON[rnd() * NEON.length | 0];
+      if (sign < .1) e.fillRect(x, top + dot, w, 2 * dot);
+      else if (sign < .2 && row.deep) {
+        const at = corner === x ? x + 2 * u : x + w - 4 * u;
+        e.fillRect(snap(at), top + 4 * dot, 2 * dot, snap(h * mix(.25, .5, rnd())));
+      }
+      e.globalAlpha = 1;
+    }
+
+    function windows(row, x, top, w, corner, end, rnd, { tint, lit, change }) {
+      const pw = px(row.pane[0]), ph = px(row.pane[1]);
+      const dx = Math.max(pw + 1 / dpr, snap(row.step[0] * u)), dy = Math.max(ph + 1 / dpr, snap(row.step[1] * u));
+      const front = Math.floor((w - 3 * u) / dx), side = row.deep ? Math.floor(Math.abs(end - corner) / dx * 1.4) : 0;
+      const x0 = snap(x + (w - front * dx + dx - pw) / 2);
+      for (let y = top + 4 * u; y < hy - 4 * u; y += dy) {
+        const share = rnd() < .12 ? .1 : lit;                     // some floors are nearly dark
+        let on = rnd() < share;
+        for (let i = 0; i < front + side; i++) {
+          if (rnd() < change) on = rnd() < share;
+          if (!on) continue;
+          e.globalAlpha = row.light * mix(.4, 1, rnd()); e.fillStyle = tint[rnd() * tint.length | 0];
+          if (i < front) { e.fillRect(x0 + i * dx, snap(y), pw, ph); continue; }
+          const s = 1 - row.deep * (i - front + .5) / side;
+          e.globalAlpha *= .6; e.fillRect(vx + (corner - vx) * s, hy - (hy - y) * s, .6 * pw, ph);
+        }
+      }
+    }
+
+    // The tallest one stands below the spike
+    function tower() {
+      const rnd = random(9);
+      mast(sx, hy - 148 * u, 21 * u);
+      for (const [wide, high] of [[13, .85], [22, .79], [34, .7], [46, .55]]) {
+        const x = snap(sx - wide / 2 * u), top = snap(hy - 175 * high * u), w = snap(wide * u);
+        const columns = Math.max(3, Math.round(wide / 4));
+        wall(x, top, w, '#1a1235'); roof(x, top, w);
+        for (let i = 0; i < columns; i++) for (let y = top + 4 * u; y < hy - 46 * u; y += Math.max(2 / dpr, 3 * u)) {
+          if (rnd() > .86) continue;
+          e.globalAlpha = mix(.35, .95, rnd()); e.fillStyle = rnd() < .8 ? '#ffe6c4' : '#ffb3a8';
+          e.fillRect(snap(x + (i + .5) * w / columns - .75 * dot), snap(y), px(1.5), px(1.6));
+        }
+        e.globalAlpha = 1; e.fillStyle = '#ffd7cf'; e.fillRect(x, top + dot, w, px(1.4));
+      }
+    }
+  }
+
+  // ---------- The ground: the bay, and all that does not move on the road
+
+  function paintWater(g, above) {
+    const { W, H, hy, u, moon } = view, rnd = random(8), deep = Math.min(210 * u, H - hy);
+    g.fillStyle = fade(g, hy, H, '#24194a', [.12, '#130f2a'], [.45, '#0a0917'], '#07060f'); g.fillRect(0, hy, W, H - hy);
+    // The city upside down, in slices that sway with the ripples; its lights are drawn out downwards
+    const low = document.createElement('canvas'), smear = sheet(W, hy);
+    low.width = W * dpr; low.height = hy / 5; low.getContext('2d').drawImage(above.canvas, 0, 0, low.width, low.height);
+    smear.imageSmoothingQuality = 'high'; smear.drawImage(low, 0, 0, W, hy);
+    g.globalCompositeOperation = 'lighter';
+    for (let y = 0, i = 0; y < deep; i++) {
+      const h = (1 + .02 * i) * Math.max(1, u), sway = (Math.sin(.8 * i) + Math.sin(.33 * i + 1)) * (.25 + .018 * y);
+      const strength = (1 - y / deep) ** 1.7 * Math.min(1, .35 + .08 * y);
+      for (const [s, part] of [[smear, .55 + .2 * Math.sin(.5 * i)], [above, .3 * rnd()]]) {
+        g.globalAlpha = strength * part;
+        g.drawImage(s.canvas, 0, (hy - y - h) * dpr, W * dpr, h * dpr, sway - 12, hy + y, W + 24, h + .3);
+      }
+      y += h;
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 70; i++) {                                // the moon on the water
+      const y = .62 * deep * rnd() ** 1.5, wide = moon.r * (.1 + .75 * rnd()) * (1 - y / deep);
+      spot(g, moon.x + .9 * moon.r * (rnd() - .5), hy + 3 + y, wide, .7 + .012 * y, '200 205 255', .5, 0);
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+
+  // A strip along the whole road, from x0, y0 to x1, y1 in metres
+  function strip(g, colour, x0, y0, x1, y1) {
+    const near = view.f * EYE / (view.H - view.hy) / 2;           // below the edge of the window
+    g.fillStyle = colour; g.beginPath();
+    for (const at of [[x0, y0, 400], [x1, y1, 400], [x1, y1, near], [x0, y0, near]]) g.lineTo(...seen(...at));
+    g.fill();
+  }
+
+  function paintRoad(g) {
+    const { W, H, hy, vx, u, f, sx } = view;
+    const asphalt = fade(g, hy, H, 'rgb(40 26 76 / .5)', [.1, 'rgb(18 14 38 / .86)'], [.5, 'rgb(11 10 24 / .95)'], '#0a0915');
+    strip(g, asphalt, -8.7, 0, 8.7, 0);
+    // Light of the city, of the spike and of the vehicles' headlamps
+    g.globalCompositeOperation = 'lighter';
+    spot(g, vx, hy, 260 * u, 150 * u, '224 88 110', .3, .13, 0);
+    spot(g, mix(vx, sx, .4), hy, 50 * u, 260 * u, '255 30 60', .32, .1, 0);
+    for (const [x, from] of [[CAR.x, 10.5], [AMBULANCE.x, 16]]) for (let z = from; z < 70; z *= 1.05) {
+      const strength = .2 * Math.min(1, (z - from) / 4) * (1 - z / 70);
+      spot(g, ...seen(x, 0, z), f * (1 + .06 * z) / z, .16 * f / z, '255 218 190', strength, .6 * strength, 0);
+    }
+    g.globalCompositeOperation = 'source-over';
+    for (const x of [-8.7, 8.7]) {                                // guard rails
+      strip(g, fade(g, hy, hy + 100 * u, '#5a4680', '#2f2a4c', '#1d1a30'), x, .3, x, .82);
+      strip(g, 'rgb(12 10 27 / .8)', x, .5, x, .54); strip(g, '#c4bfe6', x, .78, x, .84); strip(g, '#6b648f', x, .29, x, .33);
+    }
+    const lines = sheet(W, H - hy), line = (x, half, colour) => strip(lines, colour, x - half, 0, x + half, 0);
+    lines.translate(0, -hy);
+    for (const x of [-5.4, -1.8, 1.8, 5.4]) line(x, .018, 'rgb(106 80 221 / .6)');
+    for (const x of [-3.6, 0, 3.6]) line(x, .04, 'rgb(122 92 240 / .9)');
+    for (const x of [-7.2, 7.2]) { line(x, .1, '#ff8800'); line(x, .04, '#ffc27a'); }
+    g.save(); g.translate(0, hy); put(g, bloom(lines, 4), .5, 'lighter'); put(g, lines); g.restore();
+  }
+
+  // Two cars far ahead: the player's car again, too small to tell
+  function placeTraffic() {
+    const { vx, hy, f } = view, edge = 40, blank = () => sheet(.13 * f + 2 * edge, .04 * f + 2 * edge);
+    const sheets = [blank(), blank(), blank()], [body, lines, lamps] = sheets, all = blank();
+    for (const [x, z] of [[5.4, 58], [1.7, 84]])
+      drawVehicle(CAR, sheets, edge + f * (x - CAR.x) / z, edge, f / 5000 * CAR.z / z, Math.max(.55, f / 1500), '#ff2ee6');
+    put(all, bloom(lines, 3), .5, 'lighter'); put(all, body); put(all, lines);
+    put(all, bloom(lamps, 4), 1, 'lighter'); put(all, lamps);
+    place(scene, all, vx - edge, hy - edge);
+  }
+
+  // ---------- The vehicles
+
+  // The game's SedanModel and AmbulanceModel: their visible edges, as this camera sees them at x and z metres on the
+  // road, the ambulance turned by 6 degrees. Drawn once from the models, they do not follow later changes to them.
+  // Coordinates count from the vanishing point, 5000 to the tangent of the viewing angle. box: left, top, right, bottom;
+  // faces: [colour above, colour below, path]; lines: [colour, width class, path]; lamps: [colour, middle, size of its
+  // bright core, path]; trail: [distance of the lamp, ever narrower paths]
+  const CAR = {
+    x: 1.6, z: 8, box: [322, 300, 2156, 1443], colour: '#00ffff',
+    outline: 'M563 300l793 0 35 13 172 37 18 0 235 365 7 6 278 110 55 132-107 237-97 2 0 116-25 93-43 32-182 0-39-32-5-8-32-83-17-106-3-3-850 0-1 111-8 82-17 38-183 1-16-41-9-78-5-109-8-9-75-181-47-1-7-17-10-133 0-164-3 0-1 58-1-154 12-1 25-31-78-1-2-14 5-54 86 0 4 5 2 31 4 1 119-237 20-11z',
+    lines: [
+      ['#00ffff', 1, 'M365 614l7 7 10 9 10 9 49 72 61 91 20 25 22 29 19 26 20 27 43 56M394 995l23 0M560 1412l186 0-16 32M674 741l72 91M746 1412l10-95 0-112M1494 514l-82 0-9 61 14 6 98 0 0-10M1609 1214l17 105 35 90 42 35M1741 1412l187 0M1834 741l164 91M322 575l6-61 86 0 4 4 5 63-98 0-3-6M374 821l2-28 2-13 3 6 2 23 1 34 0 36-1 28-2 12-3-7-2-23-2-33 0-35M523 1148l3-38 4-15 6 11 4 35 3 50 0 51-3 37-4 14-6-13-4-35-3-49 0-48M1217 1139l7-97 330 0-9 97-328 0'],
+      ['#a385cc', 1, 'M919 401l0-37 135 0M921 402l136 0 0-37'],
+      ['#00ffff', 2, 'M325 581l6-63 87 0M328 514l3 4M377 783l1-27 4-22 5 9 4 38 2 57 0 61-2 47-4 20-5-11-4-39M381 678l-5 33-4 68 0 86 4 83 5 58 7 18M397 830l-5-191 6 233 2 72M398 872l50 109 62 138 3 92M509 1065l-7-263 8 317M524 1131l0-14 4-62 8-26 9 17 8 59 5 84 0 87-5 62-8 23-9-22-8-60-1-19M534 949l-11 41-7 91 0 119 7 119 11 90 13 35M626 965l17-133M658 350l16 391M1363 569l71 23M1412 514l13 4 74 0M1417 581l8-63M1521 619l18 6 221 70M1583 350l251 391M1703 1444l38-32 23-95 0-112M1824 720l277 112 56 133-107 236M1885 1444l43-32 25-95 0-112M432 636l9 13 0 12-9-13 0-12M487 710l12 17 0 14-12-17 0-14'],
+      ['#a385cc', 2, 'M702 610l102 0M714 703l82 0M805 599l-83 0-8-7 16-95 129 0 7 4 11 88M921 402l0-37 136 0M978 703l365 0M1135 700l15-90 203 0M1355 599l-151 0-14-7 18-95 129 0 11 4 11 88M1530 703l237 0M791 697l18-105 145 0 8 6 14 108-175 0-10-9M1337 697l21-105 145 0 13 6 13 108-174 0-18-9'],
+      ['#00ffff', 3, 'M367 769l2-79 5-38 8 13 8 65 7 100M392 639l17-56M398 878l0 46-4 71-6 29 46 0M400 944l50 118 63 149M422 553l122-242 23 14-104 302M423 580l38 45 59 70 123 137 103 0 352 0 549 0 351 0 103 0M448 981l-7-270 20-86M459 623l104-301M501 501l56-179M502 802l18-107 96-342 42-3 925 0 251 391-329 0-502 0-329 0M509 1065l4-106 11-46 15 26 16 99 11 147 129 16-69-236 487 0 557 0 487 0M534 949l9 16M544 311l20-11 793 0 34 11 59 14 112 25M567 325l49 28M567 1187l0 130-7 95-13 32 183 0M695 1201l403 0 549 0 403 0M1294 497l45-140M1363 569l23-212M1449 353l83 270M1460 355l86 272M1675 538l85 157M1703 1444l182 0'],
+      ['#a385cc', 3, 'M507 672l18 0M694 524l19-5 9 3M705 617l97 0M722 599l14-98 130 0M730 497l6 4M801 706l15-108 146 0M809 592l7 6M973 672l164 0M1150 610l13 7 188 0M1151 699l12-82M1204 599l13-98-9-4M1217 501l131 0M1355 706l15-108-12-6M1370 598l146 0']
+    ],
+    lamps: [
+      ['#ff0000', 1719, 896, 66, 43, 'M1685 939l-32-86 99 0 33 86z'],
+      ['#ff0000', 1857, 896, 67, 43, 'M1824 939l-34-86 99 0 35 86z'],
+      ['#ff0000', 1995, 896, 67, 43, 'M1963 939l-35-86 99 0 36 86z'],
+      ['#ff0000', 1048, 896, 54, 43, 'M1003 853l99 0-8 86-100 0z'],
+      ['#ff0000', 909, 896, 54, 43, 'M865 853l99 0-9 86-100 0z'],
+      ['#ff0000', 771, 896, 54, 43, 'M727 853l99 0-10 86-99 0z'],
+      ['#ab0000', 1384, 895, 0, 0, 'M1127 922l-6-53 517 0 9 53z']
+    ]
+  };
+  const AMBULANCE = {
+    x: -1.9, z: 12, box: [-1724, -209, -224, 953], colour: '#e6e9ff',
+    outline: 'M-717 -207l231 0 24 5 19 69 68 10 50 66 8 52 0 212 10 29 3 0 1-12 2-74 72 0 5 98-77 2 8 25 39 24 3 24 4 1 0 28-4 0-2 40-9 6 0 150-3 1-6 86-10 40-11 9-83 0-104 77-4-125-3-2-7 5 0 122-7 2-10 110-15 59-6 7-16 14-129-3-21-33-14-89-588-11-37 1-7 39-31 61-16 9-21 9-122-2-38-36-21-85-27 0-105-14 6-306-1-4-5 0 0-43 6-1 1-39 7-481 53-84 533-2 16-44 226 0 32 4 6 26 120 0 5-5 2-25z',
+    faces: [
+      ['#6a6d98', '#33355a', 'M-681 -162l13 2 52 85-8 893-1097-18 5-302 0-6-5-2 0-42 5-1 2-50 6-470 52-84 973-3z'],
+      ['#3f4169', '#1d1e38', 'M-614 -75l290 20 8 52 0 328 25-7 45 7 0 27-23 0 16 41-21 10-4 10 9 34 5 51 0 72-5 60-10 45-7 7-5 3-10-28-7-65-8 6 0 42-160 122-5-127-18-90-4-2-40 22-3 17 2 1 18-10 18 40 9 65 0 114-9 78-15 57-3 10-18 16-20-31-12-80 2-10-49-12 9-893z'],
+      ['#8488b4', '#6a6d98', 'M-666 -160l292 38 48 65-287-18-5-3-48-80z'],
+      ['#0d0c1e', '#14122a', 'M-1522 401l6-406 278 0-5 408zM-1107 404l4-409 284 0-4 412z'],
+      ['#f5283c', '#d3172c', 'M-1723 447l546 5 558 6 306-122 0 32-306 134-558-6-546-6zM-313 324l22-7 45 7 0 28-45-5-22 8z']
+    ],
+    lines: [
+      ['#80808c', 1, 'M-876 -165l2-9 152-1'],
+      ['#a385cc', 1, 'M-337 -3l0 306'],
+      ['#ff1f1f', 1, 'M-1649 -88l169 0 0-58-133 0-36 58M-856 -89l1-59 137-1 37 60-175 0'],
+      ['#ffffff', 1, 'M-1568 901l125 2M-1410 937l37-18 31-62 7-38M-708 839l12 79 21 34M-696 918l130 2M-335 657l33 0M-301 151l-2 98 74 1M-296 150l67 0 5 98M-285 496l-4 17-2 26 0 29 2 23 4 12 5-4 4-17 2-26 0-28-2-23-4-12M-1275 738l0 54 188 3 1-54-189-3M-547 752l0 41 4 31 7 14 8-7 7-25 5-36 0-40-5-30-7-15-8 5-7 25-4 37'],
+      ['#1f80ff', 2, 'M-1501 577l18-32 47 29 1-57 35 1 0 57 48-28 17 32-48 28 47 29-18 31-47-29-1 57-35 0 1-57-48 28-17-32 47-28-47-29M-1022 640l18 33 49-29-1 58 36 1 0-58 49 29 18-31-48-30 49-28-18-33-49 29 1-58-36-1-1 58-48-29-18 32 48 29-49 28M-517 113l18 48-18 54 6 50 18-54 0 99 12-3 0-99 17 45 5-50-16-46 16-51-5-48-17 50 0-98-12 0 0 100-18-49-6 52'],
+      ['#a385cc', 2, 'M-1406 401l143-30 20-57M-1263 371l19 0M-1106 372l50 1M-1104 187l151 0-20 110M-1102 205l89 0-25 80-64 0M-1054 404l0-87 117-24 110 1'],
+      ['#bdbdc4', 2, 'M-721 -163l6-43 230-1 23 5 19 66'],
+      ['#ff6e66', 2, 'M-1120 -165l13-39 226-1 32 5 4 23'],
+      ['#ffffff', 2, 'M-1724 800l2-86 128 2 415 7 422 6 2-246M-1718 445l9-519 52-85 988-3 294 40 50 65-62-4-230-15-4 533M-1718 482l-4 232 1098 17 2-246M-1594 716l4-237M-1590 447l8-521 413-1 419-1-5 531M-1589 823l21 78 35 33M-1582 -74l-127 0 1092-2 292 19 0 394M-1463 825l20 78 33 34M-755 456l5-532 133 0-4 534M-755 484l-2 245 133 2 0 88 2-335M-547 954l21-18 17-64 10-90 0-95-10-77-17-39M-325 336l0-393 9 57 0 334M-325 374l0 272 0-269M-316 370l0 270M-301 151l68 0 4 99M-301 272l47 28M-300 587l4 34 6 19 8-6 6-29 4-44 0-46-4-38-6-20M-292 685l12-10 9-42 6-65 0-69-6-57-6-20M-1288 538l84 1-1 16-83-1 0-16M-1152 539l0 17 84 1 0-17-84-1M-563 746l0 68 7 52 12 24 14-11 12-43 7-61 0-64-7-52-12-26-14 9-12 41-7 63M-380 427l0 9 13-7 0-8-13 6M-304 589l10-239-5 121-5 118'],
+      ['#a385cc', 3, 'M-1105 394l49-12M-1102 188l138 1 11-2M-1054 317l231 1M-998 303l34-114'],
+      ['#bdbdc4', 3, 'M-485 -207l11 71'],
+      ['#ff6e66', 3, 'M-882 -163l1-42'],
+      ['#ffffff', 3, 'M-1724 800l1100 19 25 6 29 7 5-140 22-128 41-21 20 97 4 123 23-18 68-51 0-290M-1533 934l123 3M-1179 723l3-240M-1176 451l7-526M-675 952l128 2-19-34-11-79M-669 -162l52 86M-543 580l17-9M-387 -61l0 424M-387 694l62-48 9-6M-370 684l78 1-10-28-6-58M-316 214l15 58-13 3M-315 211l10 31M-315 597l11-8 6-5 7-92 15-88 23-11M-302 250l9 26M-301 272l6 46M-1522 401l6-406 278 0-5 408-279-2M-1107 404l4-409 284 0-4 412-284-3M-377 -4l0 326 43-16 0-310-43 0']
+    ],
+    trail: [
+      1764, 'M-1700 538L-2551 806L-2554 1001L-2423 1003L-1616 668L-1613 539z', 'M-1701 558L-2551 837L-2553 970L-2423 972L-1615 648L-1614 559z', 'M-1701 577L-2552 865L-2553 942L-2422 944L-1615 629L-1614 578z', 'M-1701 592L-2552 888L-2553 919L-2422 921L-1615 614L-1614 593z'
+    ],
+    lamps: [
+      ['#ff0000', -690, 616, 46, 88, 'M-736 703l1-175 91 1-2 175z'],
+      ['#ff0000', -769, -119, 82, 24, 'M-852 -95l1-48 127-1 37 49z'],
+      ['#ff0000', -1658, 603, 45, 86, 'M-1700 517l87 1-3 171-87-1z'],
+      ['#ff0000', -1566, -117, 80, 24, 'M-1609 -141l123 0-1 48-159 0z'],
+      ['#9999a6', -588, -206, 109, 2, 'M-697 -208l24 4 194-1-20-4z'],
+      ['#9999a6', -600, -169, 108, 32, 'M-709 -137l9-65 198 0 10 64z'],
+      ['#9999a6', -460, -167, 19, 34, 'M-469 -137l-10-65 20 4 18 65z'],
+      ['#ff1f14', -978, -204, 111, 2, 'M-1058 -202l191-1-27-4-195 1z'],
+      ['#ff1f14', -1006, -168, 108, 32, 'M-1094 -200l196-1-3 64-213 1z']
+    ]
+  };
+  // Draws one on three sheets: body, lines, lamps. x, y: the vanishing point, n: pixels to the unit,
+  // thin: a thin line in pixels, colour: for all lines
+  function drawVehicle(v, sheets, x, y, n, thin, colour) {
+    const [body, lines, lamps] = sheets;
+    for (const g of sheets) { g.save(); g.translate(x, y); g.scale(n, n); g.lineJoin = g.lineCap = 'round'; }
+    for (const [above, below, path] of [['#1a1630', '#08070f', v.outline], ...v.faces || []]) {
+      body.fillStyle = fade(body, v.box[1], v.box[3], above, below); body.fill(new Path2D(path));
+    }
+    for (const [own, wide, path] of [...v.lines, [v.colour, 3, v.outline]]) {
+      lines.strokeStyle = colour || own; lines.lineWidth = [0, .8, 1.3, 1.9][wide] * thin / n; lines.stroke(new Path2D(path));
+    }
+    for (const [own, x, y, w, h, path] of v.lamps) {              // brightest in the middle
+      const lamp = new Path2D(path);
+      lamps.save(); lamps.clip(lamp); lamps.fillStyle = own; lamps.fill(lamp);
+      spot(lamps, x, y, w, h, '255 235 225', .6, .42, .12, 0);
+      lamps.restore();
+    }
+    for (const g of sheets) g.restore();
+  }
+
+  // One of the two in front, with its glow and its mirror image on the road, as large as it gets at z metres;
+  // [sheet, x, y] from the vanishing point
+  function paintVehicle(v, z = v.z) {
+    const { f } = view, n = f / 5000 * v.z / z, edge = Math.round(.0875 * f), [x0, y0, x1, y1] = v.box.map(q => Math.round(q * n));
+    const w = x1 - x0, h = y1 - y0, blank = () => sheet(w + 2 * edge, h + 3 * edge);
+    const steps = Math.min(5, Math.log2(edge * dpr) | 0);         // the light of a small one ends inside the sheet, too
+    const body = blank(), lines = blank(), lamps = blank(), car = blank(), all = blank();
+    drawVehicle(v, [body, lines, lamps], edge - x0, edge - y0, n, Math.max(.66, f / 800) * v.z / z);
+    const glow = bloom(lines, steps);
+    put(car, glow, .5, 'lighter'); put(car, body); put(car, glow, .24, 'lighter'); put(car, lines, 1, 'lighter');
+    put(car, lamps); put(car, bloom(lamps, steps), .8, 'lighter');
+
+    all.save(); all.translate(0, 2 * (edge + h) - f / 160); all.scale(1, -1); put(all, bloom(car, 2, .6), .36); all.restore();
+    all.globalCompositeOperation = 'destination-in';
+    all.fillStyle = fade(all, edge + .9 * h, 2.7 * edge + h, '#000', 'rgb(0 0 0 / .36)', 'transparent');
+    all.fillRect(0, 0, all.w, all.h);
+    all.globalCompositeOperation = 'lighter';
+    spot(all, edge + w / 2, edge + h, .66 * w, .5 * edge, '255 24 40', .42, .12, 0);     // red light of the tail lamps
+    all.globalCompositeOperation = 'source-over';
+    put(all, car);
+    return [all, x0 - edge, y0 - edge];
+  }
+
+  // The way the outer tail lamp has come, as in a long exposure; [sheet, x, y] from the vanishing point
+  function paintTrail(v, z) {
+    const n = view.f / 5000 * v.z / z, [left, , , low] = v.box.map(q => 1.5 * q * n), s = sheet(-left, low), all = sheet(-left, low);
+    const [from, ...paths] = v.trail, f = s.createRadialGradient(0, 0, from, 0, 0, 1.5 * from);
+    f.addColorStop(0, 'rgb(255 50 56 / .4)'); f.addColorStop(.45, 'rgb(255 24 44 / .13)'); f.addColorStop(1, 'rgb(255 24 44 / 0)');
+    s.translate(s.w, 0); s.scale(n, n); s.fillStyle = f;
+    for (const path of paths) s.fill(new Path2D(path));
+    put(all, bloom(s, 4), .7); put(all, s);
+    return [all, -all.w, 0];
+  }
+
+  // ---------- The parts on the page, from back to front
+
+  function build() {
+    dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(6e6 / innerWidth / innerHeight));      // at most 6 million pixels
+    cover.scrollTop = 0; view = plan();
+    clear(); scene.style.transformOrigin = `${view.vx}px ${view.hy}px`;
+    const [walls, lights] = paintCity();
+    place(scene, paintStill(walls, lights));
+    layRoad();
+    darken();
+    const flush = place(scene, paintFlush(walls));
+    if (view.room) placeVehicles();                               // not where they would stand behind the keys
+    runPulse(flush);
+    cover.classList.add('drawn');
+    showProgress();
+  }
+  function clear() {
+    if (scene.getAnimations) for (const a of scene.getAnimations({ subtree: true })) a.cancel();
+    scene.textContent = ''; veil = null; heart = [];
+  }
+
+  const div = name => Object.assign(document.createElement('div'), { className: name });
+  function place(parent, s, x = 0, y = 0, w = s.w, h = s.h) {
+    const e = s.canvas || s;
+    e.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+    parent.append(e);
+    return e;
+  }
+  function move(e, seconds, frames, more) {
+    return calm.matches ? null : e.animate(frames, { duration: 1000 * seconds, iterations: Infinity, ...more });
+  }
+
+  function paintStill(walls, lights) {
+    const { W, H, hy } = view, above = sheet(W, hy), all = sheet(W, H);
+    paintSky(above); paintMoon(above);
+    put(above, walls); put(above, lights, 1, 'lighter'); put(above, bloom(lights, 6), .8, 'lighter');
+    put(above, bloom(trace([5, '#ff1238']), 6), .62, 'lighter');
+    put(above, trace([11, 'rgb(255 20 60 / .16)'], [7, 'rgb(255 20 60 / .3)'], [4, '#ff2342'], [1.7, '#ffa6b0']));
+    paintWater(all, above); paintRoad(all); put(all, above); paintTitle(all);
+    return all;
+  }
+
+  // The road rushes by: cross lines and lane marks that lie on it in CSS 3D, M pixels to the metre
+  function layRoad() {
+    const { W, H, hy, vx, f } = view, M = 40;
+    const road = place(scene, div('road'), 0, hy, W, H - hy), rush = place(road, div('rush'), vx, 0, 0, 0);
+    road.style.perspective = f + 'px'; road.style.perspectiveOrigin = vx + 'px 0';
+    const lay = (name, x, z, w, l) => {
+      const e = place(rush, div(name), -w / 2 * M, -l / 2 * M, w * M, l * M);
+      e.style.transform = `translate3d(${x * M}px, ${EYE * M}px, ${f - z * M}px) rotateX(90deg)`;
+    };
+    for (let z = 3.6; z < 80; z += 3.6) lay('line', 0, z, 14.4, 1.2);
+    for (let z = 10.8; z < 90; z += 10.8) for (const x of [-3.6, 0, 3.6]) lay('mark', x, z, .14, 4);
+    move(rush, .42, [{ transform: 'translateZ(0)' }, { transform: `translateZ(${10.8 * M}px)` }]);
+  }
+
+  // What the game has not loaded yet lies in the dark: the far end of the road. And quiet ground behind the text
+  function darken() {
+    const { W, H, hy, vx, keys, go } = view, ground = H - hy, half = 8.7 / EYE * ground;
+    const dark = place(scene, div('dark'), 0, hy, W, ground);
+    dark.style.clipPath = `polygon(${vx}px 0, ${vx + half}px 100%, ${vx - half}px 100%)`;
+    veil = place(dark, div('veil'), 0, -30, W, ground + 30);
+    placeTraffic();                                               // the dark lies on the road, not on the cars
+    place(scene, div('dusk'), 0, hy, W, ground);
+    for (const b of [keys, go]) place(scene, div('shade'), b.left, b.top, b.width, b.height);
+  }
+
+  // Red light on roofs, haze and road, for the moment when the beat passes the spike
+  function paintFlush(walls) {
+    const { W, H, hy, vx, sx, roofs, u } = view, s = sheet(W, H, dpr / 2);
+    put(s, walls); s.globalCompositeOperation = 'source-in';
+    spot(s, sx, roofs, 330 * u, 200 * u, '255 30 66', .8, .3, 0);
+    s.globalCompositeOperation = 'source-over';
+    spot(s, sx, roofs, 260 * u, 150 * u, '255 30 66', .5, .12, 0);
+    spot(s, mix(vx, sx, .4), hy, 70 * u, 280 * u, '255 30 60', .5, .16, 0);
+    return s;
+  }
+
+  function placeVehicles() {
+    const { vx, hy, f } = view, [ambulance, car] = [0, 1].map(() => place(scene, div('vehicle'), vx, hy, 0, 0));
+    // The ambulance overtakes: it starts beside the car, pulls ahead, then ever more slowly; metres ahead after t seconds
+    const from = 10, ahead = t => 14 - (14 - from) * Math.exp(-t / 5);
+    const at = z => ({ transform: `scale(${from / z})` });
+    // The trail of its lights passes under the dark ground of the text
+    const trail = scene.insertBefore(place(scene, div('trail'), vx, hy, 0, 0), scene.querySelector('.shade'));
+    place(trail, ...paintTrail(AMBULANCE, from)); place(ambulance, ...paintVehicle(AMBULANCE, from));
+    place(car, ...paintVehicle(CAR));
+    // The two lamps of the light bar take turns, softly, and light up the haze
+    const m = AMBULANCE.z / from * f;
+    for (const [x, colour, flash] of [[-.2, '255 26 44', [1, .15, 1]], [-.118, '170 200 255', [.2, .95, .2]]]) {
+      const c = .3 * m, s = sheet(2 * c, 2 * c);
+      spot(s, c, c, c, c, colour, .8, .29, .14, .08, .05, .02, 0);
+      spot(s, c, c, .9 * c, .02 * c, colour, 1, .57, .34, .16, 0);
+      spot(s, c, c, .1 * c, .05 * c, '255 255 255', 1, .8, .3, 0);
+      const lamp = place(ambulance, s, x * m - c, -.034 * m - c);
+      lamp.style.opacity = calm.matches ? .9 : flash[0];
+      move(lamp, 1, flash.map(opacity => ({ opacity })), { easing: 'ease-in-out' });
+    }
+    const way = Array.from({ length: 41 }, (_, t) => at(ahead(t))), delay = -performance.now();
+    for (const part of [trail, ambulance]) {
+      part.style.transform = at(12.5).transform;                  // where it stands if nothing moves
+      move(part, 40, way, { iterations: 1, fill: 'forwards', delay });
+    }
+  }
+
+  // The beat runs along the pulse line: a window that slides over a brighter copy of it, a dot at its head
+  function runPulse(flush) {
+    flush.style.opacity = calm.matches ? .3 : 0;
+    if (calm.matches) return;
+    const { W, hy, b, sx } = view, tail = Math.round(.3 * W), way = W + tail, time = way / (420 * Math.max(.6, b));
+    const slide = (a, z) => [{ transform: `translateX(${a}px)` }, { transform: `translateX(${z}px)` }];
+    const hot = trace([9, 'rgb(255 60 90 / .35)'], [5, '#ff4a62'], [2.6, '#fff']), bright = sheet(W, hy);
+    put(bright, bloom(hot), .6, 'lighter'); put(bright, hot, 1, 'lighter');
+    const sweep = place(scene, div('sweep'), -tail, 0, tail, hy);
+    heart.push(move(sweep, time, slide(0, way)), move(place(sweep, bright), time, slide(tail, -W)));
+
+    const r = Math.ceil(24 * Math.max(.72, b)), dot = sheet(2 * r, 2 * r), path = [];
+    spot(dot, r, r, r, r, '255 56 90', .9, .57, .34, .2, .09, 0); spot(dot, r, r, .28 * r, .28 * r, '255 255 255', 1, 1, .8, 0);
+    for (let x = -.06 * tail; x < way - .06 * tail; x += 3)
+      path.push({ transform: `translate(${x - r}px, ${pulse(x) - r}px)` });
+    heart.push(move(place(scene, dot), time, path));
+
+    // The red light swells with the spike and fades: [part of the way, opacity]
+    const at = (sx + .06 * tail) / way + .08 / time;
+    const swell = [[0, 0], [at - .3 / time, 0], [at, .75], [Math.min(1, at + 1.1 / time), 0], [1, 0]];
+    heart.push(move(flush, time, swell.map(([offset, opacity]) => ({ offset, opacity }))));
+  }
+
+  // Loading lights up the road from the bumper to the horizon and makes the heart beat faster
+  function showProgress() {
+    if (!veil) return;
+    veil.style.transform = `translateY(calc(${100 * (1 - percent / 100) ** 1.6 - 100}% + 18px))`;
+    const rate = 1 + .2 * Math.floor(percent / 25);
+    for (const a of heart) if (a.playbackRate !== rate) a.updatePlaybackRate(rate);
+  }
+
+  // Paints for the size of the window. If a browser cannot do it, the heading shows the title
+  function rebuild() {
+    if (cover.classList.contains('leaving') || cover.clientWidth < 120 || cover.clientHeight < 50) return;   // started, or in a frame that is closed
+    const top = cover.scrollTop;
+    try { build(); } catch (error) { console.warn(error); clear(); cover.classList.remove('drawn'); }
+    cover.scrollTop = top;
+  }
+  // Again after a new size, which includes a screen of another density, and when the wish for less motion changes
+  let later;
+  function again() { clearTimeout(later); later = setTimeout(rebuild, 120); }
+  addEventListener('resize', again); calm.onchange = again;
+
+  picture.show = () => { if (!veil) { clearTimeout(later); rebuild(); } };
+  picture.paint = rebuild;
+  picture.progress = value => { percent = value; showProgress(); };
+  picture.remove = clear;
+  again();                                                        // if Unity's loader has not come before
+})();
+</script>
+</body>
+</html>

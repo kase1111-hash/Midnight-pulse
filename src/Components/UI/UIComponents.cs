@@ -24,6 +24,9 @@ namespace Nightflow.Components
         public float SpeedMph;
         public int SpeedTier;           // 0=Cruise, 1=Fast, 2=Boosted
 
+        // Lane indicator
+        public int CurrentLane;         // Lane the car is physically in (0-based from left)
+
         // Score display
         public float Score;
         public float DisplayScore;      // Smoothed for animation
@@ -67,21 +70,15 @@ namespace Nightflow.Components
         public float4 Signal2;
         public float4 Signal3;
 
-        // Menu/overlay state
-        public bool ShowPauseMenu;
-        public bool ShowCrashOverlay;
-        public bool ShowScoreSummary;
-        public bool ShowModeSelect;
-        public bool ShowMainMenu;
-        public bool ShowCredits;
-        public float OverlayAlpha;
-
         // Title screen state
         public bool ShowPressStart;
+        public bool ShowMainMenuItems;  // The list that takes the place of PRESS START
         public int MainMenuSelection;
 
         // Pilot state (true while the autopilot drives; HUD shows the indicator)
         public bool AutopilotActive;
+        public bool TakeoverAllowed;    // No menu or crash sequence: moving a control takes the wheel
+        public bool TakeoverNeedsRelease; // ...but one is still held from before, and must be let go first
     }
 
     /// <summary>
@@ -133,8 +130,8 @@ namespace Nightflow.Components
         // handbrake or brake the player didn't mean. See GameFlowLogic.TakeoverIntent.
         public bool TakeoverArmed;
 
-        // Same rule for leaving the crash summary with a driving control: a
-        // throttle or steer still held from the crash must be released first.
+        // Same rule for leaving the crash summary with the gas: if it is still
+        // held from the crash, it must be released first.
         public bool DismissArmed;
 
         // Mirrored by GameStateSystem every frame: a scoring run is in progress
@@ -148,9 +145,11 @@ namespace Nightflow.Components
         public bool PlayerLosingControl;
         public bool PauseRequested;
 
-        // Seconds during which the pause key is ignored after a held pause
-        // opened on its own (a second press of the same request must not
-        // immediately resume it). See GameFlowLogic.TogglePause.
+        // Seconds during which the pause key and the keys of the pause menu are
+        // ignored after a held pause opened on its own: a second press of the
+        // same request must not immediately resume it, and keys still meant for
+        // the car must not press anything. See GameFlowLogic.TogglePause and
+        // MenuController.UsePauseMenu.
         public float PauseResumeGuard;
     }
 

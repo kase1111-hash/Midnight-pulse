@@ -1,15 +1,13 @@
 // ============================================================================
 // Nightflow - Ground Fog Renderer
-// Creates dense fog layer at ground level that the track dips through
-// Layered planes with animated drift for volumetric effect
+// Creates a low fog bank that the track dips through
+// A few flat layers around the camera, built once; the drifting smoke in them
+// is animated by the shader (Nightflow/GroundFog)
 // ============================================================================
 
 using UnityEngine;
 using UnityEngine.Rendering;
-using Unity.Entities;
-using Unity.Mathematics;
 using System.Collections.Generic;
-using Nightflow.Components;
 using Nightflow.Utilities;
 
 namespace Nightflow.Rendering
@@ -19,6 +17,7 @@ namespace Nightflow.Rendering
     /// Track dips into and climbs out of the fog for atmospheric depth.
     /// </summary>
     [ExecuteAlways]
+    [DefaultExecutionOrder(100)] // After CameraSyncBridge has moved the camera
     public class GroundFogRenderer : MonoBehaviour
     {
         [Header("Rendering")]
@@ -26,30 +25,34 @@ namespace Nightflow.Rendering
         [SerializeField] private Camera targetCamera;
 
         [Header("Fog Layer Settings")]
-        [Tooltip("Base height of fog layer (meters)")]
-        [SerializeField] private float baseHeight = -5f;
+        [Tooltip("Bottom of the fog relative to the camera (meters). The road runs 3 to 4.5 m below the camera; " +
+            "a layer level with it would flicker through the surface")]
+        [SerializeField] private float baseHeight = -2.8f;
 
         [Tooltip("Total thickness of fog layer (meters)")]
-        [SerializeField] private float thickness = 18f;
+        [SerializeField] private float thickness = 1.4f;
 
-        [Tooltip("Number of fog planes for volumetric effect")]
-        [Range(4, 16)]
-        [SerializeField] private int layerCount = 10;
-
-        [Tooltip("Size of each fog plane (meters)")]
-        [SerializeField] private float planeSize = 600f;
+        [Tooltip("Number of fog planes for volumetric effect. Each one fills most of the screen below the horizon")]
+        [Range(1, 4)]
+        [SerializeField] private int layerCount = 3;
 
         [Header("Fog Density")]
-        [Tooltip("Maximum fog opacity at core")]
+        [Tooltip("Opacity of a layer at the bottom of the fog, where the smoke is thickest")]
         [Range(0.1f, 1f)]
-        [SerializeField] private float maxDensity = 0.85f;
+        [SerializeField] private float maxDensity = 0.45f;
 
-        [Tooltip("How sharply fog fades at edges (vertical falloff)")]
-        [Range(0.5f, 5f)]
-        [SerializeField] private float falloffSharpness = 2f;
+        [Tooltip("How quickly the fog thins out towards the top")]
+        [Range(0f, 5f)]
+        [SerializeField] private float falloffSharpness = 0.8f;
+
+        [Tooltip("The fog starts at this distance, clear of the camera (meters)")]
+        [SerializeField] private float nearDistance = 5f;
+
+        [Tooltip("Distance where the fog has its full density; the car in between stays readable")]
+        [SerializeField] private float fullDistance = 40f;
 
         [Tooltip("Distance where fog starts to fade")]
-        [SerializeField] private float fadeStartDistance = 50f;
+        [SerializeField] private float fadeStartDistance = 160f;
 
         [Tooltip("Distance where fog is fully faded")]
         [SerializeField] private float fadeEndDistance = 400f;
@@ -57,21 +60,6 @@ namespace Nightflow.Rendering
         [Header("Fog Colors")]
         [SerializeField] private Color fogColor = new Color(0.14f, 0.14f, 0.25f, 1f);
         [SerializeField] private Color fogColorAlt = new Color(0.09f, 0.12f, 0.22f, 1f);
-
-        [Tooltip("How much color shifts over time")]
-        [Range(0f, 1f)]
-        [SerializeField] private float colorShiftIntensity = 0.3f;
-
-        [Header("Animation")]
-        [Tooltip("Speed of horizontal fog drift")]
-        [SerializeField] private float driftSpeed = 2f;
-
-        [Tooltip("Turbulence intensity")]
-        [Range(0f, 2f)]
-        [SerializeField] private float turbulence = 0.5f;
-
-        [Tooltip("Vertical bob amplitude")]
-        [SerializeField] private float verticalBob = 0.5f;
 
         [Header("Surface Glow")]
         [Tooltip("Add subtle glow at fog surface")]
@@ -82,26 +70,20 @@ namespace Nightflow.Rendering
         [Range(0f, 0.5f)]
         [SerializeField] private float glowIntensity = 0.2f;
 
-        // Mesh data
+        private const int RingSegments = 32;
+
+        // Smoke texture: the shader's noise scale counts these cells
+        private const int NoiseSize = 128;
+        private const int NoiseCells = 4;
+        private const int NoiseOctaves = 4;
+
+        private static readonly int NoiseTexId = Shader.PropertyToID("_NoiseTex");
+
         private Mesh _fogMesh;
-        private List<Vector3> _vertices = new List<Vector3>();
-        private List<Color> _colors = new List<Color>();
-        private List<Vector2> _uvs = new List<Vector2>();
-        private List<int> _triangles = new List<int>();
+        private Texture2D _noiseTexture;
+        private bool _needsRebuild = true;
 
-        // Animation
-        private float _animationTime;
-        private Vector2 _driftOffset;
-
-        // Layer data
-        private struct FogLayer
-        {
-            public float Height;
-            public float Opacity;
-            public Vector2 DriftOffset;
-            public float Phase;
-        }
-        private FogLayer[] _layers;
+        private float CameraHeight => targetCamera != null ? targetCamera.transform.position.y : 0f;
 
         private void Awake()
         {
@@ -111,13 +93,14 @@ namespace Nightflow.Rendering
             }
 
             CreateDefaultMaterial();
-            InitializeLayers();
         }
 
-        private void Start()
+#if UNITY_EDITOR
+        private void OnValidate()
         {
-            BuildMesh();
+            _needsRebuild = true;
         }
+#endif
 
         private void CreateDefaultMaterial()
         {
@@ -153,42 +136,11 @@ namespace Nightflow.Rendering
                 fogMaterial.SetInt("_ZWrite", 0);
                 fogMaterial.DisableKeyword("_ALPHATEST_ON");
                 fogMaterial.EnableKeyword("_ALPHABLEND_ON");
-                fogMaterial.renderQueue = (int)RenderQueue.Transparent - 50;
+                fogMaterial.renderQueue = (int)RenderQueue.Transparent + 10; // Over the road
             }
         }
 
-        private void InitializeLayers()
-        {
-            _layers = new FogLayer[layerCount];
-
-            var random = new System.Random(77777);
-
-            for (int i = 0; i < layerCount; i++)
-            {
-                float t = i / (float)(layerCount - 1);
-
-                // Distribute layers through fog thickness
-                // Concentrate more layers near the middle for denser core
-                float heightOffset = Mathf.Lerp(0, thickness, t);
-
-                // Opacity based on vertical position (densest in middle)
-                float verticalT = Mathf.Abs(t - 0.5f) * 2f; // 0 at middle, 1 at edges
-                float opacity = Mathf.Pow(1f - verticalT, falloffSharpness);
-
-                _layers[i] = new FogLayer
-                {
-                    Height = baseHeight + heightOffset,
-                    Opacity = opacity * maxDensity,
-                    DriftOffset = new Vector2(
-                        (float)random.NextDouble() * 100f,
-                        (float)random.NextDouble() * 100f
-                    ),
-                    Phase = (float)random.NextDouble() * Mathf.PI * 2f
-                };
-            }
-        }
-
-        private void Update()
+        private void LateUpdate()
         {
             // The camera may be created after this renderer (auto-setup order);
             // without it the fog would sit at the origin and fall behind the car
@@ -197,122 +149,181 @@ namespace Nightflow.Rendering
                 targetCamera = Camera.main;
             }
 
-            if (_layers == null || _layers.Length != layerCount)
+            if (_needsRebuild)
             {
-                InitializeLayers();
+                CreateNoiseTexture();
+                BuildMesh();
+                _needsRebuild = false;
             }
 
-            // Update animation
-            _animationTime += Time.deltaTime;
-            _driftOffset += new Vector2(driftSpeed * 0.3f, driftSpeed) * Time.deltaTime;
-
-            // Rebuild mesh with animation
-            BuildMesh();
-
-            // Render
             RenderFog();
         }
 
-        private void BuildMesh()
+        /// <summary>
+        /// Bakes the smoke pattern into a small tiling texture. Its mipmaps keep
+        /// the fog from shimmering in the distance, which noise computed per
+        /// pixel does, and sampling it costs far less.
+        /// </summary>
+        private void CreateNoiseTexture()
         {
-            Vector3 camPos = targetCamera != null ? targetCamera.transform.position : Vector3.zero;
-            Vector3 camForward = targetCamera != null ? targetCamera.transform.forward : Vector3.forward;
+            if (fogMaterial == null || !fogMaterial.HasProperty(NoiseTexId)) return;
 
-            _vertices.Clear();
-            _colors.Clear();
-            _uvs.Clear();
-            _triangles.Clear();
-
-            float halfSize = planeSize * 0.5f;
-
-            // Build each fog layer
-            for (int layer = 0; layer < _layers.Length; layer++)
+            if (_noiseTexture == null)
             {
-                ref var fogLayer = ref _layers[layer];
+                var values = new float[NoiseSize * NoiseSize];
+                float min = float.MaxValue;
+                float max = float.MinValue;
 
-                // Animated height with turbulence
-                float turbulenceOffset = Mathf.Sin(_animationTime * 0.5f + fogLayer.Phase) * turbulence;
-                float bobOffset = Mathf.Sin(_animationTime * 0.3f + fogLayer.Phase * 0.7f) * verticalBob;
-                float layerHeight = fogLayer.Height + turbulenceOffset + bobOffset;
-
-                // Animated drift
-                Vector2 layerDrift = _driftOffset + fogLayer.DriftOffset;
-                layerDrift.x = (layerDrift.x % planeSize) - halfSize;
-                layerDrift.y = (layerDrift.y % planeSize) - halfSize;
-
-                // Center fog plane on camera XZ, offset by drift
-                float centerX = camPos.x + layerDrift.x * 0.1f;
-                float centerZ = camPos.z + layerDrift.y * 0.1f;
-
-                // Calculate color with shift
-                float colorT = (Mathf.Sin(_animationTime * 0.2f + fogLayer.Phase) + 1f) * 0.5f;
-                colorT *= colorShiftIntensity;
-                Color layerColor = Color.Lerp(fogColor, fogColorAlt, colorT);
-
-                // Build quad for this layer
-                int baseVert = _vertices.Count;
-
-                // Four corners of the fog plane
-                Vector3[] corners = new Vector3[]
+                for (int y = 0; y < NoiseSize; y++)
                 {
-                    new Vector3(centerX - halfSize, layerHeight, centerZ - halfSize),
-                    new Vector3(centerX + halfSize, layerHeight, centerZ - halfSize),
-                    new Vector3(centerX + halfSize, layerHeight, centerZ + halfSize),
-                    new Vector3(centerX - halfSize, layerHeight, centerZ + halfSize)
-                };
-
-                // Add vertices with distance-based opacity
-                for (int c = 0; c < 4; c++)
-                {
-                    Vector3 corner = corners[c];
-
-                    // Calculate distance from camera
-                    float dist = Vector3.Distance(new Vector3(corner.x, camPos.y, corner.z), camPos);
-
-                    // Distance fade
-                    float distanceFade = 1f;
-                    if (dist > fadeStartDistance)
+                    for (int x = 0; x < NoiseSize; x++)
                     {
-                        distanceFade = 1f - Mathf.Clamp01((dist - fadeStartDistance) / (fadeEndDistance - fadeStartDistance));
+                        float value = 0f;
+                        float amplitude = 0.5f;
+                        int cells = NoiseCells;
+
+                        for (int octave = 0; octave < NoiseOctaves; octave++)
+                        {
+                            value += amplitude * TilingNoise(
+                                x * cells / (float)NoiseSize, y * cells / (float)NoiseSize, cells, octave);
+                            amplitude *= 0.5f;
+                            cells *= 2;
+                        }
+
+                        values[y * NoiseSize + x] = value;
+                        min = Mathf.Min(min, value);
+                        max = Mathf.Max(max, value);
                     }
-
-                    // Near camera fade (prevent clipping)
-                    float nearFade = Mathf.Clamp01(dist / 20f);
-
-                    // Combine opacity
-                    float finalOpacity = fogLayer.Opacity * distanceFade * nearFade;
-
-                    // Add surface glow for top layers
-                    if (enableSurfaceGlow && layer >= _layers.Length - 2)
-                    {
-                        Color glowAdd = glowColor * glowIntensity * distanceFade;
-                        layerColor = Color.Lerp(layerColor, layerColor + glowAdd, 0.5f);
-                    }
-
-                    Color vertColor = layerColor;
-                    vertColor.a = finalOpacity;
-
-                    _vertices.Add(corner);
-                    _colors.Add(vertColor);
-                    _uvs.Add(new Vector2(c % 2, c / 2));
                 }
 
-                // Triangles (double-sided)
-                // Front face
-                _triangles.Add(baseVert);
-                _triangles.Add(baseVert + 2);
-                _triangles.Add(baseVert + 1);
-                _triangles.Add(baseVert);
-                _triangles.Add(baseVert + 3);
-                _triangles.Add(baseVert + 2);
+                var pixels = new Color32[values.Length];
+                for (int i = 0; i < values.Length; i++)
+                {
+                    byte level = (byte)Mathf.RoundToInt(Mathf.InverseLerp(min, max, values[i]) * 255f);
+                    pixels[i] = new Color32(level, level, level, 255);
+                }
 
-                // Back face
-                _triangles.Add(baseVert);
-                _triangles.Add(baseVert + 1);
-                _triangles.Add(baseVert + 2);
-                _triangles.Add(baseVert);
-                _triangles.Add(baseVert + 2);
-                _triangles.Add(baseVert + 3);
+                _noiseTexture = new Texture2D(NoiseSize, NoiseSize, TextureFormat.RGBA32, true, true)
+                {
+                    name = "GroundFogNoise",
+                    wrapMode = TextureWrapMode.Repeat,
+                    filterMode = FilterMode.Trilinear,
+                    hideFlags = HideFlags.DontSave
+                };
+                _noiseTexture.SetPixels32(pixels);
+                _noiseTexture.Apply(true, true);
+            }
+
+            // The material can come from the saved scene, the texture never does
+            fogMaterial.SetTexture(NoiseTexId, _noiseTexture);
+        }
+
+        /// <summary>
+        /// Smooth value noise that repeats after the given number of cells.
+        /// </summary>
+        private static float TilingNoise(float x, float y, int cells, int seed)
+        {
+            int cellX = (int)x;
+            int cellY = (int)y;
+            float fx = x - cellX;
+            float fy = y - cellY;
+            fx = fx * fx * (3f - 2f * fx);
+            fy = fy * fy * (3f - 2f * fy);
+
+            int nextX = (cellX + 1) % cells;
+            int nextY = (cellY + 1) % cells;
+
+            float bottom = Mathf.Lerp(HashCell(cellX, cellY, seed), HashCell(nextX, cellY, seed), fx);
+            float top = Mathf.Lerp(HashCell(cellX, nextY, seed), HashCell(nextX, nextY, seed), fx);
+            return Mathf.Lerp(bottom, top, fy);
+        }
+
+        private static float HashCell(int x, int y, int seed)
+        {
+            unchecked
+            {
+                uint hash = (uint)(x * 374761393 + y * 668265263 + seed * 1274126177);
+                hash = (hash ^ (hash >> 13)) * 1274126177u;
+                hash ^= hash >> 16;
+                return (hash & 0xFFFF) / 65535f;
+            }
+        }
+
+        /// <summary>
+        /// Builds every layer as rings around the camera, whose vertex alpha
+        /// carries the density and the distance fades.
+        /// </summary>
+        private void BuildMesh()
+        {
+            // Rings at the points where the fade changes slope, and one more in
+            // each long stretch because the fades are smoothed
+            float[] radii =
+            {
+                nearDistance,
+                Mathf.Lerp(nearDistance, fullDistance, 0.5f),
+                fullDistance,
+                fadeStartDistance,
+                Mathf.Lerp(fadeStartDistance, fadeEndDistance, 0.5f),
+                fadeEndDistance
+            };
+
+            int vertexCount = layerCount * radii.Length * (RingSegments + 1);
+            var vertices = new List<Vector3>(vertexCount);
+            var colors = new List<Color>(vertexCount);
+            var triangles = new List<int>(layerCount * (radii.Length - 1) * RingSegments * 6);
+
+            // Unity converts material colors to linear space, but not vertex colors
+            bool linear = QualitySettings.activeColorSpace == ColorSpace.Linear;
+
+            // From the bottom up: seen from above, that is back to front
+            for (int layer = 0; layer < layerCount; layer++)
+            {
+                float t = (layer + 0.5f) / layerCount;
+                float height = baseHeight + t * thickness;
+
+                Color layerColor = Color.Lerp(fogColor, fogColorAlt, t);
+                if (enableSurfaceGlow && layer == layerCount - 1)
+                {
+                    layerColor += glowColor * glowIntensity;
+                }
+                if (linear)
+                {
+                    layerColor = layerColor.linear;
+                }
+
+                for (int ring = 0; ring < radii.Length; ring++)
+                {
+                    layerColor.a = GetLayerOpacity(t) * GetDistanceFade(radii[ring]);
+
+                    for (int segment = 0; segment <= RingSegments; segment++)
+                    {
+                        float angle = segment / (float)RingSegments * Mathf.PI * 2f;
+                        vertices.Add(new Vector3(
+                            Mathf.Cos(angle) * radii[ring],
+                            height,
+                            Mathf.Sin(angle) * radii[ring]
+                        ));
+                        colors.Add(layerColor);
+                    }
+                }
+
+                int layerStart = layer * radii.Length * (RingSegments + 1);
+                for (int ring = 0; ring < radii.Length - 1; ring++)
+                {
+                    for (int segment = 0; segment < RingSegments; segment++)
+                    {
+                        int inner = layerStart + ring * (RingSegments + 1) + segment;
+                        int outer = inner + RingSegments + 1;
+
+                        // Facing up; the shader draws both sides
+                        triangles.Add(inner);
+                        triangles.Add(inner + 1);
+                        triangles.Add(outer);
+                        triangles.Add(outer);
+                        triangles.Add(inner + 1);
+                        triangles.Add(outer + 1);
+                    }
+                }
             }
 
             // Create or update mesh
@@ -320,32 +331,56 @@ namespace Nightflow.Rendering
             {
                 _fogMesh = new Mesh();
                 _fogMesh.name = "GroundFog";
-                _fogMesh.MarkDynamic();
             }
 
             _fogMesh.Clear();
-            _fogMesh.SetVertices(_vertices);
-            _fogMesh.SetColors(_colors);
-            _fogMesh.SetUVs(0, _uvs);
-            _fogMesh.SetTriangles(_triangles, 0);
-            _fogMesh.RecalculateBounds();
+            _fogMesh.SetVertices(vertices);
+            _fogMesh.SetColors(colors);
+            _fogMesh.SetTriangles(triangles, 0);
+        }
+
+        /// <summary>
+        /// Opacity at a height within the fog (0 = bottom, 1 = top).
+        /// </summary>
+        private float GetLayerOpacity(float t)
+        {
+            return maxDensity * Mathf.Exp(-t * falloffSharpness);
+        }
+
+        private float GetDistanceFade(float distance)
+        {
+            float rise = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(nearDistance, fullDistance, distance));
+            float fall = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(fadeEndDistance, fadeStartDistance, distance));
+            return rise * fall;
         }
 
         private void RenderFog()
         {
             if (_fogMesh == null || fogMaterial == null) return;
 
-            Graphics.DrawMesh(_fogMesh, Matrix4x4.identity, fogMaterial, 0);
+            // The fog keeps its height below the camera, because the road climbs
+            // and sinks by hundreds of meters over a long run
+            Matrix4x4 placement = targetCamera != null
+                ? Matrix4x4.Translate(targetCamera.transform.position)
+                : Matrix4x4.identity;
+
+            Graphics.DrawMesh(_fogMesh, placement, fogMaterial, 0);
         }
 
         private void OnDestroy()
         {
-            if (_fogMesh != null)
+            DestroyGenerated(_fogMesh);
+            DestroyGenerated(_noiseTexture);
+        }
+
+        private static void DestroyGenerated(Object generated)
+        {
+            if (generated != null)
             {
                 if (Application.isPlaying)
-                    Destroy(_fogMesh);
+                    Destroy(generated);
                 else
-                    DestroyImmediate(_fogMesh);
+                    DestroyImmediate(generated);
             }
         }
 
@@ -355,22 +390,13 @@ namespace Nightflow.Rendering
         /// </summary>
         public float GetFogDensityAt(Vector3 worldPosition)
         {
-            float height = worldPosition.y;
-
             // Check if within fog layer
-            if (height < baseHeight || height > baseHeight + thickness)
+            if (!IsInFog(worldPosition))
             {
                 return 0f;
             }
 
-            // Calculate vertical position in fog (0 = bottom, 1 = top)
-            float t = (height - baseHeight) / thickness;
-
-            // Density curve (densest in middle)
-            float verticalT = Mathf.Abs(t - 0.5f) * 2f;
-            float density = Mathf.Pow(1f - verticalT, falloffSharpness) * maxDensity;
-
-            return density;
+            return GetLayerOpacity((worldPosition.y - GetFogBottomHeight()) / thickness);
         }
 
         /// <summary>
@@ -378,7 +404,7 @@ namespace Nightflow.Rendering
         /// </summary>
         public bool IsInFog(Vector3 worldPosition)
         {
-            return worldPosition.y >= baseHeight && worldPosition.y <= baseHeight + thickness;
+            return worldPosition.y >= GetFogBottomHeight() && worldPosition.y <= GetFogTopHeight();
         }
 
         /// <summary>
@@ -386,7 +412,7 @@ namespace Nightflow.Rendering
         /// </summary>
         public float GetFogTopHeight()
         {
-            return baseHeight + thickness;
+            return GetFogBottomHeight() + thickness;
         }
 
         /// <summary>
@@ -394,52 +420,22 @@ namespace Nightflow.Rendering
         /// </summary>
         public float GetFogBottomHeight()
         {
-            return baseHeight;
+            return CameraHeight + baseHeight;
         }
 
         // Editor visualization
         private void OnDrawGizmosSelected()
         {
             // Draw fog volume bounds
-            Vector3 center = transform.position;
-            center.y = baseHeight + thickness * 0.5f;
+            Vector3 center = targetCamera != null ? targetCamera.transform.position : transform.position;
+            center.y = GetFogBottomHeight() + thickness * 0.5f;
+            Vector3 size = new Vector3(fadeEndDistance * 2f, thickness, fadeEndDistance * 2f);
 
             Gizmos.color = new Color(0.3f, 0.5f, 0.6f, 0.3f);
-            Gizmos.DrawCube(center, new Vector3(planeSize, thickness, planeSize));
+            Gizmos.DrawCube(center, size);
 
             Gizmos.color = new Color(0.3f, 0.5f, 0.6f, 0.8f);
-            Gizmos.DrawWireCube(center, new Vector3(planeSize, thickness, planeSize));
-
-            // Draw base height line
-            Gizmos.color = Color.cyan;
-            Vector3 baseCenter = transform.position;
-            baseCenter.y = baseHeight;
-            Gizmos.DrawLine(
-                baseCenter + Vector3.left * 50f,
-                baseCenter + Vector3.right * 50f
-            );
-
-            // Draw top height line
-            baseCenter.y = baseHeight + thickness;
-            Gizmos.DrawLine(
-                baseCenter + Vector3.left * 50f,
-                baseCenter + Vector3.right * 50f
-            );
-
-            // Draw layer positions
-            if (_layers != null)
-            {
-                Gizmos.color = new Color(1f, 1f, 1f, 0.3f);
-                foreach (var layer in _layers)
-                {
-                    Vector3 layerPos = transform.position;
-                    layerPos.y = layer.Height;
-                    Gizmos.DrawLine(
-                        layerPos + Vector3.left * 20f,
-                        layerPos + Vector3.right * 20f
-                    );
-                }
-            }
+            Gizmos.DrawWireCube(center, size);
         }
     }
 }

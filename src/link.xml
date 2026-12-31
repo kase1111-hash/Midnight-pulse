@@ -1,0 +1,4 @@
+<linker>
+  <!-- Entities creates systems and components by reflection -->
+  <assembly fullname="Nightflow" preserve="all"/>
+</linker>

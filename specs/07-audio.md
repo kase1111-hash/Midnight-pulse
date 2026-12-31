@@ -6,206 +6,192 @@
 
 ## Overview
 
-Audio in Nightflow is managed by 6 dedicated ECS systems plus a centralized `AudioSystem` that calculates parameters for the MonoBehaviour audio bridge. All audio parameters are driven by gameplay state (speed, damage, environment) to create a responsive soundscape.
+Every sound and all music are synthesized in code when the game starts; the repository contains no recordings. The audio systems decide what should be heard and how loud, from gameplay state (speed, load, damage, contact, environment). `AudioManager` only mixes and plays it.
+
+```
+Audio systems (Burst) → audio components + OneShotAudioRequest buffer → AudioManager → AudioSources
+                                       Synth/ → SoundBank (clips) ──────────┘
+```
 
 ### Audio Systems
 
 | System | File | Purpose |
 |--------|------|---------|
-| EngineAudioSystem | `src/Systems/Audio/EngineAudioSystem.cs` | RPM-based layered engine sounds |
-| CollisionAudioSystem | `src/Systems/Audio/CollisionAudioSystem.cs` | Impact and scrape sounds |
+| AudioSystem | `src/Systems/Presentation/AudioSystem.cs` | Finds the zone the player is in (open road, tunnel, overpass) |
+| AudioListenerSystem | `src/Systems/Audio/AudioListenerSystem.cs` | Position and velocity of the listener |
+| EngineAudioSystem | `src/Systems/Audio/EngineAudioSystem.cs` | Engine (`EngineSound`), tires and wind |
+| CollisionAudioSystem | `src/Systems/Audio/CollisionAudioSystem.cs` | Impacts (`ImpactSound`), scraping, cars passing by |
 | SirenAudioSystem | `src/Systems/Audio/SirenAudioSystem.cs` | Emergency vehicle sirens with doppler |
-| AmbientAudioSystem | `src/Systems/Audio/AmbientAudioSystem.cs` | Environment sounds and reverb zones |
-| MusicSystem | `src/Systems/Audio/MusicSystem.cs` | Dynamic intensity-based music layers |
-| UIAudioSystem | `src/Systems/Audio/UIAudioSystem.cs` | Menu and HUD sound effects |
+| AmbientAudioSystem | `src/Systems/Audio/AmbientAudioSystem.cs` | Road ambience and tunnel echo |
+| MusicSystem | `src/Systems/Audio/MusicSystem.cs` | Track per screen, intensity layers on the road |
+| UIAudioSystem | `src/Systems/Audio/UIAudioSystem.cs` | Menu, score and warning sounds |
 
 ---
 
-## Core Audio Layers
+## Synthesis
 
-| Layer | Description | Speed Coupling |
-|-------|-------------|----------------|
-| Engine | Pitch/load blend based on RPM | RPM derived from forward speed |
-| Tires | Slip/skid layer during drift | Active during handbrake/drift |
-| Wind | Rush intensity proportional to speed squared | `Volume = speed² × 0.0002` |
-| Environment | Reverb zones (tunnel, overpass, open road) | Zone-based transitions |
+| File (`src/Audio/Synth/`) | Sounds |
+|------|---------|
+| `VehicleSounds.cs` | Engine at four speeds, tire roll and skid, wind, passing car, lane change |
+| `ImpactSounds.cs` | Light, medium and heavy impacts (three takes each), scraping, glass |
+| `SirenSounds.cs` | Police, ambulance, fire |
+| `AmbientSounds.cs` | Open road, distant traffic, tunnel |
+| `InterfaceSounds.cs` | Menu, score, multiplier, near miss, damage warning, game over, high score |
+| `MusicSynth.cs` | Menu, gameplay (base, low, high) and terminal music |
+| `Dsp.cs`, `SynthClip.cs` | Oscillators, filters, noise, loop crossfades, levelling |
 
----
+- The synth is plain C# without engine types, and deterministic: the same seed gives the same sound.
+- `SoundBank` spreads the work over frames (`AudioManager.synthesisBudget`, 5 ms per frame), menu sounds first. A sound that is not ready yet is skipped or fades in when it is; the menu music plays on until all gameplay layers are ready.
+- Sounds of the world are mono, interface sounds and music are stereo. `NightflowAudio.jslib` depends on this (see [Browser output](#browser-output)).
 
-## Engine Audio
+### Using recordings
 
-The engine audio system uses 4 crossfading layers based on RPM:
-
-| Layer | RPM Range | Description |
-|-------|-----------|-------------|
-| Idle | 600–1,500 | Low rumble at minimum speed |
-| Low | 1,000–3,500 | Cruising tone |
-| Mid | 3,000–5,500 | Mid-range acceleration |
-| High | 5,000–8,000 | High-speed whine |
-
-### Parameters
-
-| Parameter | Value | Source |
-|-----------|-------|--------|
-| Min Pitch | 0.8 | `EngineAudioSystem.cs` |
-| Max Pitch | 2.0 | `EngineAudioSystem.cs` |
-| RPM Smooth Speed | 5.0 | `EngineAudioSystem.cs` |
-| Throttle Volume Boost | 0.3 | `AudioSystem.cs` |
-| Damage Detune Max | 0.15 | `AudioSystem.cs` |
-
-Engine audio detuning is applied progressively as the engine component degrades, providing audio feedback for damage.
+An `AudioClipCollection` asset (Create > Nightflow > Audio Clip Collection) assigned to `AudioManager` replaces synthesized sounds. Every slot is optional; empty ones stay synthesized. For engine recordings, set `engineRecordedRPM` to the speeds they were recorded at.
 
 ---
 
-## Wind Audio
+## Engine
 
-Wind rush scales quadratically with speed:
+`EngineSound` turns road speed and throttle into an engine with six gears. The gearbox exists only in the sound.
+
+| Parameter | Value |
+|-----------|-------|
+| Idle / maximum | 950 / 7,600 rpm |
+| Recorded speeds of the four layers | 950, 2,200, 4,200, 6,800 rpm |
+| rpm per m/s, gears 1-6 | 528, 285, 185, 132, 97, 62 |
+| Top gear above 4,700 rpm | Bends toward the maximum without reaching it: there is no top speed |
+| Shift up | 3,000 rpm (no load) to 7,000 rpm (full load) |
+| Shift down | 1,400 rpm (no load) to 3,000 rpm (full load) |
+| Shortest time in a gear | 0.5 s |
+| Throttle cut during a shift | 0.14 s |
+| Damage | Runs up to 15% flat |
+
+- Neighbouring layers crossfade at constant power; each is pitched by `rpm / recorded rpm`.
+- Load (throttle and acceleration) drives the volume and when it shifts.
+- The engine dies in a crash and starts again with the next run.
+
+## Tires and Wind
+
+| Sound | Volume | Pitch |
+|-------|--------|-------|
+| Roll | Full from 40 m/s | `min(0.75 + v / 160, 1.6)` |
+| Skid | From 75% to 115% grip usage, or the slip angle in a slide | 0.85-1.1 |
+| Wind | `1 - exp(-(v / 70)²)` | `min(0.8 + 0.3 · v / 70, 1.8)` |
+
+The tires start to complain before the grip limit, so the sound is a warning.
+
+---
+
+## Impacts
+
+| Contact | Sound |
+|---------|-------|
+| Traffic below 4 m/s closing speed, cones, loose tires | Light |
+| Traffic from 4 m/s, debris | Medium |
+| Traffic from 13 m/s, barriers, crashed cars, any crash that ends the run | Heavy |
+
+- A heavy impact from 18 m/s, and every crash, also breaks glass, and briefly pulls the music down.
+- Scraping lasts as long as two cars stay in touch or the car slides along something.
+- A car passing 1.6-6.5 m to the side, at 6 m/s or more relative speed, is heard once, starting 0.3 s before the two are level.
+- World sounds keep their direction from the listener while they play: at speed, the camera would leave them behind before they are over.
+
+---
+
+## Sirens
+
+| Vehicle | Pattern |
+|---------|---------|
+| Police | Slow wail, 4.4 s: climbs quickly, falls back slowly |
+| Ambulance | Fast yelp, three a second |
+| Fire | Low mechanical siren with blasts of a two-note air horn |
+
+| Parameter | Value |
+|-----------|-------|
+| Audible up to | 300 m |
+| Volume | `(1 / (1 + d / 25))^1.5`, fading out over the last 80 m |
+| Doppler | `1 + approach / 343 · 2`, limited to 0.7-1.4 (exaggerated) |
+| Sirens at once | 4 |
+| Vehicle removed while audible | Fades out over about 2 s in the direction it was last in |
+
+Half of the emergency vehicles are police; ambulances and fire engines share the rest.
+
+---
+
+## Surroundings
+
+| Zone | Open road | Distant traffic | Tunnel drone | Echo |
+|------|-----------|-----------------|--------------|------|
+| Open road | 100% | 100% | - | - |
+| Under an overpass | In between, for the moment it lasts | | | |
+| Tunnel | 10% | 20% | 100% | 100% |
+
+---
+
+## Music
+
+120 BPM, 16 bars (32 s), all parts equally long and in the same key, so they stay in time and fade into each other. The gameplay layers start at the menu music's position.
+
+| Screen | Music |
+|--------|-------|
+| Menus, pause | Menu |
+| Driving | Base, plus low and high layers by intensity |
+| Impact and shake of a crash | None |
+| Fade out and summary | Terminal |
+
+### Intensity
 
 ```
-Volume = min(speed² × WindVolumeScale, WindMaxVolume)
-Pitch  = WindPitchBase + speed × WindPitchScale
+intensity = 0.85 · SpeedFeel(v) + 0.35 · (multiplier - 1) / 4 + 0.2 · damage
 ```
 
-| Parameter | Value |
-|-----------|-------|
-| Volume Scale | 0.0002 |
-| Pitch Base | 0.6 |
-| Pitch Scale | 0.01 |
-| Max Volume | 0.8 |
-
----
-
-## Collision Audio
-
-| Parameter | Value |
-|-----------|-------|
-| Impact Volume Scale | 0.5 |
-| Min Impact Volume | 0.1 |
-| Max Impact Volume | 1.0 |
-
-Impact volume scales with collision impulse magnitude. Scrape sounds are triggered for glancing collisions.
-
----
-
-## Siren Audio
-
-Emergency vehicle sirens use doppler effect with pattern-specific frequencies:
-
-### Siren Patterns
-
-| Vehicle Type | Waveform | Frequency |
-|-------------|----------|-----------|
-| Police | Slow wail | 1.5 Hz |
-| Ambulance | Fast yelp | 4.0 Hz |
-| Fire | Air horn blasts | 0.8 Hz |
-
-### Pitch Ranges
-
-| Type | Low | High |
-|------|-----|------|
-| Police | 0.8 | 1.2 |
-| Ambulance | 0.9 | 1.4 |
-
-### Distance Attenuation
-
-| Parameter | Value |
-|-----------|-------|
-| Min Audible Distance | 5 m |
-| Max Audible Distance | 300 m |
-| Fade Distance | 50 m |
-| Max Siren Volume | 1.0 |
-| Volume Fade Speed | 2.0 |
-
-Doppler pitch shift is exaggerated for gameplay effect, calculated from relative velocity between siren source and listener.
-
----
-
-## Spatial Audio
-
-| Feature | Implementation |
-|---------|----------------|
-| Doppler | Exaggerated for sirens and passing traffic |
-| Directional | Emergency sirens positioned in 3D space |
-| Distance Attenuation | Realistic falloff for all sources |
-| Listener Position | Tracks player vehicle camera position |
-
----
-
-## Dynamic Music System
-
-Music responds to gameplay intensity through layered crossfading at 120 BPM (configurable) with measure-aligned transitions.
-
-### Music Layers
-
-| Layer | Intensity Threshold | Description |
-|-------|---------------------|-------------|
-| Base | Always active | Foundational synthwave beat |
-| Low Intensity | < 0.3 | Ambient pads and subtle melodies (cruising) |
-| High Intensity | > 0.7 | Driving synths and arpeggios (boosted speed) |
-| Stingers | Event-triggered | One-shot accents for near misses, crashes |
-
-### Intensity Drivers
-
-Music intensity is derived from:
-- Player speed (primary driver)
-- Damage level (increases tension)
-- Score multiplier (rewards aggressive play with more intense music)
-
-### Parameters
-
-| Parameter | Value |
-|-----------|-------|
-| Default BPM | 120 |
-| Beats Per Measure | 4 |
-| Layer Fade Speed | 1.5 |
-| Intensity Smooth Speed | 2.0 |
-| Intensity Decay Rate | 0.1/s |
-| Low Intensity Threshold | 0.3 |
-| High Intensity Threshold | 0.7 |
-
----
-
-## Event Audio
-
-| Event | Effect |
+| Layer | Volume |
 |-------|--------|
-| Emergency sirens | Directional, doppler, off-screen intensification |
-| Crashes | Impact thuds, scrape sounds |
-| Damage | Engine detune, handling audio feedback |
-| Construction | Zone-based ambient |
-| Tunnels | Reverb increase |
-| Near miss | Stinger accent |
-| Component failure | Warning tone |
+| Base | Always |
+| Low (pads, melody) | 100% at intensity 0.3, 35% from 0.7 |
+| High (drums, arpeggios) | From about 0.46, 100% from 0.7 |
+
+Near misses and emergency vehicles lift the intensity for a few seconds.
 
 ---
 
-## Environment Reverb Zones
+## Interface
 
-Reverb zones transition smoothly as the player moves between environments. The `AmbientAudioSystem` calculates zone blends based on player position relative to zone boundaries.
+| Event | Sound |
+|-------|-------|
+| Menu selection, back, pause, resume | One each |
+| Every 1,000 points | Tick, at most once a second |
+| Multiplier reaches a new whole number | Chime, higher with each step but always in the key of the music |
+| Multiplier drops sharply without a hit | Falling chime |
+| Near miss, slide save | Ding |
+| Damage critical, component failure | Warning, repeated every 6 s |
+| Run over, new high score | One each |
 
-| Zone | Reverb Character | Ambient Volume |
-|------|------------------|----------------|
-| Open Road | Dry, minimal reverb | 0.3 |
-| Tunnel | Boomy, long decay | 0.4 (tunnel drone) |
-| Overpass | Ringing, metallic | — |
-| Construction | Industrial, cluttered | — |
-
-### Transition Parameters
-
-| Parameter | Value |
-|-----------|-------|
-| Ambient Fade Speed | 1.5 |
-| Reverb Blend Speed | 2.0 |
-| Distant Traffic Volume | 0.2 |
+`UIAudioSystem` plays the sounds of menus that open or close, of PRESS START and of the steps through the main menu. Any other click, such as on a setting or on RETRY, which closes no menu, goes straight to `AudioManager.PlayInterface`.
 
 ---
 
-## Audio Architecture
+## Mix
 
-Audio parameter calculation runs in Burst-compiled ECS systems. Actual audio playback is handled by a MonoBehaviour bridge (`AudioManager`) that reads ECS component data and applies it to Unity AudioSources.
+| Situation | Effect |
+|-----------|--------|
+| Menu or pause | World at 30% (it keeps moving behind the menu) |
+| Crash summary | World at 12% |
+| Crash slow motion | World pitch follows the time scale, down to -45% |
+| Window in the background | Silent, if "mute in background" is on |
 
-```
-ECS Systems (Burst) → AudioState components → AudioManager (MonoBehaviour) → Unity AudioSources
-```
+Volume settings: master, music, effects, engine, ambience, interface. They can be heard while the slider moves. When the output device changes, `AudioManager` synthesizes its clips again, because Unity forgets them. The levels between the sounds are constants at the top of `AudioManager`.
 
-This separation allows audio logic to run on the job system while playback uses Unity's managed audio API.
+### Browser output
+
+Unity's browser audio has no mixer, effects or limiter. `src/Plugins/WebGL/NightflowAudio.jslib` adds, between Unity and the speakers:
+
+- A tunnel echo for mono clips, that is, for the world but not for music and interface
+- A limiter, so that a crash over loud music does not distort
+- Silence while the tab is hidden, and a resume on the first key press as well as on a click
+- When the page is visible again, a resume of the sound, which phones may have stopped for a call or another app
+
+While the window has lost the focus, `AudioManager` mutes the game (MUTE IN BACKGROUND).
+
+Browsers keep sound off until the first click or key press. `AudioManager` starts nothing before that (`AudioOutput.IsRunning`), because Unity plays loops that were waiting at the wrong speed.
+
+On other platforms the same calls do nothing: there is no tunnel echo or limiter unless mixer groups with those effects are assigned to `AudioManager`.

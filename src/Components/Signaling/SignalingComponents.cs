@@ -150,6 +150,16 @@ namespace Nightflow.Components
     }
 
     /// <summary>
+    /// The player's camera settings, written by SaveManager and read by
+    /// CameraSystem.
+    /// </summary>
+    public struct CameraSettings : IComponentData
+    {
+        /// <summary>Strength of everything that shakes the picture: 0 (off) to 1.</summary>
+        public float ShakeScale;
+    }
+
+    /// <summary>
     /// Camera behavior modes.
     /// </summary>
     public enum CameraMode : byte
@@ -182,6 +192,12 @@ namespace Nightflow.Components
         /// road curves away from world x, so it can't be recovered from position.
         /// </summary>
         public int Lane;
+
+        /// <summary>Where it lies across the road (m from the centre line, + = right).</summary>
+        public float LateralOffset;
+
+        /// <summary>Half the room it takes up across and along the road, the way it lies (m).</summary>
+        public float2 HalfSize;
     }
 
     /// <summary>

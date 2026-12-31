@@ -20,7 +20,7 @@
 |-------------|-------------|
 | `PlayerVehicle` | Player-controlled vehicle with scoring |
 | `TrafficVehicle` | AI-driven lane-following vehicles |
-| `EmergencyVehicle` | Ambulance/police with siren and overtake behavior |
+| `EmergencyVehicle` | Police car, ambulance or fire engine with siren and overtake behavior |
 | `Hazard` | Road debris, barriers, construction |
 | `TrackSegment` | Procedural road segment (with DynamicBuffer<LaneSplinePoint>) |
 | `Lane` | Individual lane spline |
@@ -50,8 +50,8 @@ VehicleVelocity { Linear: float3, Angular: float3 }
 ### Vehicle Control
 ```
 PlayerInput { Steer: float[-1,1], Throttle: float[0,1], Brake: float[0,1], Handbrake: bool }
-Autopilot { Enabled: bool, TargetSpeed: float, LanePreference: int }
-SteeringState { CurrentAngle: float, TargetAngle: float, Smoothness: float, ChangingLanes: bool, LaneChangeTimer: float, LaneChangeDuration: float, LaneChangeDir: int }
+Autopilot { Enabled: bool, TargetSpeed: float, ResumeSpeed: float, LanePreference: int, Reason: AutopilotReason, HumanInputDetected: bool, HumanSteer: float, HumanThrottle: float }
+SteeringState { CurrentAngle: float, TargetAngle: float, Smoothness: float, ChangingLanes: bool, LaneChangeTimer: float, LaneChangeDuration: float, LaneChangeDir: int, LaneChangeAborting: bool, LaneChangeRequested: bool, LaneChangeDirection: int, Steered: bool, GoalLane: int, WheelDirection: int, WishDirection: int, PressLeft: float, PressStrength: float, SincePress: float, SinceWait: float, Taken: float2, Yield: float }
 LaneTransition { Active: bool, FromLane: Entity, ToLane: Entity, Progress: float, Duration: float, Direction: int }
 DriftState { YawOffset: float, YawRate: float, SlipAngle: float, IsDrifting: bool }
 SpeedTier { Tier: int, Multiplier: float }
@@ -59,7 +59,7 @@ SpeedTier { Tier: int, Multiplier: float }
 
 ### Lane & Track
 ```
-LaneFollower { LaneEntity: Entity, MagnetStrength: float, LateralOffset: float }
+LaneFollower { LaneEntity: Entity, MagnetStrength: float, LateralOffset: float, CurrentLane: int, TargetLane: int }
 LaneSpline { ControlPoints: float3[], Width: float }
 TrackSegment { Type: enum, Length: float, Difficulty: float }
 ```
@@ -195,6 +195,7 @@ SpectatorCameraTag, NetworkSyncTag
 34. UI
 
 ### Audio Group
+- Audio Listener
 - Engine Audio
 - Collision Audio
 - Siren Audio
@@ -231,7 +232,7 @@ SpectatorCameraTag, NetworkSyncTag
 ## Critical Event Flow
 
 ```
-VehicleMovement -> LaneMagnetism -> Collision -> Impulse -> Damage -> ComponentFailure -> Crash -> Fade -> Autopilot -> Score Reset -> Resume
+Steering -> LaneMagnetism -> VehicleMovement -> Collision -> Impulse -> Damage -> ComponentFailure -> Crash -> Fade -> Autopilot -> Score Reset -> Resume
 ```
 
 **Rule:** No scene reloads. Ever.

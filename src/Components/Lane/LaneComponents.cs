@@ -15,10 +15,10 @@ namespace Nightflow.Components
         /// <summary>Reference to the Lane entity being followed.</summary>
         public Entity LaneEntity;
 
-        /// <summary>Base magnetism strength (ω). Typically 6-12.</summary>
+        /// <summary>Share of the lane magnetism that is left (0 to 1; side damage lowers it to 0.5).</summary>
         public float MagnetStrength;
 
-        /// <summary>Current lateral offset from lane center (m). Positive = right.</summary>
+        /// <summary>Where the vehicle is across the road (m from the road's centre line, + = right).</summary>
         public float LateralOffset;
 
         /// <summary>Current parameter t along the lane spline [0, 1].</summary>
@@ -27,10 +27,17 @@ namespace Nightflow.Components
         /// <summary>Current lane index (for multi-lane roads). Deprecated, use CurrentLane.</summary>
         public int LaneIndex;
 
-        /// <summary>Current lane index (0-based from left).</summary>
+        /// <summary>
+        /// Current lane index (0-based from left). During a lane change it is the
+        /// lane the vehicle leaves.
+        /// </summary>
         public int CurrentLane;
 
-        /// <summary>Target lane during lane change.</summary>
+        /// <summary>
+        /// The lane next to it that the vehicle changes to; CurrentLane when it is
+        /// not changing lanes. The player's car can be on its way further than
+        /// that, see SteeringState.GoalLane.
+        /// </summary>
         public int TargetLane;
 
         /// <summary>Total number of lanes on current segment.</summary>
@@ -84,13 +91,19 @@ namespace Nightflow.Components
         /// <summary>World Z at segment end.</summary>
         public float EndZ;
 
-        /// <summary>Length of this segment (m).</summary>
+        /// <summary>Length of this segment along the road (m).</summary>
         public float Length;
+
+        /// <summary>
+        /// Dashes of the lane markings between the start of the road and this
+        /// segment, for what repeats along the road (street lamps).
+        /// </summary>
+        public int FirstDash;
 
         /// <summary>Number of lanes in this segment.</summary>
         public int NumLanes;
 
-        /// <summary>Difficulty scalar [0, 1] for hazard/traffic spawning.</summary>
+        /// <summary>How much the road was allowed to wind here [0, 1], see RoadPlan.Level.</summary>
         public float Difficulty;
 
         /// <summary>Reference to next segment (null if not yet generated).</summary>
@@ -135,10 +148,10 @@ namespace Nightflow.Components
         /// <summary>End position P1.</summary>
         public float3 P1;
 
-        /// <summary>Start tangent T0 (scaled by segment length × alpha).</summary>
+        /// <summary>Start tangent T0, as long as the segment (see RoadPlan.Build).</summary>
         public float3 T0;
 
-        /// <summary>End tangent T1 (scaled by segment length × alpha).</summary>
+        /// <summary>End tangent T1, as long as the segment (see RoadPlan.Build).</summary>
         public float3 T1;
     }
 
@@ -171,9 +184,6 @@ namespace Nightflow.Components
 
         /// <summary>Tunnel width (meters).</summary>
         public float Width;
-
-        /// <summary>Interior light spacing (meters).</summary>
-        public float LightSpacing;
 
         /// <summary>Interior light intensity reduction factor (0-1).</summary>
         public float LightReduction;

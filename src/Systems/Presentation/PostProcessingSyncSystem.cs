@@ -13,7 +13,8 @@ namespace Nightflow.Systems.Presentation
 {
     /// <summary>
     /// Syncs gameplay state to RenderState for post-processing effects.
-    /// Updates motion blur, chromatic aberration, and other dynamic values.
+    /// Updates motion blur, chromatic aberration and vignette; nothing else may
+    /// write those three, or the last system to run would win.
     /// The PostProcessingController MonoBehaviour reads these values.
     /// </summary>
     [BurstCompile]
@@ -34,6 +35,11 @@ namespace Nightflow.Systems.Presentation
         private const float TractionChromatic = 0.015f;
         private const float TractionEffectStart = 0.85f;   // usage
         private const float TractionEffectFull = 1.3f;     // usage
+
+        // The picture closes in a little as the speed builds
+        private const float BaseVignette = 0.3f;
+        private const float SpeedVignette = 0.15f;
+        private const float TunnelVignette = 0.2f;   // and in a tunnel (squeeze effect)
 
         // Damage thresholds
         private const float DamageVignetteStart = 30f;      // 30% damage
@@ -68,11 +74,16 @@ namespace Nightflow.Systems.Presentation
                 break;
             }
 
+            float tunnel = SystemAPI.TryGetSingleton<TunnelLighting>(out TunnelLighting lighting)
+                ? lighting.TunnelBlend
+                : 0f;
+
             // Update render state
             float elapsedTime = (float)SystemAPI.Time.ElapsedTime;
             foreach (var renderState in SystemAPI.Query<RefRW<RenderState>>())
             {
                 UpdateSpeedEffects(ref renderState.ValueRW, playerSpeed, tractionUsage);
+                renderState.ValueRW.Vignette += tunnel * TunnelVignette;
                 UpdateDamageEffects(ref renderState.ValueRW, playerDamage, elapsedTime);
             }
         }
@@ -91,6 +102,8 @@ namespace Nightflow.Systems.Presentation
             float chroma = math.saturate((feel - ChromaticStartFeel) / (FullEffectFeel - ChromaticStartFeel));
             float edge = math.saturate((tractionUsage - TractionEffectStart) / (TractionEffectFull - TractionEffectStart));
             state.ChromaticAberration = BaseChromatic + chroma * SpeedChromatic + edge * TractionChromatic;
+
+            state.Vignette = BaseVignette + feel * SpeedVignette;
         }
 
         [BurstCompile]
@@ -108,11 +121,7 @@ namespace Nightflow.Systems.Presentation
                 // Calculate pulse using passed-in elapsed time
                 float pulse = math.sin(elapsedTime * pulseSpeed) * 0.5f + 0.5f;
 
-                state.Vignette = 0.3f + damageRatio * pulse * 0.25f;
-            }
-            else
-            {
-                state.Vignette = 0.3f; // Base vignette
+                state.Vignette += damageRatio * pulse * 0.25f;
             }
         }
     }

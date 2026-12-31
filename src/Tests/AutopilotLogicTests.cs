@@ -41,6 +41,38 @@ namespace Nightflow.Tests
 
         #endregion
 
+        #region TrafficThreat
+
+        [Test]
+        public void TrafficThreat_RisesToOneAtTheBumper()
+        {
+            Assert.AreEqual(1f, AutopilotLogic.TrafficThreat(VehicleContact.FollowReach, 10f), 1e-5f);
+            Assert.AreEqual(1f, AutopilotLogic.TrafficThreat(1f, 10f), 1e-5f);
+            Assert.AreEqual(0.5f, AutopilotLogic.TrafficThreat(VehicleContact.FollowReach + 30f, 10f), 1e-5f);
+        }
+
+        [Test]
+        public void TrafficThreat_FurtherThanTheLookAhead_IsZero()
+        {
+            float far = VehicleContact.FollowReach + 10f * AutopilotLogic.TrafficThreatSeconds;
+
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(far, 10f), 1e-5f);
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(far * 2f, 10f), 1e-5f);
+        }
+
+        [Test]
+        public void TrafficThreat_CarBehindOrNotBeingCaught_IsZero()
+        {
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(-10f, 10f));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(0f, 10f));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(20f, 0f));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(20f, -5f));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(20f, float.NaN));
+            Assert.AreEqual(0f, AutopilotLogic.TrafficThreat(float.NaN, 10f));
+        }
+
+        #endregion
+
         #region Lanes
 
         [Test]
@@ -173,19 +205,22 @@ namespace Nightflow.Tests
             float hold = 85f;
             float full = HazardPlacement.LaneChangeMaxDuration;
 
-            // Well below the hold speed (attract mode): as quick as the player's
+            // Well below the hold speed (attract mode): no extra time
             Assert.AreEqual(HazardPlacement.LaneChangeDuration(25f), AutopilotLogic.LaneChangeDuration(25f, hold), 1e-6f);
             Assert.AreEqual(HazardPlacement.LaneChangeDuration(hold * AutopilotLogic.QuickChangeShare),
                 AutopilotLogic.LaneChangeDuration(hold * AutopilotLogic.QuickChangeShare, hold), 1e-5f);
 
-            // Near it and above, the full second. Regression: a car on failed
-            // tyres (hold ~63 m/s) held at 50 m/s dodged with the player's
-            // 0.75 s change and squealed
+            // Near it, the full second. Regression: a car on failed
+            // tyres (hold ~63 m/s) held at 50 m/s dodged with a 0.75 s change
+            // and squealed
             Assert.AreEqual(full, AutopilotLogic.LaneChangeDuration(hold * AutopilotLogic.CalmChangeShare, hold), 1e-6f);
             Assert.AreEqual(full, AutopilotLogic.LaneChangeDuration(hold, hold), 1e-6f);
-            Assert.AreEqual(full, AutopilotLogic.LaneChangeDuration(hold * 1.5f, hold), 1e-6f);
             float failedTyresHold = GameFlowLogic.SuspendedRunHoldSpeed(VehicleDynamics.GripShare(1f, true, 1f, false));
             Assert.AreEqual(full, AutopilotLogic.LaneChangeDuration(50f, failedTyresHold), 1e-6f);
+
+            // Above it, longer in step with the speed: a dodge right after a run
+            // was paused at 170 m/s turned the car sideways
+            Assert.AreEqual(1.5f * full, AutopilotLogic.LaneChangeDuration(hold * 1.5f, hold), 1e-5f);
 
             // Never shorter at a higher speed
             float previous = 0f;
@@ -201,7 +236,7 @@ namespace Nightflow.Tests
                                         AutopilotLogic.LaneChangeDuration(100f, float.NaN) })
             {
                 Assert.GreaterOrEqual(d, HazardPlacement.LaneChangeMinDuration);
-                Assert.LessOrEqual(d, full);
+                Assert.LessOrEqual(d, 2.5f * full);
             }
         }
 

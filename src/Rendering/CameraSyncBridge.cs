@@ -57,6 +57,8 @@ namespace Nightflow.Rendering
         private bool _hasWarnedAboutMissingState;
         private int _missingStateFrameCount;
 
+        private const float NarrowestView = 0.6f;       // width of the view by its height
+
         // Cached state for smoothing
         private Vector3 _currentPosition;
         private Quaternion _currentRotation;
@@ -205,7 +207,7 @@ namespace Nightflow.Rendering
             // Apply to camera transform
             transform.position = _currentPosition;
             transform.rotation = _currentRotation;
-            _camera.fieldOfView = _currentFOV;
+            _camera.fieldOfView = FieldOfView(_currentFOV, _camera.aspect);
 
             if (showDebugInfo)
             {
@@ -255,7 +257,22 @@ namespace Nightflow.Rendering
 
             transform.position = _currentPosition;
             transform.rotation = _currentRotation;
-            _camera.fieldOfView = _currentFOV;
+            _camera.fieldOfView = FieldOfView(_currentFOV, _camera.aspect);
+        }
+
+        /// <summary>
+        /// The angle (degrees) in a window of this shape. It is for the height, so the width
+        /// of what the player sees shrinks with that of the window. On a phone held upright
+        /// the car filled half of it, and the next lane was out of sight: there the view gets
+        /// higher instead.
+        /// </summary>
+        public static float FieldOfView(float angle, float widthByHeight)
+        {
+            if (widthByHeight >= NarrowestView || widthByHeight <= 0f)
+                return angle;
+
+            float halfHeight = Mathf.Tan(0.5f * angle * Mathf.Deg2Rad) * NarrowestView / widthByHeight;
+            return 2f * Mathf.Atan(halfHeight) * Mathf.Rad2Deg;
         }
 
         /// <summary>
@@ -298,7 +315,7 @@ namespace Nightflow.Rendering
 
             transform.position = _currentPosition;
             transform.rotation = _currentRotation;
-            _camera.fieldOfView = _currentFOV;
+            _camera.fieldOfView = FieldOfView(_currentFOV, _camera.aspect);
         }
 
         private void OnDestroy()

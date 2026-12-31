@@ -6,6 +6,7 @@ using UnityEngine.UIElements;
 using Unity.Entities;
 using System.Collections.Generic;
 using Nightflow.Components;
+using Nightflow.Input;
 using Nightflow.Systems.UI;
 using Nightflow.Utilities;
 
@@ -13,15 +14,17 @@ namespace Nightflow.UI
 {
     /// <summary>
     /// Manages all menu overlays (main menu, pause, game over, mode select,
-    /// credits, leaderboard) and their button callbacks.
+    /// credits, leaderboard, settings) and their button callbacks.
     ///
-    /// Every transition goes through the static helpers on ScreenFlowSystem /
-    /// MenuNavigationSystem so managed UI and ECS agree on the flow. Menus are
-    /// overlays: the car keeps driving on autopilot underneath all of them.
+    /// Whatever touches the run, the pause or the crash flow goes through the static
+    /// helpers on ScreenFlowSystem / MenuNavigationSystem, so managed UI and ECS agree
+    /// on the flow. Between two menus only CurrentMenu changes. Menus are overlays:
+    /// the car keeps driving on autopilot underneath all of them.
     /// </summary>
     public class MenuController
     {
         // Overlays
+        private VisualElement hudRoot;
         private VisualElement pauseOverlay;
         private VisualElement gameOverOverlay;
         private VisualElement fadeOverlay;
@@ -29,14 +32,31 @@ namespace Nightflow.UI
         private VisualElement creditsOverlay;
         private VisualElement modeSelectOverlay;
         private VisualElement leaderboardOverlay;
+        private VisualElement settingsOverlay;
+        private readonly LeaderboardController leaderboard = new LeaderboardController();
         private Label crashTitle;
         private Label highscoreLabel;
 
         // Main menu elements
-        private Label gameTitle;
+        private Label titleMidnight;
+        private Label titlePulse;
+        private PulseLine pulseLine;
         private Label pressStartText;
+        private string pressStartWords;
         private VisualElement mainMenuItems;
         private List<VisualElement> menuItemElements = new List<VisualElement>();
+
+        // Pause menu elements
+        private Button pauseButton;     // opens it: for players without keys
+        private List<VisualElement> pauseItemElements = new List<VisualElement>();
+
+        // RETRY and MAIN MENU
+        private List<VisualElement> gameOverItemElements = new List<VisualElement>();
+
+        // The modes, and START and BACK below them
+        private VisualElement modeGrid;
+        private List<VisualElement> modeCardElements = new List<VisualElement>();
+        private List<VisualElement> modeButtonElements = new List<VisualElement>();
 
         // Score summary labels
         private Label summaryDistance;
@@ -48,13 +68,28 @@ namespace Nightflow.UI
 
         // ECS references
         private EntityManager entityManager;
-        private EntityQuery uiStateQuery;
         private EntityQuery scoreSummaryQuery;
 
         // Mode selection state
         private const int ModeCount = 4;
-        private const int MainMenuItemCount = 5;
+        private const int OnModes = -1;             // neither START nor BACK is selected
+        #if UNITY_WEBGL && !UNITY_EDITOR
+        // Of the main menu and the pause menu. A web page has nothing to quit to, so
+        // their last item (QUIT) is hidden
+        private const int MenuItemCount = 4;
+        #else
+        private const int MenuItemCount = 5;
+        #endif
+        private const float TitleSize = 72f;        // font size; it only gets smaller, in a narrow window
+        private const float TitleWidth = 11.6f;     // in font sizes
+        private const float TitleMargins = 84f;     // frame and padding of the menu, and 8 on both sides of the title
+        private const float GameOverGuard = 0.5f;   // seconds
+        private int lastRebindFrame = -1;
         private int selectedModeIndex;
+        private int selectedModeButton = OnModes;
+        private int selectedPauseItem;
+        private int selectedGameOverItem;
+        private float blackDrawn;                   // over the last picture, from 0 to 1
 
         // Settings overlay bookkeeping (settings can open from main menu or pause)
         private SettingsUIController settingsController;
@@ -63,38 +98,51 @@ namespace Nightflow.UI
         // Root element (for button queries)
         private VisualElement root;
 
-        public void Initialize(VisualElement root, EntityManager em, EntityQuery uiQuery, EntityQuery summaryQuery)
+        public void Initialize(VisualElement root, EntityManager em, EntityQuery summaryQuery)
         {
             this.root = root;
             entityManager = em;
-            uiStateQuery = uiQuery;
             scoreSummaryQuery = summaryQuery;
 
             // Overlays
+            hudRoot = root.Q<VisualElement>("hud-root");
             pauseOverlay = root.Q<VisualElement>("pause-overlay");
             gameOverOverlay = root.Q<VisualElement>("gameover-overlay");
             fadeOverlay = root.Q<VisualElement>("fade-overlay");
-            if (fadeOverlay != null)
-            {
-                // The fade is visual only: never swallow clicks meant for the
-                // summary above it or the menu fading in beneath it
-                fadeOverlay.pickingMode = PickingMode.Ignore;
-            }
             mainMenuOverlay = root.Q<VisualElement>("main-menu-overlay");
             creditsOverlay = root.Q<VisualElement>("credits-overlay");
             modeSelectOverlay = root.Q<VisualElement>("mode-select-overlay");
             leaderboardOverlay = root.Q<VisualElement>("leaderboard-overlay");
+            settingsOverlay = root.Q<VisualElement>("settings-overlay");
+            leaderboard.Initialize(root);
             crashTitle = root.Q<Label>("gameover-title");
             highscoreLabel = root.Q<Label>("highscore-text");
 
             // Main menu elements
-            gameTitle = root.Q<Label>("game-title");
+            titleMidnight = root.Q<Label>("title-midnight");
+            titlePulse = root.Q<Label>("title-pulse");
+            if (mainMenuOverlay != null && titleMidnight != null && titlePulse != null)
+            {
+                pulseLine = new PulseLine(titleMidnight, titlePulse);
+                titleMidnight.parent.Insert(0, pulseLine);      // behind the words
+                mainMenuOverlay.RegisterCallback<GeometryChangedEvent>(change => FitTitle(change.newRect.width));
+            }
             pressStartText = root.Q<Label>("press-start-text");
+            pressStartWords = pressStartText?.text;
             mainMenuItems = root.Q<VisualElement>("main-menu-items");
             if (mainMenuItems != null)
             {
                 mainMenuItems.Query<VisualElement>(className: "main-menu-item").ForEach(item => menuItemElements.Add(item));
             }
+
+            pauseOverlay?.Query<Button>().ForEach(item => pauseItemElements.Add(item));
+            gameOverOverlay?.Query<Button>().ForEach(item => gameOverItemElements.Add(item));
+            modeGrid = root.Q<VisualElement>("mode-grid");
+            modeGrid?.Query<VisualElement>(className: "mode-card").ForEach(item => modeCardElements.Add(item));
+            if (Save.SaveManager.Instance != null)
+                selectedModeIndex = (int)Save.SaveManager.Instance.GetSettings().Gameplay.LastPlayedMode;
+            ShowSelected(modeCardElements, selectedModeIndex);
+            modeSelectOverlay?.Query<Button>().ForEach(item => modeButtonElements.Add(item));
 
             // Score summary
             summaryDistance = root.Q<Label>("summary-distance");
@@ -105,11 +153,14 @@ namespace Nightflow.UI
             summaryFinalScore = root.Q<Label>("summary-finalscore");
 
             SetupButtons();
-            HideAllOverlays();
         }
 
         private void SetupButtons()
         {
+            // On the screen while the player drives with their fingers
+            pauseButton = root.Q<Button>("touch-pause");
+            if (pauseButton != null) pauseButton.clicked += () => Pause(false);
+
             // Pause menu buttons
             var resumeButton = root.Q<Button>("resume-button");
             var restartButtonPause = root.Q<Button>("restart-button");
@@ -171,9 +222,38 @@ namespace Nightflow.UI
             // Leaderboard back button
             var leaderboardBackButton = root.Q<Button>("leaderboard-back");
             if (leaderboardBackButton != null) leaderboardBackButton.clicked += OnLeaderboardBackClicked;
+
+            // This class reads the keys of all menus itself. UI Toolkit must not
+            // focus anything in them, or Enter would also press whatever it had
+            // focused, and nobody saw what that was in the settings. It also takes
+            // keys that are still held: whoever paused with W down saw the focus
+            // race through the pause menu.
+            root.Query().ForEach(element => element.focusable = false);
+
+            #if UNITY_WEBGL && !UNITY_EDITOR
+            if (quitMenuButton != null) quitMenuButton.style.display = DisplayStyle.None;
+            if (quitButtonPause != null) quitButtonPause.style.display = DisplayStyle.None;
+            #endif
         }
 
         public void HandleMenuInput()
+        {
+            // A key pressed to rebind an action (or Escape to cancel) must not
+            // also work the menu
+            var bindings = InputBindingManager.Instance;
+            if (bindings != null && bindings.IsRebinding)
+            {
+                lastRebindFrame = Time.frameCount;
+                return;
+            }
+            if (lastRebindFrame >= 0 && Time.frameCount - lastRebindFrame <= 1)
+                return;
+
+            HandleMenuInput(MenuKeys.Read());
+        }
+
+        /// <summary>One frame of the menus with these keys.</summary>
+        public void HandleMenuInput(in MenuKeys keys)
         {
             var gameStateQuery = entityManager.CreateEntityQuery(typeof(Components.GameState));
             if (gameStateQuery.IsEmpty)
@@ -187,66 +267,124 @@ namespace Nightflow.UI
 
             // Settings closed through its own Back/Apply buttons: restore the
             // menu it was opened from (main menu or pause)
+            bool listOpen = false;
             if (gameState.CurrentMenu == MenuState.Settings)
             {
                 var settings = GetSettingsController();
-                if (settings == null || !settings.IsVisible)
+                if (settings == null || !settings.IsOpen)
                 {
                     RestoreMenuAfterSettings(ref gameState, entity);
                 }
+                else
+                {
+                    listOpen = settings.IsListOpen;     // Escape closes only the list then
+                }
             }
 
-            if (UnityEngine.Input.GetKeyDown(KeyCode.Escape))
+            if (gameState.CurrentMenu == MenuState.None)
+                selectedPauseItem = 0;  // every pause opens on RESUME
+            if (gameState.CurrentMenu != MenuState.ModeSelect)
+                selectedModeButton = OnModes;
+            if (gameState.CrashPhase != CrashFlowPhase.Summary)
+                selectedGameOverItem = 0;
+
+            bool backOrPause = !listOpen && IsBackOrPause(keys, gameState);
+            if (backOrPause)
             {
                 HandleEscapeKey(ref gameState, entity);
             }
 
             if (gameState.CurrentMenu == MenuState.MainMenu)
             {
-                HandleMainMenuInput(ref gameState, entity);
+                // MAIN MENU opens it under the black: a second Enter would press PLAY unseen
+                if (!IsUnderBlack(gameState))
+                    HandleMainMenuInput(keys);
             }
-            else if (gameState.CurrentMenu == MenuState.ModeSelect)
+            else if (!backOrPause && !listOpen)     // the key that has just opened or left a menu is spent
             {
-                HandleModeSelectInput();
-            }
-            else if (gameState.CrashPhase == CrashFlowPhase.Summary && ConfirmPressed())
-            {
-                // Enter/Space on the game-over panel = Retry
-                ScreenFlowSystem.DismissSummary(ref gameState);
-                entityManager.SetComponentData(entity, gameState);
+                switch (gameState.CurrentMenu)
+                {
+                    case MenuState.ModeSelect:
+                        HandleModeSelectInput(keys);
+                        break;
+                    case MenuState.Pause:
+                        UsePauseMenu(gameState, keys);
+                        break;
+                    case MenuState.Settings:
+                        GetSettingsController().UseKeys(keys);
+                        break;
+                    case MenuState.Leaderboard:
+                        leaderboard.UseKeys(keys);
+                        break;
+                    case MenuState.Credits:
+                        if (keys.Confirm) OnCreditsBackClicked();
+                        break;
+                    case MenuState.None when gameState.CrashPhase == CrashFlowPhase.Summary:
+                        UseGameOver(ref gameState, entity, keys);
+                        break;
+                }
             }
 
             gameStateQuery.Dispose();
         }
 
-        private static bool ConfirmPressed()
+        /// <summary>How black the screen is while a run ends and the car is reset, from 0 to 1.</summary>
+        private static float Black(in Components.GameState gameState) =>
+            gameState.CrashPhase != CrashFlowPhase.None ? gameState.FadeAlpha : 0f;
+
+        /// <summary>
+        /// Whether the menu under the black can hardly be seen. The last picture has to
+        /// show it as well, because that is the one a key or a click was meant for.
+        /// </summary>
+        private bool IsUnderBlack(in Components.GameState gameState) =>
+            Mathf.Max(blackDrawn, Black(gameState)) >= 0.5f;
+
+        /// <summary>
+        /// Escape always counts. Browsers keep Escape for leaving full screen,
+        /// so the Pause binding (P) also pauses, and the Cancel binding
+        /// (Backspace) also goes back in menus. Whoever pauses with Enter presses
+        /// with it in the pause menu.
+        /// </summary>
+        private static bool IsBackOrPause(in MenuKeys keys, in Components.GameState gameState)
         {
-            return UnityEngine.Input.GetKeyDown(KeyCode.Return) ||
-                   UnityEngine.Input.GetKeyDown(KeyCode.KeypadEnter) ||
-                   UnityEngine.Input.GetKeyDown(KeyCode.Space);
+            if (keys.Escape)
+                return true;
+            if (gameState.CrashPhase == CrashFlowPhase.Summary)
+                return false;
+
+            bool pauseApplies = gameState.CurrentMenu == MenuState.None ||
+                                (gameState.CurrentMenu == MenuState.Pause && !keys.Confirm);
+            return (pauseApplies && keys.Pause) || (gameState.CurrentMenu != MenuState.None && keys.Cancel);
         }
 
         /// <summary>
-        /// Left/Right (or A/D) cycles the mode cards; Enter starts. Driving keys
-        /// are safe to reuse here: while a menu is open they never reach the car.
+        /// Left/Right (or A/D) cycles the mode cards; Enter starts. Up and down lead
+        /// to START and BACK, and from there to the cards again. Driving keys are
+        /// safe to reuse here: while a menu is open they never reach the car.
         /// </summary>
-        private void HandleModeSelectInput()
+        private void HandleModeSelectInput(in MenuKeys keys)
         {
-            int delta = 0;
-            if (UnityEngine.Input.GetKeyDown(KeyCode.RightArrow) || UnityEngine.Input.GetKeyDown(KeyCode.D))
-                delta = 1;
-            else if (UnityEngine.Input.GetKeyDown(KeyCode.LeftArrow) || UnityEngine.Input.GetKeyDown(KeyCode.A))
-                delta = -1;
-
-            if (delta != 0)
+            // Before any step, because it presses what the screen highlights: Enter on
+            // START together with the wheel (D, also a step to the right) would press BACK
+            if (keys.Confirm)
             {
-                SelectMode((selectedModeIndex + delta + ModeCount) % ModeCount);
+                if (selectedModeButton == 1)
+                    OnModeBackClicked();
+                else
+                    OnModeStartClicked();
+                return;
             }
 
-            if (ConfirmPressed())
-            {
-                OnModeStartClicked();
-            }
+            int before = selectedModeButton;
+            if (keys.Step != 0)
+                selectedModeButton = before == OnModes ? 0 : OnModes;
+            else if (before != OnModes)
+                selectedModeButton = Mathf.Clamp(before + keys.Side, 0, modeButtonElements.Count - 1);
+            else if (keys.Side != 0)
+                SelectMode((selectedModeIndex + keys.Side + ModeCount) % ModeCount);
+
+            if (selectedModeButton != before)
+                Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
         }
 
         private void ActivateMainMenuItem(int index)
@@ -259,6 +397,94 @@ namespace Nightflow.UI
                 case 3: OnCreditsClicked(); break;
                 case 4: OnQuitClicked(); break;
             }
+        }
+
+        /// <summary>
+        /// How many buttons further the keys lead in the main menu, the pause menu and the crash
+        /// summary. On a phone held sideways these stand in rows of two (NightflowTouch.uss): the
+        /// one below is two further, and left and right stay in the row.
+        /// </summary>
+        private int StepsFrom(int selected, in MenuKeys keys)
+        {
+            if (!root.ClassListContains("short"))
+                return keys.Step;
+
+            bool inTheRow = keys.Side == (selected % 2 == 0 ? 1 : -1);
+            return 2 * keys.Step + (inTheRow ? keys.Side : 0);
+        }
+
+        /// <summary>
+        /// One frame of the pause menu. RESUME is selected first, so Enter alone goes
+        /// back to the run. Down leads round to it again, but up stops there: W and
+        /// the stick are the gas as well, and whoever is on it again when they press
+        /// Enter wants to drive on, not to land on MAIN MENU.
+        /// </summary>
+        private void UsePauseMenu(in Components.GameState gameState, in MenuKeys keys)
+        {
+            // It has just opened by itself after a slide: these keys were meant for the car
+            if (gameState.PauseResumeGuard > 0f)
+                return;
+
+            // Before any step, because it presses what the screen highlights: Enter
+            // together with the brake (S, also a step down) would press RESTART
+            if (keys.Confirm)
+            {
+                ActivatePauseItem(selectedPauseItem);
+                return;
+            }
+
+            int next = Mathf.Max(selectedPauseItem + StepsFrom(selectedPauseItem, keys), 0) % MenuItemCount;
+            if (next != selectedPauseItem)
+            {
+                Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
+                selectedPauseItem = next;
+            }
+        }
+
+        private void ActivatePauseItem(int index)
+        {
+            switch (index)
+            {
+                case 0: OnResumeClicked(); break;
+                case 1: OnRestartClicked(); break;
+                case 2: OnSettingsClicked(); break;
+                case 3: OnMainMenuClicked(); break;
+                case 4: OnQuitClicked(); break;
+            }
+        }
+
+        /// <summary>
+        /// One frame of the game-over panel. RETRY is selected first, down leads to MAIN
+        /// MENU. No way leads round: up is the gas as well, and whoever is on it wants to
+        /// drive on.
+        /// </summary>
+        private void UseGameOver(ref Components.GameState gameState, Entity gameStateEntity, in MenuKeys keys)
+        {
+            // For a moment the keys are still the brake and the handbrake of the wreck
+            if (gameState.CrashPhaseTimer < GameOverGuard)
+                return;
+
+            if (keys.Confirm)
+            {
+                if (selectedGameOverItem == 0)
+                    OnRestartClicked();
+                else
+                    OnMainMenuClicked();
+                return;
+            }
+
+            int next = Mathf.Clamp(selectedGameOverItem + StepsFrom(selectedGameOverItem, keys), 0, gameOverItemElements.Count - 1);
+            if (next != selectedGameOverItem)
+                Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
+
+            // Both time and the gas dismiss the panel, but not while MAIN MENU is selected,
+            // nor in the frame in which up, the same key, leads back to RETRY
+            if (next > 0 || selectedGameOverItem > 0)
+            {
+                ScreenFlowSystem.HoldSummary(ref gameState);
+                entityManager.SetComponentData(gameStateEntity, gameState);
+            }
+            selectedGameOverItem = next;
         }
 
         private void HandleEscapeKey(ref Components.GameState gameState, Entity gameStateEntity)
@@ -291,8 +517,7 @@ namespace Nightflow.UI
 
             if (gameState.CrashPhase == CrashFlowPhase.Summary)
             {
-                ScreenFlowSystem.DismissSummary(ref gameState);
-                entityManager.SetComponentData(gameStateEntity, gameState);
+                OnRestartClicked();
                 return;
             }
 
@@ -306,7 +531,19 @@ namespace Nightflow.UI
             }
         }
 
-        private void HandleMainMenuInput(ref Components.GameState gameState, Entity gameStateEntity)
+        /// <summary>
+        /// After the first key, click or tap. MenuNavigationSystem opens the list for the next
+        /// frame. By then the press of a click has been handed out: it must not also reach
+        /// the item that appears under it, and its release alone does nothing there.
+        /// </summary>
+        public void LeavePressStart(Entity mainMenuEntity)
+        {
+            var mainMenuState = entityManager.GetComponentData<MainMenuState>(mainMenuEntity);
+            mainMenuState.InputReceived = true;
+            entityManager.SetComponentData(mainMenuEntity, mainMenuState);
+        }
+
+        private void HandleMainMenuInput(in MenuKeys keys)
         {
             var mainMenuQuery = entityManager.CreateEntityQuery(typeof(MainMenuState));
             if (mainMenuQuery.IsEmpty)
@@ -322,46 +559,28 @@ namespace Nightflow.UI
             {
                 bool anyInput = UnityEngine.Input.anyKeyDown ||
                                 UnityEngine.Input.GetMouseButtonDown(0) ||
-                                UnityEngine.Input.GetMouseButtonDown(1);
+                                UnityEngine.Input.GetMouseButtonDown(1) ||
+                                (InputBindingManager.Instance != null && InputBindingManager.Instance.Touch.FingerCameDown);
 
                 if (anyInput)
-                {
-                    mainMenuState.InputReceived = true;
-                    entityManager.SetComponentData(mainMenuEntity, mainMenuState);
-
-                    if (mainMenuItems != null)
-                    {
-                        mainMenuItems.RemoveFromClassList("hidden");
-                    }
-                    if (pressStartText != null)
-                    {
-                        pressStartText.AddToClassList("hidden");
-                    }
-
-                    var uiStateEntity = uiStateQuery.GetSingletonEntity();
-                    var uiState = entityManager.GetComponentData<UIState>(uiStateEntity);
-                    uiState.ShowPressStart = false;
-                    entityManager.SetComponentData(uiStateEntity, uiState);
-                }
+                    LeavePressStart(mainMenuEntity);
             }
             else
             {
                 // Keyboard/gamepad navigation: Up/Down (or W/S) moves, Enter activates.
                 // The "press start" key above is consumed first so it never activates an item.
-                int itemCount = mainMenuState.ItemCount > 0 ? mainMenuState.ItemCount : MainMenuItemCount;
-                int delta = 0;
-                if (UnityEngine.Input.GetKeyDown(KeyCode.DownArrow) || UnityEngine.Input.GetKeyDown(KeyCode.S))
-                    delta = 1;
-                else if (UnityEngine.Input.GetKeyDown(KeyCode.UpArrow) || UnityEngine.Input.GetKeyDown(KeyCode.W))
-                    delta = -1;
+                int itemCount = mainMenuState.ItemCount > 0
+                    ? Mathf.Min(mainMenuState.ItemCount, MenuItemCount)
+                    : MenuItemCount;
 
-                if (delta != 0)
+                int steps = StepsFrom(mainMenuState.SelectedIndex, keys);
+                if (steps != 0)
                 {
-                    mainMenuState.SelectedIndex = (mainMenuState.SelectedIndex + delta + itemCount) % itemCount;
+                    mainMenuState.SelectedIndex = (mainMenuState.SelectedIndex + steps + itemCount) % itemCount;
                     entityManager.SetComponentData(mainMenuEntity, mainMenuState);
                 }
 
-                if (ConfirmPressed())
+                if (keys.Confirm)
                 {
                     ActivateMainMenuItem(mainMenuState.SelectedIndex);
                 }
@@ -370,78 +589,56 @@ namespace Nightflow.UI
             mainMenuQuery.Dispose();
         }
 
+        /// <summary>
+        /// Shows the window of the open menu, and no other. The UIState is still the one of
+        /// the frame before, so the windows and the black cover follow GameState: between two
+        /// menus there would be a frame with neither of them, or with both.
+        /// </summary>
         public void UpdateOverlays(UIState state)
         {
-            // Main menu
-            if (state.ShowMainMenu)
+            var gameState = default(Components.GameState);
+            var gameStateQuery = entityManager.CreateEntityQuery(typeof(Components.GameState));
+            if (!gameStateQuery.IsEmpty)
+                gameState = gameStateQuery.GetSingleton<Components.GameState>();
+            gameStateQuery.Dispose();
+
+            MenuState open = gameState.CurrentMenu;
+            bool summary = open == MenuState.None && gameState.CrashPhase == CrashFlowPhase.Summary;
+
+            // Read once per visit: runs are only saved while driving
+            if (open == MenuState.Leaderboard && leaderboardOverlay != null && leaderboardOverlay.ClassListContains("hidden"))
+                leaderboard.Open();
+
+            ShowOverlay(mainMenuOverlay, open == MenuState.MainMenu);
+            ShowOverlay(modeSelectOverlay, open == MenuState.ModeSelect);
+            ShowOverlay(leaderboardOverlay, open == MenuState.Leaderboard);
+            ShowOverlay(settingsOverlay, open == MenuState.Settings);
+            ShowOverlay(creditsOverlay, open == MenuState.Credits);
+            ShowOverlay(pauseOverlay, open == MenuState.Pause);
+            ShowOverlay(gameOverOverlay, summary);
+
+            // These two reach over the middle of the display, and on a phone each of them over all of it
+            hudRoot?.EnableInClassList("covered", open == MenuState.Leaderboard || open == MenuState.Settings);
+            hudRoot?.EnableInClassList("behind-menu", open != MenuState.None || summary);
+            pauseButton?.EnableInClassList("waiting", gameState.PauseCooldown > 0f);
+            pauseButton?.EnableInClassList("queued", gameState.PauseRequested);
+
+            if (open == MenuState.MainMenu)
             {
                 ShowMainMenu(state);
             }
-            else if (mainMenuOverlay != null && !mainMenuOverlay.ClassListContains("hidden"))
+            else if (open == MenuState.ModeSelect)
             {
-                mainMenuOverlay.AddToClassList("hidden");
+                modeGrid?.EnableInClassList("selected", selectedModeButton == OnModes);
+                ShowSelected(modeButtonElements, selectedModeButton);
             }
-
-            // Credits
-            if (state.ShowCredits)
+            else if (open == MenuState.Pause)
             {
-                if (creditsOverlay != null)
-                    creditsOverlay.RemoveFromClassList("hidden");
+                ShowSelected(pauseItemElements, selectedPauseItem);
             }
-            else if (creditsOverlay != null && !creditsOverlay.ClassListContains("hidden"))
-            {
-                creditsOverlay.AddToClassList("hidden");
-            }
-
-            // Mode select
-            if (state.ShowModeSelect)
-            {
-                if (modeSelectOverlay != null)
-                    modeSelectOverlay.RemoveFromClassList("hidden");
-            }
-            else if (modeSelectOverlay != null && !modeSelectOverlay.ClassListContains("hidden"))
-            {
-                modeSelectOverlay.AddToClassList("hidden");
-            }
-
-            // Leaderboard
-            var gameStateQuery = entityManager.CreateEntityQuery(typeof(Components.GameState));
-            bool showLeaderboard = false;
-            if (!gameStateQuery.IsEmpty)
-            {
-                var gameState = gameStateQuery.GetSingleton<Components.GameState>();
-                showLeaderboard = gameState.CurrentMenu == MenuState.Leaderboard;
-            }
-            gameStateQuery.Dispose();
-
-            if (showLeaderboard)
-            {
-                if (leaderboardOverlay != null)
-                    leaderboardOverlay.RemoveFromClassList("hidden");
-            }
-            else if (leaderboardOverlay != null && !leaderboardOverlay.ClassListContains("hidden"))
-            {
-                leaderboardOverlay.AddToClassList("hidden");
-            }
-
-            // Pause menu
-            if (state.ShowPauseMenu)
-            {
-                ShowPauseMenu();
-            }
-            else if (pauseOverlay != null && !pauseOverlay.ClassListContains("hidden"))
-            {
-                pauseOverlay.AddToClassList("hidden");
-            }
-
-            // Crash/game over
-            if (state.ShowCrashOverlay || state.ShowScoreSummary)
+            else if (summary)
             {
                 ShowGameOver(state);
-            }
-            else if (gameOverOverlay != null && !gameOverOverlay.ClassListContains("hidden"))
-            {
-                gameOverOverlay.AddToClassList("hidden");
             }
 
             // Fade overlay: follows the crash flow's alpha every frame. It starts
@@ -449,11 +646,15 @@ namespace Nightflow.UI
             // black never appears and the vehicle reset happens in plain view.
             if (fadeOverlay != null)
             {
-                if (state.OverlayAlpha > 0.01f)
+                // Clicks go through to the menu under it as soon as that can be seen
+                fadeOverlay.pickingMode = IsUnderBlack(gameState) ? PickingMode.Position : PickingMode.Ignore;
+
+                float black = blackDrawn = Black(gameState);
+                if (black > 0.01f)
                 {
                     fadeOverlay.RemoveFromClassList("hidden");
                     fadeOverlay.AddToClassList("active");
-                    fadeOverlay.style.opacity = state.OverlayAlpha;
+                    fadeOverlay.style.opacity = black;
                 }
                 else if (!fadeOverlay.ClassListContains("hidden"))
                 {
@@ -464,57 +665,31 @@ namespace Nightflow.UI
             }
         }
 
-        private void HideAllOverlays()
-        {
-            if (pauseOverlay != null) pauseOverlay.AddToClassList("hidden");
-            if (gameOverOverlay != null) gameOverOverlay.AddToClassList("hidden");
-            if (mainMenuOverlay != null) mainMenuOverlay.AddToClassList("hidden");
-            if (creditsOverlay != null) creditsOverlay.AddToClassList("hidden");
-            if (modeSelectOverlay != null) modeSelectOverlay.AddToClassList("hidden");
-            if (leaderboardOverlay != null) leaderboardOverlay.AddToClassList("hidden");
-        }
+        private static void ShowOverlay(VisualElement overlay, bool shown) => overlay?.EnableInClassList("hidden", !shown);
 
         private void ShowMainMenu(UIState state)
         {
-            if (mainMenuOverlay != null)
-                mainMenuOverlay.RemoveFromClassList("hidden");
+            pulseLine?.Run(Time.unscaledTimeAsDouble);
 
-            if (gameTitle != null)
-                gameTitle.AddToClassList("animated");
-
+            // PRESS START blinks in the place of the list. Both always keep their room,
+            // or the menu would change its size whenever one of them comes or goes
+            pressStartText?.EnableInClassList("invisible", !state.ShowPressStart);
             if (pressStartText != null)
-            {
-                if (state.ShowPressStart)
-                {
-                    pressStartText.style.display = DisplayStyle.Flex;
-                    pressStartText.AddToClassList("blink");
-                }
-                else
-                {
-                    pressStartText.RemoveFromClassList("blink");
-                }
-            }
+                pressStartText.text = InputBindingManager.IsTouchUsed ? "TAP TO START" : pressStartWords;
+            mainMenuItems?.EnableInClassList("invisible", !state.ShowMainMenuItems);
 
-            for (int i = 0; i < menuItemElements.Count; i++)
-            {
-                var item = menuItemElements[i];
-                if (i == state.MainMenuSelection)
-                    item.AddToClassList("selected");
-                else
-                    item.RemoveFromClassList("selected");
-            }
+            ShowSelected(menuItemElements, state.MainMenuSelection);
         }
 
-        private void ShowPauseMenu()
+        private static void ShowSelected(List<VisualElement> items, int selected)
         {
-            if (pauseOverlay != null)
-                pauseOverlay.RemoveFromClassList("hidden");
+            for (int i = 0; i < items.Count; i++)
+                items[i].EnableInClassList("selected", i == selected);
         }
 
         private void ShowGameOver(UIState uiState)
         {
-            if (gameOverOverlay != null)
-                gameOverOverlay.RemoveFromClassList("hidden");
+            ShowSelected(gameOverItemElements, selectedGameOverItem);
 
             if (!scoreSummaryQuery.IsEmpty)
             {
@@ -546,6 +721,7 @@ namespace Nightflow.UI
                 CrashReason.CompoundFailure => "SPUN OUT",
                 CrashReason.ComponentFailure => "MECHANICAL FAILURE",
                 CrashReason.LostControl => "LOST CONTROL",
+                CrashReason.VehicleCollision => "TRAFFIC COLLISION",
                 _ => "CRASHED"
             };
         }
@@ -568,7 +744,7 @@ namespace Nightflow.UI
                 summaryMaxMultiplier.text = $"x{uiState.HighestMultiplier:F1}";
 
             if (summaryMaxSpeed != null)
-                summaryMaxSpeed.text = $"{Mathf.RoundToInt(summary.MaxSpeed)} km/h";
+                summaryMaxSpeed.text = SpeedDisplay.FormatKmh(summary.MaxSpeed);
 
             if (summaryFinalScore != null)
                 summaryFinalScore.text = summary.FinalScore.ToString("N0");
@@ -596,6 +772,33 @@ namespace Nightflow.UI
             }
         }
 
+        /// <summary>
+        /// The player is in another app, or turns the phone: nobody has a finger on the arrows. Then
+        /// the run stops, also right after the last pause. The autopilot goes on, and so do players
+        /// with keys, a gamepad or a wheel, whose hands stay where they are.
+        /// </summary>
+        public void PauseUnattended(in UIState state)
+        {
+            if (InputBindingManager.IsTouchUsed && !state.AutopilotActive)
+                Pause(atOnce: true);
+        }
+
+        /// <summary>Opens the pause menu, if there is a run to pause.</summary>
+        private void Pause(bool atOnce)
+        {
+            var gameStateQuery = entityManager.CreateEntityQuery(typeof(Components.GameState));
+            if (!gameStateQuery.IsEmpty)
+            {
+                var gameState = gameStateQuery.GetSingleton<Components.GameState>();
+                if (atOnce)
+                    gameState.PauseCooldown = 0f;
+                // Else it would also close the pause menu
+                if (gameState.CurrentMenu == MenuState.None && ScreenFlowSystem.TryTogglePause(ref gameState))
+                    gameStateQuery.SetSingleton(gameState);
+            }
+            gameStateQuery.Dispose();
+        }
+
         #region Button Callbacks
 
         private void OnSettingsClicked()
@@ -620,7 +823,7 @@ namespace Nightflow.UI
             }
             gameStateQuery.Dispose();
 
-            settings.Show();
+            settings.Open();
         }
 
         private SettingsUIController GetSettingsController()
@@ -634,12 +837,9 @@ namespace Nightflow.UI
 
         private void RestoreMenuAfterSettings(ref Components.GameState gameState, Entity gameStateEntity)
         {
-            var uiStateEntity = uiStateQuery.GetSingletonEntity();
-            var uiState = entityManager.GetComponentData<UIState>(uiStateEntity);
-
             if (menuBeforeSettings == MenuState.MainMenu || menuBeforeSettings == MenuState.None)
             {
-                MenuNavigationSystem.GoToMainMenu(ref gameState, ref uiState);
+                MenuNavigationSystem.GoToMainMenu(ref gameState);
             }
             else
             {
@@ -649,7 +849,6 @@ namespace Nightflow.UI
 
             menuBeforeSettings = MenuState.None;
             entityManager.SetComponentData(gameStateEntity, gameState);
-            entityManager.SetComponentData(uiStateEntity, uiState);
         }
 
         private void OnResumeClicked()
@@ -673,33 +872,30 @@ namespace Nightflow.UI
 
         private void OnPlayClicked()
         {
-            DismissPressStart();
-            NavigateToMenu(MenuState.ModeSelect, showModeSelect: true);
+            NavigateToMenu(MenuState.ModeSelect);
         }
 
         private void OnLeaderboardClicked()
         {
-            DismissPressStart();
             NavigateToMenu(MenuState.Leaderboard);
         }
 
         private void OnCreditsClicked()
         {
-            DismissPressStart();
-            NavigateToMenu(MenuState.Credits, showCredits: true);
+            NavigateToMenu(MenuState.Credits);
         }
 
         private void OnCreditsBackClicked()
         {
-            NavigateToMenu(MenuState.MainMenu, showMainMenu: true, clearCredits: true);
+            NavigateToMenu(MenuState.MainMenu);
         }
 
         private void OnSettingsBackClicked()
         {
             var settings = GetSettingsController();
-            if (settings != null && settings.IsVisible)
+            if (settings != null && settings.IsOpen)
             {
-                settings.Hide();
+                settings.Close();
             }
 
             var gameStateQuery = entityManager.CreateEntityQuery(typeof(Components.GameState));
@@ -719,14 +915,11 @@ namespace Nightflow.UI
             {
                 var entity = gameStateQuery.GetSingletonEntity();
                 var gameState = entityManager.GetComponentData<Components.GameState>(entity);
-                var uiStateEntity = uiStateQuery.GetSingletonEntity();
-                var uiState = entityManager.GetComponentData<UIState>(uiStateEntity);
 
                 // Resets the wreck under the menu and hands it to the autopilot
-                MenuNavigationSystem.GoToMainMenu(ref gameState, ref uiState);
+                MenuNavigationSystem.GoToMainMenu(ref gameState);
 
                 entityManager.SetComponentData(entity, gameState);
-                entityManager.SetComponentData(uiStateEntity, uiState);
             }
             gameStateQuery.Dispose();
         }
@@ -740,14 +933,11 @@ namespace Nightflow.UI
             {
                 var entity = gameStateQuery.GetSingletonEntity();
                 var gameState = entityManager.GetComponentData<Components.GameState>(entity);
-                var uiStateEntity = uiStateQuery.GetSingletonEntity();
-                var uiState = entityManager.GetComponentData<UIState>(uiStateEntity);
 
                 // The autopilot keeps flowing; the first control input starts the run
-                MenuNavigationSystem.StartGame(ref gameState, ref uiState);
+                MenuNavigationSystem.StartGame(ref gameState);
 
                 entityManager.SetComponentData(entity, gameState);
-                entityManager.SetComponentData(uiStateEntity, uiState);
             }
             gameStateQuery.Dispose();
         }
@@ -777,84 +967,58 @@ namespace Nightflow.UI
                 entityManager.SetComponentData(entity, session);
             }
             sessionQuery.Dispose();
+
+            Save.SaveManager.Instance?.SaveLastPlayedMode((Save.GameMode)selectedModeIndex);
         }
 
         private void OnModeBackClicked()
         {
-            NavigateToMenu(MenuState.MainMenu, showMainMenu: true, clearModeSelect: true);
+            NavigateToMenu(MenuState.MainMenu);
         }
 
         private void OnLeaderboardBackClicked()
         {
-            NavigateToMenu(MenuState.MainMenu, showMainMenu: true);
+            NavigateToMenu(MenuState.MainMenu);
         }
 
         private void SelectMode(int modeIndex)
         {
+            Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect, 0.6f);
             selectedModeIndex = modeIndex;
-
-            var modeCards = new[] { "mode-nightflow", "mode-redline", "mode-ghost", "mode-freeflow" };
-            for (int i = 0; i < modeCards.Length; i++)
-            {
-                var card = root.Q<VisualElement>(modeCards[i]);
-                if (card != null)
-                {
-                    if (i == modeIndex)
-                        card.AddToClassList("selected");
-                    else
-                        card.RemoveFromClassList("selected");
-                }
-            }
+            selectedModeButton = OnModes;   // the keys go on from a card that was clicked
+            ShowSelected(modeCardElements, modeIndex);
         }
 
         #endregion
 
         #region Helpers
 
-        private void NavigateToMenu(MenuState targetMenu, bool showMainMenu = false,
-            bool showCredits = false, bool showModeSelect = false,
-            bool clearCredits = false, bool clearModeSelect = false)
+        private void NavigateToMenu(MenuState targetMenu)
         {
             var gameStateQuery = entityManager.CreateEntityQuery(typeof(Components.GameState));
             if (!gameStateQuery.IsEmpty)
             {
                 var entity = gameStateQuery.GetSingletonEntity();
                 var gameState = entityManager.GetComponentData<Components.GameState>(entity);
-                var uiStateEntity = uiStateQuery.GetSingletonEntity();
-                var uiState = entityManager.GetComponentData<UIState>(uiStateEntity);
 
                 gameState.CurrentMenu = targetMenu;
                 gameState.MenuVisible = true;
 
-                // Clear previous screen flags
-                uiState.ShowMainMenu = showMainMenu;
-                if (showCredits) uiState.ShowCredits = true;
-                if (showModeSelect) uiState.ShowModeSelect = true;
-                if (clearCredits) uiState.ShowCredits = false;
-                if (clearModeSelect) uiState.ShowModeSelect = false;
-
                 entityManager.SetComponentData(entity, gameState);
-                entityManager.SetComponentData(uiStateEntity, uiState);
             }
             gameStateQuery.Dispose();
         }
 
-        private void DismissPressStart()
+        /// <summary>A window that is too narrow for the title gets a smaller one, in the proportions of the style sheet.</summary>
+        private void FitTitle(float windowWidth)
         {
-            var mainMenuQuery = entityManager.CreateEntityQuery(typeof(MainMenuState));
-            if (!mainMenuQuery.IsEmpty)
-            {
-                var entity = mainMenuQuery.GetSingletonEntity();
-                var mainMenuState = entityManager.GetComponentData<MainMenuState>(entity);
-                mainMenuState.InputReceived = true;
-                entityManager.SetComponentData(entity, mainMenuState);
-            }
-            mainMenuQuery.Dispose();
+            if (windowWidth <= 0f)
+                return;     // hidden: it will be as large as it was
 
-            if (mainMenuItems != null)
-                mainMenuItems.RemoveFromClassList("hidden");
-            if (pressStartText != null)
-                pressStartText.AddToClassList("hidden");
+            float size = Mathf.Clamp((windowWidth - TitleMargins) / TitleWidth, 1f, TitleSize);
+            titleMidnight.style.fontSize = titlePulse.style.fontSize = size;    // the letter spacing goes with it
+            titleMidnight.style.marginRight = size;
+            titlePulse.style.marginRight = -PulseLine.SpaceAfterWord * size;
         }
 
         private void RequestUnpause()
@@ -877,6 +1041,10 @@ namespace Nightflow.UI
             {
                 var entity = gameStateQuery.GetSingletonEntity();
                 var gameState = entityManager.GetComponentData<Components.GameState>(entity);
+
+                // UIAudioSystem hears menus open and close, but the summary is none
+                if (gameState.CrashPhase == CrashFlowPhase.Summary)
+                    Audio.AudioManager.PlayInterface(SoundEffect.MenuSelect);
 
                 // From the summary: dismiss it; mid-run: end the run, reset the car
                 // under a quick fade and let the autopilot drive until the player

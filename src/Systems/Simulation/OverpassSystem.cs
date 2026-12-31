@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Overpass System
-// Handles elevation for overpass segments
+// Raises the chase camera and the exposure while the player crosses an overpass
 // ============================================================================
 
 using Unity.Entities;
@@ -12,12 +12,14 @@ using Nightflow.Tags;
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Manages overpass elevation and transitions.
+    /// Tracks whether the player is on an overpass and eases the view there.
     ///
-    /// From spec:
-    /// - Height offset: h(t) = A × sin(πt)
-    /// - Stacked overpasses: Duplicate segment at higher y
-    /// - Audio: Ringing, metallic reverb (handled by AudioSystem)
+    /// An overpass is ordinary road drawn as a bridge deck: pillars below it and
+    /// tall barriers along its edges. The surface follows the spline like any
+    /// other segment, and nothing arches over it. The spec's height curve
+    /// h(t) = A × sin(πt) only lifts the chase camera, for a wider view.
+    ///
+    /// Audio: Ringing, metallic reverb (handled by AudioSystem)
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
@@ -27,7 +29,7 @@ namespace Nightflow.Systems
         // Transition parameters
         private const float ElevationBlendSpeed = 4f;
 
-        // Share of the arch height the chase camera rises by, and how fast (1/s)
+        // Share of the height curve the chase camera rises by, and how fast (1/s)
         private const float CameraElevationShare = 0.25f;
         private const float CameraElevationResponse = 3f;
 
@@ -49,7 +51,7 @@ namespace Nightflow.Systems
             }
 
             // =============================================================
-            // Calculate Elevation for Player on Overpass
+            // Height Curve at the Player's Place on the Overpass
             // =============================================================
 
             float targetElevation = 0f;
@@ -67,8 +69,8 @@ namespace Nightflow.Systems
                     float segmentLength = segment.ValueRO.EndZ - segment.ValueRO.StartZ;
                     float t = (playerZ - segment.ValueRO.StartZ) / math.max(segmentLength, 0.001f);
 
-                    // Apply sinusoidal elevation: h(t) = A × sin(πt)
-                    // This creates a smooth arc that rises and falls
+                    // h(t) = A × sin(πt): zero at both ends, so the camera
+                    // leaves and rejoins its normal height smoothly
                     float amplitude = overpassData.ValueRO.ElevationAmplitude;
                     targetElevation = amplitude * math.sin(math.PI * t);
 
@@ -95,19 +97,18 @@ namespace Nightflow.Systems
                 elevation = envState.ValueRO.ElevationOffset;
             }
 
-            // The road surface under an overpass arch stays flat (only the
-            // barriers and pillars rise), so the car is never lifted here:
-            // LaneMagnetismSystem keeps it on the road. Adding the offset to
-            // the car's height every frame used to launch it skyward.
+            // The offset is not part of the road surface, so the car is never
+            // lifted here: LaneMagnetismSystem keeps it on the road. Adding the
+            // offset to the car's height every frame used to launch it skyward.
 
             // =============================================================
             // Update Camera Height for Overpass View
             // =============================================================
 
             // CameraState is a singleton on the camera entity (not the player).
-            // The camera rises a little as the arch passes overhead and settles
-            // back afterwards (it eases toward a target instead of adding the
-            // elevation to itself every frame, which drifted upward forever).
+            // The camera rises a little toward the middle of the overpass and
+            // settles back afterwards (it eases toward a target instead of adding
+            // the offset to itself every frame, which drifted upward forever).
             foreach (var cameraState in SystemAPI.Query<RefRW<CameraState>>())
             {
                 float3 targetOffset = new float3(0f, elevation * CameraElevationShare, 0f);

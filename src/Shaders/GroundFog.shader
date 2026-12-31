@@ -1,14 +1,18 @@
 // ============================================================================
 // Nightflow - Ground Fog Shader
 // Layered fog planes with animated smoke noise and per-vertex opacity
-// Used by GroundFogRenderer; vertex color carries tint + distance-faded alpha
+// Used by GroundFogRenderer; vertex color carries tint + distance-faded alpha,
+// and the renderer supplies the smoke as a tiling texture. The layers cover
+// half the screen several times over, so the fragment work is kept to two
+// texture samples.
 // ============================================================================
 
 Shader "Nightflow/GroundFog"
 {
     Properties
     {
-        _NoiseScale ("Noise Scale (world units)", Range(0.001, 0.2)) = 0.02
+        [NoScaleOffset] _NoiseTex ("Smoke Noise (tiling)", 2D) = "gray" {}
+        _NoiseScale ("Noise Scale (world units)", Range(0.001, 0.2)) = 0.03
         _NoiseSpeed ("Noise Drift Speed", Range(0, 2)) = 0.25
         _DensityBoost ("Density Boost", Range(0.5, 3)) = 1.4
         _NoiseContrast ("Noise Contrast", Range(0.5, 3)) = 1.2
@@ -17,10 +21,11 @@ Shader "Nightflow/GroundFog"
 
     SubShader
     {
+        // After the road and the cars, which write depth; before every glow
         Tags
         {
             "RenderType" = "Transparent"
-            "Queue" = "Transparent-50"
+            "Queue" = "Transparent+10"
             "RenderPipeline" = "UniversalPipeline"
             "IgnoreProjector" = "True"
         }
@@ -44,18 +49,23 @@ Shader "Nightflow/GroundFog"
             struct Attributes
             {
                 float4 positionOS : POSITION;
-                float2 uv : TEXCOORD0;
                 float4 color : COLOR;
             };
 
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                float2 uv : TEXCOORD1;
-                float fogFactor : TEXCOORD2;
+                float4 noiseUV : TEXCOORD0;
+                float fogFactor : TEXCOORD1;
                 float4 color : COLOR;
             };
+
+            // Cells of the coarsest octave across the noise texture
+            // (NoiseCells in GroundFogRenderer)
+            #define NOISE_CELLS 4.0
+
+            TEXTURE2D(_NoiseTex);
+            SAMPLER(sampler_NoiseTex);
 
             CBUFFER_START(UnityPerMaterial)
                 float _NoiseScale;
@@ -65,66 +75,32 @@ Shader "Nightflow/GroundFog"
                 float4 _NeonTint;
             CBUFFER_END
 
-            float hash(float2 p)
-            {
-                return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453);
-            }
-
-            float noise(float2 p)
-            {
-                float2 i = floor(p);
-                float2 f = frac(p);
-                f = f * f * (3.0 - 2.0 * f);
-
-                float a = hash(i);
-                float b = hash(i + float2(1.0, 0.0));
-                float c = hash(i + float2(0.0, 1.0));
-                float d = hash(i + float2(1.0, 1.0));
-
-                return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
-            }
-
-            float fbm(float2 p)
-            {
-                float value = 0.0;
-                float amplitude = 0.5;
-
-                for (int i = 0; i < 4; i++)
-                {
-                    value += amplitude * noise(p);
-                    p *= 2.0;
-                    amplitude *= 0.5;
-                }
-
-                return value;
-            }
-
             Varyings vert(Attributes input)
             {
                 Varyings output;
 
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
-                output.positionWS = TransformObjectToWorld(input.positionOS.xyz);
-                output.uv = input.uv;
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                output.positionCS = TransformWorldToHClip(positionWS);
                 output.fogFactor = ComputeFogFactor(output.positionCS.z);
                 output.color = input.color;
+
+                // World-space smoke, so it stays put while the layers travel with
+                // the camera. The height offset gives every layer its own pattern.
+                float time = _Time.y * _NoiseSpeed;
+                float2 cell = positionWS.xz * _NoiseScale + input.positionOS.y * 1.7;
+                output.noiseUV.xy = (cell + float2(time * 0.35, time * 0.2)) / NOISE_CELLS;
+
+                // Counter-scrolling finer pattern breaks up visible repetition
+                output.noiseUV.zw = (cell.yx * 2.7 - float2(time * 0.5, time * 0.3)) / NOISE_CELLS;
 
                 return output;
             }
 
             half4 frag(Varyings input) : SV_Target
             {
-                // World-space smoke noise so layers drift independently of the
-                // camera-following quads (UVs would swim as planes recenter)
-                float time = _Time.y * _NoiseSpeed;
-                float2 noiseUV = input.positionWS.xz * _NoiseScale + float2(time * 0.35, time * 0.2);
-                float smoke = fbm(noiseUV);
-
-                // Counter-scrolling second octave breaks up visible repetition
-                float2 noiseUV2 = input.positionWS.xz * _NoiseScale * 2.7 - float2(time * 0.5, time * 0.3);
-                smoke = (smoke + fbm(noiseUV2) * 0.5) / 1.5;
-
-                smoke = saturate(pow(smoke * 1.6, _NoiseContrast));
+                float smoke = SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, input.noiseUV.xy).r;
+                smoke += SAMPLE_TEXTURE2D(_NoiseTex, sampler_NoiseTex, input.noiseUV.zw).r * 0.5;
+                smoke = saturate(pow(smoke / 1.5 * 1.6, _NoiseContrast));
 
                 // Vertex alpha carries layer density and distance fades
                 float alpha = saturate(input.color.a * smoke * _DensityBoost);

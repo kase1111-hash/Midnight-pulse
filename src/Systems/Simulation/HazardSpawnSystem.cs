@@ -100,8 +100,12 @@ namespace Nightflow.Systems
             {
                 playerPos = transform.ValueRO.Position;
                 playerSpeed = velocity.ValueRO.Forward;
-                distanceTraveled = scoreSession.ValueRO.Distance;
-                timeSurvived = summary.ValueRO.TimeSurvived;
+                if (scoreSession.ValueRO.Active)
+                {
+                    // After a run its numbers stay until the next one starts
+                    distanceTraveled = scoreSession.ValueRO.Distance;
+                    timeSurvived = summary.ValueRO.TimeSurvived;
+                }
                 // The world stays alive in every state (menus, autopilot, idle):
                 // only a crashed vehicle (CrashedTag) pauses spawning briefly.
                 playerActive = true;
@@ -153,6 +157,12 @@ namespace Nightflow.Systems
                 // =============================================================
 
                 float despawnZ = playerPos.z - DespawnDistance;
+                foreach (var siren in SystemAPI.Query<RefRO<WorldTransform>>().WithAll<EmergencyVehicleTag>())
+                {
+                    // Out of sight, the road is cleared for it
+                    if (siren.ValueRO.Position.z < playerPos.z)
+                        despawnZ = playerPos.z - EmergencyVehicleSystem.ClearedDistance;
+                }
 
                 foreach (var (hazard, transform, entity) in
                     SystemAPI.Query<RefRO<Hazard>, RefRO<WorldTransform>>()
@@ -278,7 +288,8 @@ namespace Nightflow.Systems
                 return false;
 
             TrackSpan span = segments[spanIndex];
-            float t = (z - span.StartZ) / (span.EndZ - span.StartZ);
+            float t = SplineUtilities.ParameterAtZ(
+                span.Spline.P0, span.Spline.T0, span.Spline.P1, span.Spline.T1, z);
             SplineUtilities.BuildFrameAtT(span.Spline.P0, span.Spline.T0, span.Spline.P1, span.Spline.T1, t,
                 out float3 roadPos, out float3 forward, out float3 right, out float3 up);
 
@@ -290,8 +301,8 @@ namespace Nightflow.Systems
 
             // Lateral variance, but never poking into a neighbouring lane
             // (wide hazards like crashed cars get less wiggle room)
-            float maxVariance = math.clamp(GameConstants.LaneWidth * 0.5f - hazardSize.x - 0.1f,
-                0f, GameConstants.LaneWidth * 0.3f);
+            float yaw = HazardPlacement.Yaw(hazardSize.xz, _random.NextFloat(0f, 1f));
+            float maxVariance = HazardPlacement.LateralRoom(hazardSize.xz, yaw);
             float lateralVariance = _random.NextFloat(-maxVariance, maxVariance);
             float3 position = roadPos + right * (laneOffset + lateralVariance);
 
@@ -306,7 +317,7 @@ namespace Nightflow.Systems
             {
                 Position = position,
                 Rotation = math.mul(quaternion.LookRotationSafe(forward, up),
-                                    quaternion.RotateY(_random.NextFloat(0f, math.PI * 2f)))
+                                    quaternion.RotateY(yaw))
             });
 
             ecb.AddComponent(hazard, new Hazard
@@ -315,7 +326,9 @@ namespace Nightflow.Systems
                 Severity = severity,
                 MassFactor = massFactor,
                 Hit = false,
-                Lane = lane
+                Lane = lane,
+                LateralOffset = laneOffset + lateralVariance,
+                HalfSize = VehicleContact.YawedHalfSize(hazardSize.xz, yaw)
             });
 
             ecb.AddComponent(hazard, new CollisionShape

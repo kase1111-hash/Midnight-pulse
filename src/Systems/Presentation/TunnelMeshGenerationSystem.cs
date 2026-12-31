@@ -28,6 +28,10 @@ namespace Nightflow.Systems
         private static readonly float4 CeilingColor = new float4(0.12f, 0.15f, 0.2f, 1f);
         private static readonly float4 LightStripColor = new float4(0.9f, 0.95f, 1f, 1f);
 
+        // Faint lines (see MeshTriangle.LineFade). The others are drawn in full
+        private const float RibFade = 0.6f;
+        private const float CeilingLineFade = 0.6f;
+
         [BurstCompile]
         public void OnCreate(ref SystemState state)
         {
@@ -77,7 +81,7 @@ namespace Nightflow.Systems
                 triangles.Clear();
                 subMeshes.Clear();
 
-                GenerateTunnelGeometry(
+                GenerateTunnel(
                     vertices,
                     triangles,
                     subMeshes,
@@ -91,25 +95,25 @@ namespace Nightflow.Systems
             }
         }
 
-        private void GenerateTunnelGeometry(
+        /// <summary>
+        /// Generates the walls and the ceiling of one segment.
+        /// </summary>
+        public static void GenerateTunnel(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
             DynamicBuffer<SubMeshRange> subMeshes,
             TunnelGeometry geometry,
             HermiteSpline spline)
         {
-            int lengthSegments = geometry.LengthSegments;
-            int archSegments = geometry.ArchSegments;
-            float wallHeight = geometry.WallHeight;
-            float wallOffset = geometry.WallOffset;
+            // The road's own rows, so every rib stands on a cross line of its grid
+            var rows = new NativeArray<float>(geometry.LengthSegments + 1, Allocator.Temp);
+            SplineUtilities.EvenlySpacedParameters(spline.P0, spline.T0, spline.P1, spline.T1, rows);
 
             // Generate left wall
-            GenerateWall(vertices, triangles, spline, lengthSegments,
-                -wallOffset, wallHeight, WallColor, true);
+            GenerateWall(vertices, triangles, geometry, spline, rows, true);
 
             // Generate right wall
-            GenerateWall(vertices, triangles, spline, lengthSegments,
-                wallOffset, wallHeight, WallColor, false);
+            GenerateWall(vertices, triangles, geometry, spline, rows, false);
 
             // Add wall sub-mesh
             int wallIndexCount = triangles.Length;
@@ -122,8 +126,8 @@ namespace Nightflow.Systems
 
             // Generate ceiling arch
             int ceilingStartIndex = triangles.Length;
-            GenerateCeiling(vertices, triangles, spline, lengthSegments,
-                archSegments, wallOffset, wallHeight, CeilingColor);
+            GenerateCeiling(vertices, triangles, geometry, spline, rows);
+            rows.Dispose();
 
             // Add ceiling sub-mesh
             int ceilingIndexCount = triangles.Length - ceilingStartIndex;
@@ -138,28 +142,28 @@ namespace Nightflow.Systems
             }
         }
 
-        private void GenerateWall(
+        private static void GenerateWall(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
+            TunnelGeometry geometry,
             HermiteSpline spline,
-            int lengthSegments,
-            float lateralOffset,
-            float height,
-            float4 color,
-            bool faceInward)
+            NativeArray<float> rows,
+            bool leftSide)
         {
+            float lateralOffset = leftSide ? -geometry.WallOffset : geometry.WallOffset;
             int startVert = vertices.Length;
+            int lengthSegments = rows.Length - 1;
 
             for (int z = 0; z <= lengthSegments; z++)
             {
-                float t = z / (float)lengthSegments;
+                float t = rows[z];
 
                 SplineUtilities.BuildFrameAtT(
                     spline.P0, spline.T0, spline.P1, spline.T1, t,
                     out float3 position, out float3 forward, out float3 right, out float3 up);
 
                 float3 wallBase = position + right * lateralOffset;
-                float3 normal = faceInward ? right : -right;
+                float3 normal = leftSide ? right : -right; // Toward the road
 
                 // Bottom vertex
                 vertices.Add(new MeshVertex
@@ -167,60 +171,68 @@ namespace Nightflow.Systems
                     Position = wallBase,
                     Normal = normal,
                     UV = new float2(0f, t),
-                    Color = color
+                    Color = WallColor
                 });
 
                 // Top vertex
                 vertices.Add(new MeshVertex
                 {
-                    Position = wallBase + up * height,
+                    Position = wallBase + up * geometry.WallHeight,
                     Normal = normal,
                     UV = new float2(1f, t),
-                    Color = color
+                    Color = WallColor
                 });
             }
 
-            // Generate triangles
+            // Generate the wall panels
             for (int z = 0; z < lengthSegments; z++)
             {
-                int baseIdx = startVert + z * 2;
+                int near = startVert + z * 2;
+                int far = near + 2;
 
-                if (faceInward)
+                // Front faces toward the road: the driver only ever sees the inside
+                if (leftSide)
                 {
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
+                    WirePanels.AddQuad(triangles, near, near + 1, far + 1, far,
+                        fadeAB: GetRibFade(geometry, z), fadeCD: GetRibFade(geometry, z + 1));
                 }
                 else
                 {
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 2 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 0 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 3 });
+                    WirePanels.AddQuad(triangles, near + 1, near, far, far + 1,
+                        fadeAB: GetRibFade(geometry, z), fadeCD: GetRibFade(geometry, z + 1));
                 }
             }
         }
 
-        private void GenerateCeiling(
+        /// <summary>
+        /// Every third rib is a strong one, like the dashes on the road below. So
+        /// is the outline of the tunnel's mouth, which has no panel on its other side.
+        /// </summary>
+        private static float GetRibFade(in TunnelGeometry geometry, int row)
+        {
+            if ((geometry.IsEntry && row == 0) || (geometry.IsExit && row == geometry.LengthSegments))
+                return WirePanels.EdgeLine;
+
+            return row % RoadGrid.CellsPerDash == 0 ? WirePanels.FullLine : RibFade;
+        }
+
+        private static void GenerateCeiling(
             DynamicBuffer<MeshVertex> vertices,
             DynamicBuffer<MeshTriangle> triangles,
+            TunnelGeometry geometry,
             HermiteSpline spline,
-            int lengthSegments,
-            int archSegments,
-            float wallOffset,
-            float wallHeight,
-            float4 color)
+            NativeArray<float> rows)
         {
+            int archSegments = geometry.ArchSegments;
+            float wallOffset = geometry.WallOffset;
+            float wallHeight = geometry.WallHeight;
+            float archRise = math.max(0f, geometry.CeilingHeight - wallHeight);
             int startVert = vertices.Length;
+            int lengthSegments = rows.Length - 1;
 
             for (int z = 0; z <= lengthSegments; z++)
             {
-                float t = z / (float)lengthSegments;
+                float t = rows[z];
 
                 SplineUtilities.BuildFrameAtT(
                     spline.P0, spline.T0, spline.P1, spline.T1, t,
@@ -230,13 +242,13 @@ namespace Nightflow.Systems
                 for (int a = 0; a <= archSegments; a++)
                 {
                     float archT = a / (float)archSegments;
-                    float angle = math.PI * archT; // 0 to PI for half-circle
+                    float angle = math.PI * archT; // 0 to PI for half-ellipse
 
                     float x = math.cos(angle) * wallOffset;
-                    float y = wallHeight + math.sin(angle) * (wallOffset * 0.5f);
+                    float y = wallHeight + math.sin(angle) * archRise;
 
                     float3 archPos = position + right * x + up * y;
-                    float3 archNormal = -math.normalize(new float3(math.cos(angle), math.sin(angle) * 0.5f, 0));
+                    float3 archNormal = -math.normalize(new float3(math.cos(angle) * archRise, math.sin(angle) * wallOffset, 0));
                     archNormal = right * archNormal.x + up * archNormal.y;
 
                     vertices.Add(new MeshVertex
@@ -244,25 +256,26 @@ namespace Nightflow.Systems
                         Position = archPos,
                         Normal = archNormal,
                         UV = new float2(archT, t),
-                        Color = color
+                        Color = CeilingColor
                     });
                 }
             }
 
-            // Generate triangles
+            // Generate the ceiling panels
             int vertsPerSection = archSegments + 1;
             for (int z = 0; z < lengthSegments; z++)
             {
                 for (int a = 0; a < archSegments; a++)
                 {
-                    int baseIdx = startVert + z * vertsPerSection + a;
+                    int near = startVert + z * vertsPerSection + a;
+                    int far = near + vertsPerSection;
 
-                    triangles.Add(new MeshTriangle { Index = baseIdx });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + vertsPerSection });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + vertsPerSection + 1 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + vertsPerSection + 1 });
-                    triangles.Add(new MeshTriangle { Index = baseIdx + 1 });
+                    // The ceiling's outer edges are the top edges of the walls
+                    WirePanels.AddQuad(triangles, near, far, far + 1, near + 1,
+                        fadeAB: a == 0 ? WirePanels.FullLine : CeilingLineFade,
+                        fadeBC: GetRibFade(geometry, z + 1),
+                        fadeCD: a == archSegments - 1 ? WirePanels.FullLine : CeilingLineFade,
+                        fadeDA: GetRibFade(geometry, z));
                 }
             }
         }

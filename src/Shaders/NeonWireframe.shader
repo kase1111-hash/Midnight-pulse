@@ -1,18 +1,32 @@
 // ============================================================================
 // Nightflow - Neon Wireframe Shader
-// Renders geometry as glowing wireframe edges with bloom support
+// Dark panels with glowing outlines, bright enough to feed the bloom
+//
+// The lines come from the mesh: WireframeMeshBuilder writes the distance to the
+// lines around each triangle (see WireLines.hlsl). There is no geometry stage,
+// because WebGL 2 (and Metal) have none. A mesh without that data renders as
+// plain panels.
 // ============================================================================
 
 Shader "Nightflow/NeonWireframe"
 {
     Properties
     {
-        _MainTex ("Texture", 2D) = "white" {}
-        _WireColor ("Wire Color", Color) = (0, 1, 1, 1)
-        _WireThickness ("Wire Thickness", Range(0.001, 0.1)) = 0.02
-        _GlowIntensity ("Glow Intensity", Range(0.5, 5.0)) = 1.5
-        _GlowFalloff ("Glow Falloff", Range(0.1, 10.0)) = 2.0
-        _FillAlpha ("Fill Alpha", Range(0, 1)) = 0.05
+        [Header(Lines)]
+        _WireColor ("Wire Color", Color) = (1, 1, 1, 1)
+        _WireThickness ("Wire Thickness (m)", Range(0, 0.1)) = 0.02
+        _WirePixels ("Least Wire Thickness (pixels)", Range(0.5, 4)) = 1.5
+        _FadeSize ("Wires Dim Where a Pixel Covers (m)", Range(0.005, 1)) = 0.06
+        _GlowIntensity ("Glow Intensity", Range(0.5, 8.0)) = 1.5
+        _GlowFalloff ("Glow Falloff (1/m)", Range(1, 100)) = 6
+        _Halo ("Halo on the Panels", Range(0, 1)) = 0.35
+
+        [Header(Panels)]
+        _PanelColor ("Panel Color", Color) = (0.08, 0.08, 0.12, 1)
+        _PanelTint ("Wire Color on Panels", Range(0, 1)) = 0.02
+        _FillAlpha ("Panel Opacity", Range(0, 1)) = 1
+
+        [Header(Pulse)]
         _PulseSpeed ("Pulse Speed", Range(0, 5)) = 0.5
         _PulseAmount ("Pulse Amount", Range(0, 0.5)) = 0.1
     }
@@ -31,25 +45,28 @@ Shader "Nightflow/NeonWireframe"
             Name "NeonWireframe"
             Tags { "LightMode" = "UniversalForward" }
 
-            Blend SrcAlpha OneMinusSrcAlpha
+            // Premultiplied: lines add light, panels cover what is behind them
+            Blend One OneMinusSrcAlpha
             ZWrite On
             Cull Back
 
             HLSLPROGRAM
             #pragma vertex vert
-            #pragma geometry geom
             #pragma fragment frag
-            #pragma target 4.0
+            #pragma target 3.0
             #pragma multi_compile_instancing
             #pragma multi_compile_fog
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "CameraRelative.hlsl"
+            #include "WireLines.hlsl"
 
             struct Attributes
             {
                 float4 positionOS : POSITION;
                 float3 normalOS : NORMAL;
-                float2 uv : TEXCOORD0;
+                float4 lineDistance : TEXCOORD1;
+                float4 lineWidth : TEXCOORD2;
                 float4 color : COLOR;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
@@ -57,39 +74,27 @@ Shader "Nightflow/NeonWireframe"
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                float3 normalWS : TEXCOORD1;
-                float2 uv : TEXCOORD2;
-                float fogFactor : TEXCOORD3;
                 float4 color : COLOR;
-                UNITY_VERTEX_INPUT_INSTANCE_ID
-            };
-
-            struct GeomOut
-            {
-                float4 positionCS : SV_POSITION;
-                float3 positionWS : TEXCOORD0;
-                float3 normalWS : TEXCOORD1;
-                float2 uv : TEXCOORD2;
-                float fogFactor : TEXCOORD3;
-                float4 color : COLOR;
-                float3 barycentricCoords : TEXCOORD4;
+                float4 lineDistance : TEXCOORD0;
+                float4 lineWidth : TEXCOORD1; // The same at all corners of a triangle
+                float2 shadeAndFog : TEXCOORD2;
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             CBUFFER_START(UnityPerMaterial)
-                float4 _MainTex_ST;
                 float4 _WireColor;
+                float4 _PanelColor;
                 float _WireThickness;
+                float _WirePixels;
+                float _FadeSize;
                 float _GlowIntensity;
                 float _GlowFalloff;
+                float _Halo;
+                float _PanelTint;
                 float _FillAlpha;
                 float _PulseSpeed;
                 float _PulseAmount;
             CBUFFER_END
-
-            TEXTURE2D(_MainTex);
-            SAMPLER(sampler_MainTex);
 
             Varyings vert(Attributes input)
             {
@@ -97,89 +102,49 @@ Shader "Nightflow/NeonWireframe"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
-                output.positionWS = TransformObjectToWorld(input.positionOS.xyz);
-                output.normalWS = TransformObjectToWorldNormal(input.normalOS);
-                output.uv = TRANSFORM_TEX(input.uv, _MainTex);
-                output.fogFactor = ComputeFogFactor(output.positionCS.z);
+                output.positionCS = ObjectToClip(input.positionOS.xyz);
                 output.color = input.color;
+                output.lineDistance = input.lineDistance;
+                output.lineWidth = input.lineWidth;
+
+                // Panels facing the sky catch more light, so a body reads as a solid shape
+                float up = TransformObjectToWorldNormal(input.normalOS).y;
+                output.shadeAndFog = float2(0.35 + 0.65 * saturate(up), ComputeFogFactor(output.positionCS.z));
 
                 return output;
             }
 
-            [maxvertexcount(3)]
-            void geom(triangle Varyings input[3], inout TriangleStream<GeomOut> outputStream)
-            {
-                GeomOut output[3];
-
-                // Pass through with barycentric coordinates for edge detection
-                [unroll]
-                for (int i = 0; i < 3; i++)
-                {
-                    UNITY_SETUP_INSTANCE_ID(input[i]);
-                    UNITY_TRANSFER_INSTANCE_ID(input[i], output[i]);
-
-                    output[i].positionCS = input[i].positionCS;
-                    output[i].positionWS = input[i].positionWS;
-                    output[i].normalWS = input[i].normalWS;
-                    output[i].uv = input[i].uv;
-                    output[i].fogFactor = input[i].fogFactor;
-                    output[i].color = input[i].color;
-
-                    // Assign barycentric coordinates
-                    output[i].barycentricCoords = float3(i == 0, i == 1, i == 2);
-
-                    outputStream.Append(output[i]);
-                }
-
-                outputStream.RestartStrip();
-            }
-
-            half4 frag(GeomOut input) : SV_Target
+            half4 frag(Varyings input) : SV_Target
             {
                 UNITY_SETUP_INSTANCE_ID(input);
 
-                // Calculate distance to nearest edge using barycentric coordinates
-                float3 bary = input.barycentricCoords;
-                float3 deltas = fwidth(bary);
-                float3 smoothing = deltas * 1.5;
-                float3 thickness = deltas * _WireThickness * 50.0;
+                float2 wire = WireLines(input.lineDistance, input.lineWidth,
+                                        _WireThickness, _WirePixels, _FadeSize, _GlowFalloff);
 
-                // Distance to each edge
-                float3 edgeDist = bary / thickness;
-                float minEdgeDist = min(min(edgeDist.x, edgeDist.y), edgeDist.z);
-
-                // Wireframe intensity with smooth falloff
-                float wireIntensity = 1.0 - smoothstep(0.0, 1.0, minEdgeDist);
-
-                // Glow effect - extends beyond the wire
-                float glowDist = min(min(bary.x, bary.y), bary.z);
-                float glow = exp(-glowDist * _GlowFalloff * 10.0) * _GlowIntensity;
-
-                // Pulse animation
+                float3 baseColor = input.color.rgb * _WireColor.rgb;
                 float pulse = 1.0 + sin(_Time.y * _PulseSpeed * 6.28318) * _PulseAmount;
 
-                // Combine vertex color with wire color
-                float4 baseColor = input.color * _WireColor;
-
-                // Calculate final color
-                float4 wireColor = baseColor * (wireIntensity + glow) * pulse;
-                wireColor.rgb *= _GlowIntensity;
-
-                // Add subtle fill
-                float4 fillColor = baseColor * _FillAlpha;
-
-                // Final output - wire on top of fill
-                float4 finalColor = lerp(fillColor, wireColor, saturate(wireIntensity + glow * 0.5));
-                finalColor.a = saturate(wireIntensity + glow * 0.3 + _FillAlpha);
-
                 // HDR output for bloom
-                finalColor.rgb *= 1.0 + glow;
+                float3 light = baseColor * (wire.x + wire.y * wire.y * _Halo) * _GlowIntensity * pulse;
+                float3 panel = _PanelColor.rgb * input.shadeAndFog.x + baseColor * (_PanelTint * input.shadeAndFog.x);
+
+                float panelCover = saturate(_FillAlpha * input.color.a) * (1.0 - wire.x);
+                float alpha = saturate(panelCover + wire.x);
+                float3 color = panel * panelCover + light;
 
                 // Fade into atmospheric fog so distant wireframes dissolve into haze
-                finalColor.rgb = MixFog(finalColor.rgb, input.fogFactor);
+                color = MixFog(color / max(alpha, 1e-3), input.shadeAndFog.y) * alpha;
 
-                return finalColor;
+                // What the haze has swallowed goes altogether. The horizon glows
+                // brighter than the fog, so on a hill the far end of the road
+                // would stand against it as a dark strip
+            #if defined(FOG_LINEAR) || defined(FOG_EXP) || defined(FOG_EXP2)
+                float seen = saturate(ComputeFogIntensity(input.shadeAndFog.y) * 50.0);
+                color *= seen;
+                alpha *= seen;
+            #endif
+
+                return half4(color, alpha);
             }
 
             ENDHLSL
@@ -200,6 +165,7 @@ Shader "Nightflow/NeonWireframe"
             #pragma multi_compile_instancing
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "CameraRelative.hlsl"
 
             struct Attributes
             {
@@ -218,7 +184,7 @@ Shader "Nightflow/NeonWireframe"
                 Varyings output;
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.positionCS = ObjectToClip(input.positionOS.xyz);
                 return output;
             }
 

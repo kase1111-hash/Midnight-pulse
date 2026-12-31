@@ -9,17 +9,16 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Nightflow.Buffers;
 using Nightflow.Components;
-using Nightflow.Config;
 using Nightflow.Tags;
 
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Spawners and the bootstrap create vehicles, hazards and the first track
-    /// segments without mesh components; the generators (ProceduralVehicleMeshSystem,
-    /// ProceduralHazardMeshSystem, ProceduralRoadMeshSystem) and the renderer only
-    /// match entities that carry them. This system fills the gap once per entity
-    /// so everything on the freeway actually gets a neon wireframe.
+    /// Spawners and the bootstrap create vehicles and hazards without mesh
+    /// components; the generators (ProceduralVehicleMeshSystem,
+    /// ProceduralHazardMeshSystem) and the renderer only match entities that carry
+    /// them. This system fills the gap once per entity so everything on the
+    /// freeway actually gets a neon wireframe. Road segments bring their own.
     /// </summary>
     [UpdateInGroup(typeof(InitializationSystemGroup))]
     [UpdateAfter(typeof(GameBootstrapSystem))]
@@ -38,10 +37,16 @@ namespace Nightflow.Systems
                         .WithNone<VehicleMeshData>()
                         .WithEntityAccess())
                 {
+                    int bodyStyle = entity.Index % 3;          // sedan / SUV / truck variety for traffic
+                    if (SystemAPI.HasComponent<PlayerVehicleTag>(entity))
+                        bodyStyle = ProceduralVehicleMeshSystem.SedanStyle;
+                    else if (SystemAPI.HasComponent<EmergencyVehicleTag>(entity))
+                        bodyStyle = EmergencyStyle(SystemAPI.GetComponent<SirenAudio>(entity).Type);
+
                     ecb.AddComponent(entity, new VehicleMeshData
                     {
                         IsGenerated = false,
-                        BodyStyle = entity.Index % 3,          // sedan / SUV / truck variety for traffic
+                        BodyStyle = bodyStyle,
                         WireframeColor = new float4(1f, 1f, 1f, 1f),
                         GlowIntensity = 1f
                     });
@@ -65,32 +70,22 @@ namespace Nightflow.Systems
                     AddMeshBuffers(ref ecb, entity);
                 }
 
-                // Track segments (the bootstrap's first kilometre)
-                foreach (var (_, entity) in
-                    SystemAPI.Query<RefRO<TrackSegment>>()
-                        .WithAll<TrackSegmentTag>()
-                        .WithNone<ProceduralMeshData>()
-                        .WithEntityAccess())
-                {
-                    ecb.AddComponent(entity, new ProceduralMeshData
-                    {
-                        IsGenerated = false,
-                        VertexCount = 0,
-                        TriangleCount = 0,
-                        RoadWidth = GameConstants.RoadWidth,
-                        LengthSegments = 0,
-                        WidthSegments = 0,
-                        LODLevel = 0
-                    });
-                    ecb.AddComponent(entity, new MeshBounds());
-                    AddMeshBuffers(ref ecb, entity);
-                }
-
                 ecb.Playback(state.EntityManager);
             }
             finally
             {
                 ecb.Dispose();
+            }
+        }
+
+        // The body that goes with the siren
+        private static int EmergencyStyle(SirenType siren)
+        {
+            switch (siren)
+            {
+                case SirenType.Ambulance: return ProceduralVehicleMeshSystem.AmbulanceStyle;
+                case SirenType.Fire: return ProceduralVehicleMeshSystem.FireEngineStyle;
+                default: return ProceduralVehicleMeshSystem.PoliceStyle;
             }
         }
 

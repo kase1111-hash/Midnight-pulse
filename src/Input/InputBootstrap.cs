@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Input Bootstrap
-// Ensures InputBindingManager and wheel support are created at game start
+// Ensures InputBindingManager, gamepad vibration and wheel support are created at game start
 // ============================================================================
 
 using UnityEngine;
@@ -44,6 +44,17 @@ namespace Nightflow.Input
                 Log.System("InputBootstrap", "Created InputBindingManager");
             }
 
+            // Create GamepadRumble for the vibration of gamepads
+            if (GamepadRumble.Instance == null)
+            {
+                var rumbleGo = new GameObject("[GamepadRumble]");
+                rumbleGo.AddComponent<GamepadRumble>();
+                Log.System("InputBootstrap", "Created GamepadRumble");
+            }
+
+            #if !UNITY_WEBGL || UNITY_EDITOR
+            // Racing wheels need axes that browsers do not expose; there a wheel
+            // would only take the pedals away from the keyboard
             // Create WheelInputManager for Logitech G920/G29 support
             if (WheelInputManager.Instance == null)
             {
@@ -59,6 +70,7 @@ namespace Nightflow.Input
                 ffbGo.AddComponent<ForceFeedbackController>();
                 Log.System("InputBootstrap", "Created ForceFeedbackController");
             }
+            #endif
         }
 
         /// <summary>

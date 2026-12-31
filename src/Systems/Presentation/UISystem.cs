@@ -7,6 +7,7 @@ using Unity.Entities;
 using Unity.Burst;
 using Unity.Mathematics;
 using Nightflow.Components;
+using Nightflow.Config;
 using Nightflow.Tags;
 
 namespace Nightflow.Systems
@@ -57,6 +58,17 @@ namespace Nightflow.Systems
                 // Player HUD Data
                 // =============================================================
 
+                // ScoringSystem stops with the run and under the autopilot, and
+                // leaves its last speed tier and risk standing: BOOST and HIGH
+                // RISK must not stay lit through the crash, the menus and idling
+                bool scoring = false;
+                foreach (var (session, autopilot) in
+                    SystemAPI.Query<RefRO<ScoreSession>, RefRO<Autopilot>>().WithAll<PlayerVehicleTag>())
+                {
+                    scoring = session.ValueRO.Active && !autopilot.ValueRO.Enabled;
+                    break;
+                }
+
                 foreach (var (velocity, scoreSession, riskState, damage, speedTier, detection, summary) in
                     SystemAPI.Query<RefRO<Velocity>, RefRO<ScoreSession>, RefRO<RiskState>,
                                    RefRO<DamageState>, RefRO<SpeedTier>, RefRO<EmergencyDetection>,
@@ -70,7 +82,7 @@ namespace Nightflow.Systems
                     float speedMs = velocity.ValueRO.Forward;
                     uiState.ValueRW.SpeedKmh = speedMs * 3.6f;
                     uiState.ValueRW.SpeedMph = speedMs * 2.237f;
-                    uiState.ValueRW.SpeedTier = speedTier.ValueRO.Tier;
+                    uiState.ValueRW.SpeedTier = scoring ? speedTier.ValueRO.Tier : 0;
 
                     // =============================================================
                     // Score Display
@@ -157,7 +169,7 @@ namespace Nightflow.Systems
                     int priority = 0;
                     if (emergencyWarning) priority = 3;
                     else if (_tractionWarning || uiState.ValueRO.CriticalDamage) priority = 2;
-                    else if (uiState.ValueRO.RiskPercent > 0.8f) priority = 1;
+                    else if (scoring && uiState.ValueRO.RiskPercent > 0.8f) priority = 1;
                     uiState.ValueRW.WarningPriority = priority;
 
                     // =============================================================
@@ -167,6 +179,20 @@ namespace Nightflow.Systems
                     uiState.ValueRW.DistanceKm = scoreSession.ValueRO.Distance / 1000f;
                     uiState.ValueRW.TimeSurvived = summary.ValueRO.TimeSurvived;
 
+                    break;
+                }
+
+                // =============================================================
+                // Lane Indicator
+                // =============================================================
+
+                // From where the car is, not LaneFollower.CurrentLane: that is
+                // the lane the car leaves until a lane change is over
+                foreach (var laneFollower in SystemAPI.Query<RefRO<LaneFollower>>().WithAll<PlayerVehicleTag>())
+                {
+                    float lane = laneFollower.ValueRO.LateralOffset / GameConstants.LaneWidth +
+                        GameConstants.DefaultNumLanes * 0.5f;
+                    uiState.ValueRW.CurrentLane = math.clamp((int)math.floor(lane), 0, GameConstants.DefaultNumLanes - 1);
                     break;
                 }
 
@@ -218,18 +244,10 @@ namespace Nightflow.Systems
                 foreach (var gameState in SystemAPI.Query<RefRO<GameState>>())
                 {
                     bool summary = gameState.ValueRO.CrashPhase == CrashFlowPhase.Summary;
-
-                    // Only the pause menu shows the pause overlay (the main menu is
-                    // not "paused": the world keeps moving underneath it)
-                    uiState.ValueRW.ShowPauseMenu = gameState.ValueRO.CurrentMenu == MenuState.Pause;
-
-                    // The game-over panel appears once the fade to black completes
-                    uiState.ValueRW.ShowCrashOverlay = summary;
-                    uiState.ValueRW.ShowScoreSummary = summary;
-                    uiState.ValueRW.OverlayAlpha =
-                        gameState.ValueRO.CrashPhase != CrashFlowPhase.None
-                            ? gameState.ValueRO.FadeAlpha
-                            : 0f;
+                    uiState.ValueRW.TakeoverAllowed = gameState.ValueRO.CurrentMenu == MenuState.None &&
+                                                      gameState.ValueRO.CrashPhase == CrashFlowPhase.None;
+                    uiState.ValueRW.TakeoverNeedsRelease = uiState.ValueRO.TakeoverAllowed &&
+                                                           !gameState.ValueRO.TakeoverArmed;
 
                     // Update ScoreSummaryDisplay singleton when entering summary phase
                     if (summary)

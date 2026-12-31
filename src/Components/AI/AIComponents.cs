@@ -30,6 +30,18 @@ namespace Nightflow.Components
 
         /// <summary>Whether currently yielding to emergency vehicle.</summary>
         public bool Yielding;
+
+        /// <summary>
+        /// Seconds left to hurry on because this car closes the last way through
+        /// for the player or an emergency vehicle (WayThrough).
+        /// </summary>
+        public float GiveWayTimer;
+
+        /// <summary>Speed (m/s) of whoever it makes room for.</summary>
+        public float GiveWaySpeed;
+
+        /// <summary>The player needs the room, not only an emergency vehicle.</summary>
+        public bool GiveWayForPlayer;
     }
 
     /// <summary>
@@ -52,7 +64,7 @@ namespace Nightflow.Components
     }
 
     /// <summary>
-    /// AI behavior for emergency vehicles (ambulance, police).
+    /// AI behavior for emergency vehicles (police, ambulance, fire engine).
     /// Creates pressure on player and traffic to clear lane.
     /// </summary>
     public struct EmergencyAI : IComponentData
@@ -75,8 +87,20 @@ namespace Nightflow.Components
         /// <summary>Time spent pressuring current target (seconds).</summary>
         public float PressureTime;
 
-        /// <summary>Whether in aggressive overtake mode (player ignored too long).</summary>
+        /// <summary>The player has held it up for too long: its lights flash faster.</summary>
         public bool AggressiveOvertake;
+
+        /// <summary>Speed (m/s) it drives at when nobody is in its way.</summary>
+        public float WantedSpeed;
+
+        /// <summary>The traffic around the player leaves it no way through: it waits further back.</summary>
+        public bool Waiting;
+
+        /// <summary>It has been past the player: one that drops back again leaves the road.</summary>
+        public bool Passed;
+
+        /// <summary>The bonus for letting it past has been paid.</summary>
+        public bool Rewarded;
     }
 
     /// <summary>
@@ -98,6 +122,9 @@ namespace Nightflow.Components
 
         /// <summary>Whether warning should be displayed to player.</summary>
         public bool WarningActive;
+
+        /// <summary>How long the warning still stays on (s).</summary>
+        public float WarningHold;
 
         /// <summary>Calculated urgency scalar [0, 1].</summary>
         public float Urgency;

@@ -30,7 +30,7 @@
 
 | Input | Function |
 |-------|----------|
-| **Analog Steer** | Smoothed, lane-based steering with magnetism assist |
+| **Analog Steer** | Tap for one lane, hold to keep going; the lanes hold the car loosely and settle it when the wheel is let go |
 | **Throttle** | Boost above the run's pace (there is no top speed) |
 | **Brake** | Trim speed down to the momentum floor, 70% of the pace (ends scoring) |
 | **Handbrake** | Drift/spin (must maintain forward velocity >= 8 m/s) |
@@ -117,7 +117,7 @@ The complete technical specification is organized into focused documents:
 2. Steer smoothly between lanes, speed up/down, handbrake drift
 3. Avoid/pass traffic, hazards, emergency vehicles
 4. Small hits damage vehicle -> handling degradation -> component failures
-5. Large hit or total failure -> crash -> fade -> score summary -> autopilot reset -> resume or save
+5. Large hit or total failure -> crash -> fade -> score summary -> autopilot reset -> resume
 
 ### Win Condition
 
@@ -149,12 +149,17 @@ Highest score/distance before debilitating crash.
 
 ## Key Formulas (Quick View)
 
-### Lane Magnetism
+### Player Steering
+```
+a_lat = clamp(20 x (v_wanted - lateral_vel), +-grip share)      v_wanted <= 8 m/s, one lane per press
+```
+
+### Lane Magnetism (Autopilot, Slides)
 ```
 a_lat = m x (-omega^2 x x_error - 2*omega x lateral_vel)
 ```
 
-### Lane Change (Smoothstep)
+### Lane Change (Autopilot, Traffic: Smoothstep)
 ```
 lambda(t) = 3t^2 - 2t^3
 ```
@@ -178,7 +183,7 @@ brake floor = 0.7 x pace
 ### Grip and Loss of Control
 ```
 grip(v) = 32 x tyres x suspension / (1 + (v/140)^2)
-usage   = |v^2 x curvature + LaneLoad(v) x a_lane| / grip
+usage   = |v^2 x curvature / 3 + LaneLoad(v) x a_lane| / grip
 LOST CONTROL when |slip| > limit(v)  (unlimited below 35 m/s, 0.85 rad at 75+ m/s)
 ```
 
@@ -198,9 +203,9 @@ Failure when Health < 0.1
 | `MinForwardSpeed` | 8 m/s | Never stalls (critical rule) |
 | `MaxForwardSpeed` | 80 m/s | Reference speed (no cap: momentum builds until you lose control) |
 | `MaxDamage` | 100 | Crash threshold |
-| `SegmentLength` | 200 m | Track segment length |
-| `SegmentsAhead` | 5 | Lookahead buffer |
-| `SegmentsBehind` | 2 | Segments kept behind |
+| `SegmentLength` | 200 m | Unit of the next two, and the length of a perfect segment; the pieces of the road are 43-194 m long |
+| `SegmentsAhead` | 5 | Road ahead of the car (1 km) |
+| `SegmentsBehind` | 2 | Road kept behind the car (400 m) |
 | `DefaultNumLanes` | 4 | Lanes per road |
 
 ---
@@ -209,7 +214,7 @@ Failure when Health < 0.1
 
 | Metric | Value |
 |--------|-------|
-| C# Files | 131 |
+| C# Files | 242 (42 of them tests) |
 | Component Files | 21 (60+ component types) |
 | Systems | 70+ |
 | Tags | 20+ |

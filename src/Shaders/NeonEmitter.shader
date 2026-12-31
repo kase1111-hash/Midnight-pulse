@@ -46,6 +46,7 @@ Shader "Nightflow/NeonEmitter"
             #pragma shader_feature _ENABLESTROBE_ON
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "CameraRelative.hlsl"
 
             struct Attributes
             {
@@ -86,7 +87,7 @@ Shader "Nightflow/NeonEmitter"
                 UNITY_SETUP_INSTANCE_ID(input);
                 UNITY_TRANSFER_INSTANCE_ID(input, output);
 
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.positionCS = ObjectToClip(input.positionOS.xyz);
                 output.positionWS = TransformObjectToWorld(input.positionOS.xyz);
                 output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.uv = input.uv;

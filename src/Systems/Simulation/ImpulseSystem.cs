@@ -61,22 +61,8 @@ namespace Nightflow.Systems
                     continue;
                 }
 
-                // =============================================================
-                // Get Hazard Severity
-                // =============================================================
-
-                float severity = GameConstants.DefaultDamageSeverity;
-                float massFactor = GameConstants.DefaultMassFactor;
-
-                Entity hazardEntity = collision.ValueRO.OtherEntity;
-                if (hazardEntity != Entity.Null &&
-                    state.EntityManager.Exists(hazardEntity) &&
-                    SystemAPI.HasComponent<Hazard>(hazardEntity))
-                {
-                    var hazard = SystemAPI.GetComponent<Hazard>(hazardEntity);
-                    severity = math.clamp(hazard.Severity, 0f, 2f);
-                    massFactor = math.clamp(hazard.MassFactor, 0f, 5f);
-                }
+                float severity = math.clamp(collision.ValueRO.Severity, 0f, 2f);
+                float massFactor = math.clamp(collision.ValueRO.MassFactor, 0f, 5f);
 
                 // =============================================================
                 // Calculate Impulse Magnitude
@@ -98,18 +84,13 @@ namespace Nightflow.Systems
                 // Decompose into Lane Frame
                 // =============================================================
 
-                // Approximate lane frame from current velocity direction
-                float3 forward = new float3(0, 0, 1);
-                float3 right = new float3(1, 0, 0);
-
-                // Impulse vector
-                float3 impulseVec = J * normal;
+                float2 roadNormal = collision.ValueRO.RoadNormal;
 
                 // I_f = I · F (forward component)
-                float If = math.dot(impulseVec, forward);
+                float If = J * roadNormal.y;
 
                 // I_l = I · R (lateral component)
-                float Il = math.dot(impulseVec, right);
+                float Il = J * roadNormal.x;
 
                 impulse.ValueRW.ForwardImpulse = If;
                 impulse.ValueRW.LateralImpulse = Il;
@@ -125,9 +106,11 @@ namespace Nightflow.Systems
                 // Forward response (clamped): v_f ← v_f - |I_f| / m_virtual
                 // plus the spec's collision speed penalty (30% of the impact
                 // speed): hits cost momentum, which the run's pace then rebuilds.
-                // But v_f ≥ v_min (forward motion preserved)
-                float forwardReduction = math.abs(If) / VirtualMass + CollisionSpeedPenalty * vImpact;
-                velocity.ValueRW.Forward -= forwardReduction;
+                // But v_f ≥ v_min (forward motion preserved). A car running into
+                // the back of this one shoves it forward by as much instead
+                float forwardChange = math.abs(If) / VirtualMass + CollisionSpeedPenalty * vImpact;
+                bool hitFromBehind = roadNormal.y > 0.5f;
+                velocity.ValueRW.Forward += hitFromBehind ? forwardChange : -forwardChange;
                 velocity.ValueRW.Forward = math.max(velocity.ValueRO.Forward, GameConstants.MinForwardSpeed);
 
                 // =============================================================

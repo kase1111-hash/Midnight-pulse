@@ -9,7 +9,7 @@ using Nightflow.Save;
 namespace Nightflow.UI
 {
     /// <summary>
-    /// Manages the performance stats debug panel (toggled via F3 or settings).
+    /// Manages the performance stats debug panel (SHOW FPS setting).
     /// Reads PerformanceStats ECS component and updates UI Toolkit labels.
     /// </summary>
     public class PerformanceStatsController

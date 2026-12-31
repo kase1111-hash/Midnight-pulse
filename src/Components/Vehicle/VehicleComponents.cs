@@ -25,6 +25,13 @@ namespace Nightflow.Components
         /// <summary>Steering input [-1, 1]. Negative = left, positive = right.</summary>
         public float Steer;
 
+        /// <summary>
+        /// The steering sensitivity setting [0.5, 2], already part of Steer. A
+        /// key is always at full lock, so what a setting above 1 does for a
+        /// keyboard is VehicleDynamics.SteerQuickness. 0 counts as 1.
+        /// </summary>
+        public float SteerSensitivity;
+
         /// <summary>Throttle input [0, 1]. Controls acceleration.</summary>
         public float Throttle;
 
@@ -70,6 +77,12 @@ namespace Nightflow.Components
         /// <summary>Target forward speed for autopilot (m/s).</summary>
         public float TargetSpeed;
 
+        /// <summary>
+        /// Speed a resumed run still has to get back to (m/s, 0 = none): the one
+        /// it was paused at, which the autopilot could not hold in traffic.
+        /// </summary>
+        public float ResumeSpeed;
+
         /// <summary>Preferred lane index. -1 = any lane.</summary>
         public int LanePreference;
 
@@ -82,6 +95,18 @@ namespace Nightflow.Components
         /// Read by GameStateSystem to hand control back to the player.
         /// </summary>
         public bool HumanInputDetected;
+
+        /// <summary>
+        /// The human's steering in that frame (-1 to 1), so that the tap that
+        /// takes the wheel already steers.
+        /// </summary>
+        public float HumanSteer;
+
+        /// <summary>
+        /// The human's gas in that frame (0 to 1). It also leads on from the
+        /// crash summary to the next run.
+        /// </summary>
+        public float HumanThrottle;
     }
 
     /// <summary>
@@ -113,8 +138,8 @@ namespace Nightflow.Components
 
         /// <summary>
         /// Programmatic lane change request (set by AutopilotSystem).
-        /// Consumed by SteeringSystem the next time it runs, which applies the
-        /// same blocked-lane checks as a steering-triggered change and gives it
+        /// Consumed by SteeringSystem the next time it runs, which starts it
+        /// unless somebody is in the way (WayThrough.BlocksChange) and gives it
         /// the autopilot's lane-change time; a refused request is simply made
         /// again by AutopilotSystem the next frame.
         /// </summary>
@@ -124,11 +149,57 @@ namespace Nightflow.Components
         public int LaneChangeDirection;
 
         /// <summary>
-        /// True while an aborted lane change runs its blend back to CurrentLane.
-        /// An abort never changes CurrentLane/TargetLane, so lane-based logic
-        /// (risk events, traffic, forks) never sees a lane the car didn't reach.
+        /// True while the car is on its way back to CurrentLane, because the
+        /// driver has steered the other way. That alone never changes
+        /// CurrentLane/TargetLane, so lane-based logic (risk events, traffic,
+        /// forks) never sees a lane the car didn't reach.
         /// </summary>
         public bool LaneChangeAborting;
+
+        /// <summary>
+        /// The player steers this lane change (PlayerSteering): the wheel moves
+        /// the car, not LaneChangeTimer and LaneChangeDuration.
+        /// </summary>
+        public bool Steered;
+
+        /// <summary>
+        /// Lane a steered change ends in, or the car waits to get to; may be
+        /// further on than TargetLane.
+        /// </summary>
+        public int GoalLane;
+
+        /// <summary>Way the player holds the wheel past the lane-change threshold: -1, 0, +1.</summary>
+        public int WheelDirection;
+
+        /// <summary>
+        /// Way the player wants to go while no lane change is under way: held on,
+        /// or waiting for room. -1, 0, +1.
+        /// </summary>
+        public int WishDirection;
+
+        /// <summary>How much longer the player's last press waits for its lane change (s).</summary>
+        public float PressLeft;
+
+        /// <summary>Furthest the wheel was turned in that press (0 to 1).</summary>
+        public float PressStrength;
+
+        /// <summary>Time since the player's last press (s).</summary>
+        public float SincePress;
+
+        /// <summary>Time since the car last had to wait for room on the way the player wants (s).</summary>
+        public float SinceWait;
+
+        /// <summary>
+        /// How much of the road on the left and on the right others take up (m,
+        /// from PlayerSteering.MaxRoadOffset inwards). The car stops short of it.
+        /// </summary>
+        public float2 Taken;
+
+        /// <summary>
+        /// How far beside the middle of its lane the car rests, to make room for
+        /// an emergency vehicle (m, + = right). Set by LaneMagnetismSystem.
+        /// </summary>
+        public float Yield;
     }
 
     /// <summary>
@@ -188,7 +259,7 @@ namespace Nightflow.Components
         /// <summary>Grip available this frame (m/s^2); falls as the car goes faster.</summary>
         public float Grip;
 
-        /// <summary>Acceleration needed to follow the road's curve (v^2 * curvature, + = right).</summary>
+        /// <summary>What following the road's curve asks of the tyres (m/s^2, + = right), see VehicleDynamics.CurveAcceleration.</summary>
         public float CurveAccel;
 
         /// <summary>Direction of the lateral load (-1 left, 0, +1 right): the way the rear steps out.</summary>

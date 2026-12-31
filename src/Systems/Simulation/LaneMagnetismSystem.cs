@@ -15,22 +15,30 @@ using Nightflow.Config;
 namespace Nightflow.Systems
 {
     /// <summary>
-    /// Moves the player car across the road: a critically damped lane spring
-    /// toward its lane (or the lane-change blend between two lanes), limited by
-    /// tyre grip. Writes the TractionState the rest of the game reads to know
-    /// how close the car is to letting go.
+    /// Moves the player car across the road, limited by tyre grip. Writes the
+    /// TractionState the rest of the game reads to know how close the car is to
+    /// letting go.
     ///
-    /// Spring: a_lat = m × (-ω²·(x - x_t) - 2ω·(ẋ - ẋ_t))
+    /// While the player drives, their hands move the car (PlayerSteering): to
+    /// the lane they steer for, on as long as they hold the wheel, and no closer
+    /// to others than SteeringState.Taken leaves room. When the autopilot takes
+    /// over, they first bring the car home to its lane.
     ///
-    /// Target x_t: lane centre, blended with smoothstep during a lane change,
-    /// plus the smoothed analog in-lane lean (steering below the lane-change
-    /// threshold) and the rate-limited emergency-vehicle yield. The spring
-    /// tracks the lane-change blend's velocity too, so lane changes follow it
-    /// without lag; the lean and the yield move the target's position only, so
-    /// switching them on or off (a lane change starting with the key held, an
-    /// emergency vehicle leaving the cone) never steps the spring's damper.
+    /// While the autopilot drives, and in a handbrake slide or a drift, a
+    /// critically damped lane spring does: a_lat = m × (-ω²·(x - x_t) - 2ω·(ẋ - ẋ_t))
+    /// A lane change under way goes on by hand until the car is really sideways
+    /// (PlayerSteering.SlideYaw): the handbrake does not spoil a dodge.
     ///
-    /// Magnetism modulation m:
+    /// Its target x_t is the lane centre, blended with smoothstep during a timed
+    /// lane change. The spring tracks that blend's velocity too, so the car
+    /// follows it without lag.
+    ///
+    /// Both add the smoothed analog in-lane lean (steering below the lane-change
+    /// threshold) and the rate-limited emergency-vehicle yield. These move the
+    /// target's position only, so switching them on or off (a lane change
+    /// starting, an emergency vehicle leaving the cone) never steps the damper.
+    ///
+    /// Magnetism modulation m of the spring:
     /// - m_auto: 1.5 during autopilot (stronger centering)
     /// - m_speed: sqrt(v/v_ref), clamped [0.75, 1.25]
     /// - m_handbrake: 0.25 while the handbrake is held (allows drift)
@@ -38,8 +46,8 @@ namespace Nightflow.Systems
     /// - m_fork: eases to 0.7 across a fork, and back to 1 at 1/s after it
     /// - m_damage: LaneFollower.MagnetStrength, reduced by side damage
     ///
-    /// Grip: the curve (v²κ) plus a speed-weighted share of the spring load the
-    /// tyres. Past the limit the car runs wide of the lane and
+    /// Grip: the curve (v²κ) plus a speed-weighted share of the car's sideways
+    /// acceleration load the tyres. Past the limit the car runs wide of the lane and
     /// VehicleMovementSystem lets the rear step out (see VehicleDynamics).
     ///
     /// Integration is sub-stepped (VehicleDynamics.SubSteps), so the result is
@@ -58,9 +66,8 @@ namespace Nightflow.Systems
         private const float HandbrakeMultiplier = 0.25f;
         private const float DriftMultiplier = 0.3f;
 
-        // Ride height above the road surface and how quickly the car settles onto it
+        // Ride height above the road surface
         private const float RideHeight = 0.5f;            // m
-        private const float RideHeightResponse = 10f;     // 1/s
 
         // Drift slip degradation (rear damage, tyres, suspension)
         private const float RearSlipPenalty = 0.6f;
@@ -73,7 +80,11 @@ namespace Nightflow.Systems
         // lane change in flight was still applying (it fades with the blend)
         private float _avoidApplied;
         private float _changeYieldShare;
-        private bool _wasChangingLanes;
+        private bool _wasTimedChange;
+
+        // Whether the lane spring held the car last frame, and not the driver's
+        // hands or nobody (a slide)
+        private bool _held;
 
         // Fork magnetism deficit (0 = none), eased back after a fork
         private float _forkDeficit;
@@ -95,14 +106,15 @@ namespace Nightflow.Systems
                 _avoid = 0f;
                 _avoidApplied = 0f;
                 _changeYieldShare = 0f;
-                _wasChangingLanes = false;
+                _wasTimedChange = false;
+                _held = false;
                 _forkDeficit = 0f;
                 break;
             }
 
             foreach (var (laneFollower, velocity, input, driftState, steeringState, transform, entity) in
                 SystemAPI.Query<RefRW<LaneFollower>, RefRW<Velocity>, RefRO<PlayerInput>,
-                               RefRO<DriftState>, RefRO<SteeringState>, RefRW<WorldTransform>>()
+                               RefRO<DriftState>, RefRW<SteeringState>, RefRW<WorldTransform>>()
                     .WithAll<PlayerVehicleTag, Autopilot, EmergencyDetection>()
                     .WithNone<CrashedTag>()
                     .WithEntityAccess())
@@ -145,81 +157,104 @@ namespace Nightflow.Systems
                 if (math.abs(segmentLength) < 0.001f)
                     continue;
 
-                float segmentProgress = math.saturate((playerZ - currentSegment.StartZ) / segmentLength);
+                float splineT = SplineUtilities.ParameterAtZ(
+                    currentSpline.P0, currentSpline.T0,
+                    currentSpline.P1, currentSpline.T1,
+                    playerZ);
 
                 SplineUtilities.BuildFrameAtT(
                     currentSpline.P0, currentSpline.T0,
                     currentSpline.P1, currentSpline.T1,
-                    segmentProgress,
+                    splineT,
                     out float3 splinePos, out float3 forward, out float3 right, out float3 up);
 
                 float curvature = SplineUtilities.EvaluateSignedCurvature(
                     currentSpline.P0, currentSpline.T0,
                     currentSpline.P1, currentSpline.T1,
-                    segmentProgress);
+                    splineT);
 
-                laneFollower.ValueRW.SplineParameter = segmentProgress;
+                laneFollower.ValueRW.SplineParameter = splineT;
 
                 // =============================================================
                 // Lane target (position and velocity)
                 // =============================================================
 
-                // Lane indices: 0, 1, 2, 3 (left to right)
-                // Offsets from center: -1.5w, -0.5w, +0.5w, +1.5w
-                float currentLaneOffset = (laneFollower.ValueRO.CurrentLane - 1.5f) * GameConstants.LaneWidth;
-                float targetLaneOffset = (laneFollower.ValueRO.TargetLane - 1.5f) * GameConstants.LaneWidth;
+                float currentLateral = math.dot(transform.ValueRO.Position - splinePos, right);
+                float currentLaneOffset = PlayerSteering.LaneCentre(laneFollower.ValueRO.CurrentLane);
+                float targetLaneOffset = PlayerSteering.LaneCentre(laneFollower.ValueRO.TargetLane);
+
+                bool changingLanes = steeringState.ValueRO.ChangingLanes;
+                bool steeredChange = changingLanes && steeringState.ValueRO.Steered;
+                bool timedChange = changingLanes && !steeringState.ValueRO.Steered;
+
+                // A handbrake slide or a drift is left to the spring, too weak
+                // then to stop it. But it does not take a lane change out of the
+                // driver's hands before the car is really sideways
+                bool handbrake = input.ValueRO.Handbrake;
+                bool drifting = driftState.ValueRO.IsDrifting;
+                bool slides = (handbrake || drifting) &&
+                              !(steeredChange && math.abs(driftState.ValueRO.YawOffset) < PlayerSteering.SlideYaw);
+
+                // The hands move the car until the autopilot has taken over and
+                // it has settled in its lane
+                bool settled = math.abs(currentLateral - currentLaneOffset - _avoid) < PlayerSteering.ArrivedWithin &&
+                               math.abs(velocity.ValueRO.Lateral) < PlayerSteering.ArrivedSpeed;
+                bool driven = !timedChange && !slides &&
+                              (steeredChange || !autopilot.ValueRO.Enabled || (!_held && !settled));
+                _held = !driven && !slides;
 
                 float targetLateral = currentLaneOffset;
                 float targetVelocity = 0f;
-
-                bool changingLanes = steeringState.ValueRO.ChangingLanes;
                 float blend = 0f;
                 float blendRate = 0f;
-                if (changingLanes)
+                if (timedChange)
                 {
-                    // An aborted change runs the same blend backwards to CurrentLane
                     blend = VehicleDynamics.LaneBlend(
                         steeringState.ValueRO.LaneChangeTimer,
                         steeringState.ValueRO.LaneChangeDuration,
-                        steeringState.ValueRO.LaneChangeAborting,
                         out blendRate);
 
                     targetLateral = math.lerp(currentLaneOffset, targetLaneOffset, blend);
                     targetVelocity = (targetLaneOffset - currentLaneOffset) * blendRate;
                 }
+                else if (steeredChange)
+                {
+                    targetLateral = PlayerSteering.LaneCentre(steeringState.ValueRO.GoalLane);
+                }
 
                 // Steering leans the car inside its lane (up to InLaneOffsetMax
-                // at the lane-change threshold, holding there beyond it, e.g.
-                // into a blocked lane or at the road edge); smoothed so it hands
-                // over to a lane change (or back) without the target jumping.
-                // Position only: its rate steps whenever the lean switches on or
-                // off, and fed to the spring's damper that step would kick the
-                // tyres (a held-key lane change would slide ~20 m/s early)
+                // at the lane-change threshold, holding there beyond it); where
+                // the driver's hands take the car further it does not lean.
+                // Smoothed so it hands over to that (or back) without the target
+                // jumping. Position only: its rate steps whenever the lean
+                // switches on or off, and fed to the spring's damper that step
+                // would kick the tyres
                 float steer = input.ValueRO.Steer;
-                float desiredLean = !changingLanes ? VehicleDynamics.InLaneOffset(steer) : 0f;
+                bool leans = !changingLanes && !(driven && steeringState.ValueRO.WishDirection != 0);
+                float desiredLean = leans ? VehicleDynamics.InLaneOffset(steer) : 0f;
                 float leanStart = _lean;
                 _lean = VehicleDynamics.LeanAt(leanStart, desiredLean, deltaTime);
 
                 // Emergency vehicle avoidance nudges the target to make room,
                 // rate-limited and kept on the road (position only, as above).
-                // A lane change in flight owns the car's sideways motion: the
+                // A timed lane change owns the car's sideways motion: the
                 // yield holds still until it ends (still moving, its rate would
                 // add to the change's and ask for more lateral speed than the
                 // tyres give). A change the way the yield points takes it over:
                 // it fades out with the blend, and when the change ends the
                 // state keeps exactly what was still applied (none after a
-                // completed change, all of it after an aborted one), so the
-                // target never jumps. A yield pointing back at the lane being
-                // left stays applied: fading it would add its width to the
-                // change, and it sits on the inner side of the new lane, so it
-                // can never reach the edge
-                if (!changingLanes && _wasChangingLanes)
+                // completed change, the rest if the player takes the wheel on
+                // the way), so the target never jumps. A yield pointing back at
+                // the lane being left stays applied: fading it would add its
+                // width to the change, and it sits on the inner side of the new
+                // lane, so it can never reach the edge
+                if (!timedChange && _wasTimedChange)
                     _avoid *= _changeYieldShare;
-                _wasChangingLanes = changingLanes;
+                _wasTimedChange = timedChange;
 
                 float halfRoadWidth = currentSegment.NumLanes * GameConstants.LaneWidth * 0.5f;
                 float avoidStart = _avoidApplied;
-                if (!changingLanes)
+                if (!timedChange)
                 {
                     _avoid = VehicleDynamics.StepAvoidance(_avoid, detection.ValueRO.AvoidanceOffset,
                         targetLateral + _lean, halfRoadWidth, deltaTime);
@@ -231,20 +266,25 @@ namespace Nightflow.Systems
                 float targetVelocityFeed = targetVelocity;
                 _avoidApplied = _avoid;
                 _changeYieldShare = 1f;
-                if (changingLanes && VehicleDynamics.LaneChangeTakesYield(_avoid, targetLaneOffset - currentLaneOffset))
+                if (timedChange && VehicleDynamics.LaneChangeTakesYield(_avoid, targetLaneOffset - currentLaneOffset))
                 {
                     _avoidApplied = VehicleDynamics.YieldDuringLaneChange(_avoid, blend, blendRate,
                         out float fadeVelocity);
                     _changeYieldShare = 1f - blend;
                     targetVelocityFeed += fadeVelocity;
                 }
+                steeringState.ValueRW.Yield = _avoidApplied;
+
+                // Outside the lane's own motion: what keeps the car in it where
+                // a bend heads away from +Z
+                targetVelocityFeed -= SplineUtilities.SidewaysDrift(forward,
+                    currentLateral,
+                    math.max(velocity.ValueRO.Forward, 0f), curvature);
 
                 // =============================================================
                 // Magnetism modulation
                 // =============================================================
 
-                bool handbrake = input.ValueRO.Handbrake;
-                bool drifting = driftState.ValueRO.IsDrifting;
                 float speed = math.max(velocity.ValueRO.Forward, 0f);
 
                 float mAuto = autopilot.ValueRO.Enabled ? AutopilotMultiplier : 1f;
@@ -297,9 +337,6 @@ namespace Nightflow.Systems
                 bool hasTraction = SystemAPI.HasComponent<TractionState>(entity);
                 var traction = hasTraction ? SystemAPI.GetComponent<TractionState>(entity) : default;
 
-                float3 vehiclePos = transform.ValueRO.Position;
-                float currentLateral = math.dot(vehiclePos - splinePos, right);
-
                 var lateral = new LateralState
                 {
                     Offset = currentLateral,
@@ -308,9 +345,9 @@ namespace Nightflow.Systems
                     LoadDirection = traction.LoadDirection
                 };
 
+                // TargetOffset is set for each step below
                 var lateralInput = new LateralInputs
                 {
-                    TargetOffset = targetLateral + _lean + _avoidApplied,
                     TargetVelocity = targetVelocityFeed,
                     Magnetism = magnetism,
                     CurveAccel = VehicleDynamics.CurveAcceleration(speed, curvature),
@@ -318,14 +355,26 @@ namespace Nightflow.Systems
                     ForwardSpeed = speed,
                     HalfRoadWidth = halfRoadWidth,
                     SlipCoupling = slipCoupling,
-                    Yaw = driftState.ValueRO.YawOffset
+                    Yaw = driftState.ValueRO.YawOffset,
+                    Driven = driven
                 };
+
+                if (driven)
+                {
+                    float quickness = VehicleDynamics.SteerQuickness(input.ValueRO.SteerSensitivity);
+                    SideGrip sideGrip = PlayerSteering.Grip(speed, grip, lateralInput.CurveAccel, quickness,
+                        laneFollower.ValueRO.MagnetStrength);
+                    targetLateral = PlayerSteering.Plan(steeringState.ValueRO, laneFollower.ValueRO, steer, speed,
+                        sideGrip, quickness, out lateralInput.Side);
+                    lateralInput.Side.Left = steeringState.ValueRO.Taken.x - PlayerSteering.MaxRoadOffset;
+                    lateralInput.Side.Right = PlayerSteering.MaxRoadOffset - steeringState.ValueRO.Taken.y;
+                }
 
                 for (int i = 0; i < steps; i++)
                 {
                     // The lane blend moves at its rate; the lean and the yield
                     // follow their exact paths through the frame, so one 30 fps
-                    // frame and four 120 Hz frames give the spring the same target
+                    // frame and four 120 Hz frames give the same target
                     lateralInput.TargetOffset = targetLateral + targetVelocity * (i * h)
                         + VehicleDynamics.LeanAt(leanStart, desiredLean, (i + 1) * h)
                         + math.lerp(avoidStart, _avoidApplied, (i + 1) / (float)steps);
@@ -336,12 +385,11 @@ namespace Nightflow.Systems
                 // Write back
                 // =============================================================
 
-                float3 position = vehiclePos + right * (lateral.Offset - currentLateral);
+                float3 position = transform.ValueRO.Position + right * (lateral.Offset - currentLateral);
 
-                // Settle onto the road surface (the spline pitches; the car
+                // Keep to the road surface (it climbs, sinks and leans; the car
                 // advances along its tangent and would otherwise drift off it)
-                float roadHeight = (splinePos + right * lateral.Offset + up * RideHeight).y;
-                position.y = math.lerp(position.y, roadHeight, VehicleDynamics.Damp(RideHeightResponse, deltaTime));
+                position.y = SplineUtilities.HeightOverRoad(position, splinePos, up, RideHeight);
 
                 transform.ValueRW.Position = position;
                 velocity.ValueRW.Lateral = lateral.Velocity;

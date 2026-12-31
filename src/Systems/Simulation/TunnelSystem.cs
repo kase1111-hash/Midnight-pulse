@@ -30,8 +30,10 @@ namespace Nightflow.Systems
         private const float TunnelAmbientReduction = 0.3f;
 
         // Camera squeeze parameters
-        private const float SqueezeVignetteBoost = 0.2f;
         private const float SqueezeFOVReduction = 5f;
+
+        // In front of an opening the walls count less and less (m)
+        private const float OpeningLength = 10f;
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -121,15 +123,6 @@ namespace Nightflow.Systems
                     break;
                 }
 
-                // Increase vignette in tunnel (squeeze effect)
-                float baseVignette = 0.3f;
-                float tunnelVignette = baseVignette + tunnelBlend * SqueezeVignetteBoost;
-                renderState.ValueRW.Vignette = math.lerp(
-                    renderState.ValueRO.Vignette,
-                    tunnelVignette,
-                    5f * deltaTime
-                );
-
                 // Reduce ambient intensity in tunnel
                 float tunnelAmbient = 0.05f * (1f - tunnelBlend * 0.7f);
                 renderState.ValueRW.AmbientIntensity = math.lerp(
@@ -172,6 +165,25 @@ namespace Nightflow.Systems
 
                 break;
             }
+        }
+
+        /// <summary>
+        /// How much of a tunnel is around a place on this segment: 1 between its
+        /// walls, falling to 0 toward an opening. TunnelBlend is the eye getting
+        /// used to the light, and stays up for seconds after the tunnel.
+        /// </summary>
+        /// <param name="z">World z of the place.</param>
+        public static float GetEnclosure(in TrackSegment segment, in TunnelData tunnel, float z)
+        {
+            if (z < segment.StartZ || z > segment.EndZ)
+                return 0f;
+
+            float enclosure = 1f;
+            if (tunnel.IsEntry)
+                enclosure = (z - segment.StartZ) / OpeningLength;
+            if (tunnel.IsExit)
+                enclosure = math.min(enclosure, (segment.EndZ - z) / OpeningLength);
+            return math.saturate(enclosure);
         }
     }
 }

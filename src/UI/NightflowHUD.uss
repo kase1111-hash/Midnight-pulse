@@ -18,7 +18,7 @@
 
     /* UI Colors - transparent to see game action behind */
     --color-bg-dark: rgba(10, 10, 15, 0.6);
-    --color-bg-panel: rgba(15, 15, 25, 0.75);
+    --color-bg-solid: rgb(10, 10, 15);      /* behind text that must be readable over anything */
     --color-border: rgba(0, 255, 255, 0.5);
 
     /* Text */
@@ -43,12 +43,9 @@
 /* ============================================================================
    Base Styles
    ============================================================================ */
+/* The whole window, or all of it below the performance stats */
 .hud-root {
-    position: absolute;
-    left: 0;
-    top: 0;
-    right: 0;
-    bottom: 0;
+    flex-grow: 1;
     flex-direction: column;
     justify-content: space-between;
 }
@@ -57,19 +54,51 @@
     display: none;
 }
 
+/* Not to be seen or clicked, but it keeps its place: nothing around it moves */
+.invisible {
+    visibility: hidden;
+}
+
+/* A menu reaches over the middle of the display, and what is there would show through it.
+   With a transition of all properties it would go too late */
+.covered .center-column,
+.covered .bottom-bar {
+    visibility: hidden;
+}
+
+/* HUD size setting: each panel scales towards the screen edge it sits on */
+.score-container { transform-origin: left top; }
+.left-panel { transform-origin: left top; }
+.right-panel { transform-origin: right top; }
+.bottom-bar { transform-origin: center bottom; }
+.center-column { transform-origin: center top; }
+
+.hud-small .score-container,
+.hud-small .side-panel,
+.hud-small .center-column,
+.hud-small .bottom-bar {
+    scale: 0.8 0.8;
+}
+
+.hud-large .score-container,
+.hud-large .side-panel,
+.hud-large .center-column,
+.hud-large .bottom-bar {
+    scale: 1.25 1.25;
+}
+
 .label-small {
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     -unity-font-style: bold;
     letter-spacing: 2px;
 }
 
 /* ============================================================================
-   Top Bar - Score & Multiplier
+   Top Bar - Score
    ============================================================================ */
 .top-bar {
     flex-direction: row;
-    justify-content: space-between;
     align-items: flex-start;
     padding: var(--spacing-md);
     height: 80px;
@@ -87,6 +116,23 @@
     margin-top: var(--spacing-xs);
 }
 
+/* ============================================================================
+   Center Column - Multiplier, Pop-ups, Driving Hint
+   ============================================================================ */
+/* One below the other, so that they never cover each other. Centered by the
+   layout: a translate of -50% can stay as it was worked out for the first size,
+   and is wrong then as soon as a new text makes the element wider or narrower.
+   Starts 16px below the top of the window, measured from the bottom: the driving
+   hint does not move down either when the performance stats are shown */
+.center-column {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 844px;
+    align-items: center;
+}
+
 .multiplier-container {
     align-items: center;
 }
@@ -96,11 +142,15 @@
     color: var(--color-magenta);
     -unity-font-style: bold;
     text-shadow: var(--glow-magenta);
+    transition-property: scale, color;
+    transition-duration: 0.3s;
 }
 
+/* Just went up: jumps, and settles again more slowly */
 .multiplier-value.flash {
     scale: 1.2 1.2;
-    transition-duration: 0.1s;
+    color: var(--color-white);
+    transition-duration: 0.08s;
 }
 
 .multiplier-bar {
@@ -117,17 +167,8 @@
     width: 0%;
     background-color: var(--color-magenta);
     border-radius: 2px;
+    transition-property: width;
     transition-duration: 0.2s;
-}
-
-.distance-container {
-    align-items: flex-end;
-}
-
-.distance-value {
-    font-size: 20px;
-    color: var(--color-text-secondary);
-    margin-top: var(--spacing-xs);
 }
 
 /* ============================================================================
@@ -135,31 +176,64 @@
    ============================================================================ */
 .side-panel {
     position: absolute;
-    top: 100px;
     padding: var(--spacing-md);
 }
 
+/* Below the score, and down to below the lowest line of a driving hint with a
+   title of up to two lines, which reaches into this panel in narrow windows: the
+   warning is at the lower end. That end is measured from below, so that the
+   warning does not move down with the rest when the performance stats are shown:
+   it would hide cars there in narrow windows */
 .left-panel {
     left: 0;
+    top: 100px;
+    bottom: 480px;
+}
+
+/* Starts further down at the large size, because the score reaches further down,
+   and is shorter, so that the warning ends at about the horizon there as well:
+   below that it would hide the cars ahead in windows of 4:3 and narrower */
+.hud-large .left-panel {
+    top: 106px;
+    bottom: 518px;
 }
 
 .right-panel {
     right: 0;
-    align-items: flex-end;
+    top: 0;
+    align-items: center;
 }
 
 /* ============================================================================
    Damage Indicator
    ============================================================================ */
 .damage-indicator {
-    width: 120px;
+    width: 140px;
+    background-color: var(--color-bg-solid);
+    border-width: 2px;
+    border-color: var(--color-cyan);
+    border-radius: 8px;
+    padding: var(--spacing-xs) var(--spacing-sm) var(--spacing-sm);
+    transition-property: background-color, border-color;
+    transition-duration: 0.4s;
 }
 
+/* Just been hit: red at once, and back to normal more slowly */
+.damage-indicator.flash {
+    background-color: rgb(170, 0, 24);
+    border-color: var(--color-white);
+    transition-duration: 0s;
+}
+
+/* Cuts the filled part off at the edge of the bar: with round ends and only a
+   pixel or two wide, after a light touch, it is drawn higher than the bar */
 .damage-bar-container {
     width: 100%;
     height: 8px;
     margin-top: var(--spacing-xs);
     position: relative;
+    border-radius: 4px;
+    overflow: hidden;
 }
 
 .damage-bar-bg {
@@ -187,12 +261,13 @@
     background-color: var(--color-red);
 }
 
+/* Two boxes per row: front corners above rear corners */
 .damage-zones {
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: center;
     margin-top: var(--spacing-sm);
     width: 60px;
-    height: 80px;
     align-self: center;
 }
 
@@ -218,45 +293,74 @@
 
 /* ============================================================================
    Warning Indicator
+   White text that stands still on a solid plate: it has to be read at a glance
+   in front of the lit skyline. Red is for the frame and the icon, and only the
+   icon flashes.
    ============================================================================ */
 .warning-indicator {
     flex-direction: row;
     align-items: center;
-    background-color: rgba(255, 0, 0, 0.2);
-    border-width: 1px;
+    background-color: var(--color-bg-solid);
+    border-width: 2px;
     border-color: var(--color-red);
     border-radius: 4px;
-    padding: var(--spacing-sm);
-    margin-top: var(--spacing-md);
+    padding: 6px var(--spacing-md) 6px var(--spacing-sm);
+    margin-top: auto;
 }
 
 .warning-icon {
-    font-size: 24px;
-    color: var(--color-red);
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 12px;
+    background-color: var(--color-red);
+    font-size: 16px;
+    color: var(--color-white);
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
     margin-right: var(--spacing-sm);
 }
 
 .warning-text {
-    font-size: 12px;
-    color: var(--color-red);
+    font-size: 20px;
+    color: var(--color-white);
     -unity-font-style: bold;
 }
 
-.warning-indicator.flash {
-    background-color: rgba(255, 0, 0, 0.4);
+.warning-indicator.flash .warning-icon {
+    background-color: var(--color-white);
+    color: var(--color-red);
 }
 
 /* ============================================================================
-   Speedometer
+   Distance and Speed
    ============================================================================ */
-.speedometer {
+/* Wide enough for 199.99 km, so that it does not change its width while driving */
+.drive-panel {
     align-items: center;
-    background-color: var(--color-bg-dark);
+    background-color: var(--color-bg-solid);
     border-width: 2px;
     border-color: var(--color-cyan);
     border-radius: 8px;
-    padding: var(--spacing-md);
-    min-width: 120px;
+    padding: var(--spacing-sm);
+    min-width: 150px;
+}
+
+.distance-value {
+    font-size: 22px;
+    color: var(--color-cyan);
+    -unity-font-style: bold;
+    margin: 0;
+}
+
+/* The line between the two is its upper border: without the speed there is none */
+.speedometer {
+    align-self: stretch;
+    align-items: center;
+    border-top-width: 2px;
+    border-color: var(--color-border);
+    margin-top: 12px;
+    padding-top: 10px;
 }
 
 .speed-value {
@@ -272,9 +376,25 @@
     margin-top: -8px;
 }
 
+/* HUDController adds one mark for each speed step. Flat and side by side, as wide
+   as the line above the speed: round ones would look like the lane dots below */
 .speed-tier-indicator {
     flex-direction: row;
-    margin-top: var(--spacing-sm);
+    align-self: stretch;
+    margin: var(--spacing-xs) -2px 0;
+}
+
+.speed-tier-dot {
+    flex-grow: 1;
+    height: 5px;
+    background-color: rgba(0, 255, 255, 0.2);
+    border-radius: 2px;
+    margin: 0 2px;
+    transition-duration: 0.2s;
+}
+
+.speed-tier-dot.active {
+    background-color: var(--color-cyan);
 }
 
 .speedometer.boosted {
@@ -286,6 +406,10 @@
     text-shadow: var(--glow-magenta);
 }
 
+.speedometer.boosted .speed-tier-dot.active {
+    background-color: var(--color-magenta);
+}
+
 /* ============================================================================
    Lane Indicator
    ============================================================================ */
@@ -293,7 +417,7 @@
     flex-direction: row;
     margin-top: var(--spacing-md);
     padding: var(--spacing-sm);
-    background-color: var(--color-bg-dark);
+    background-color: var(--color-bg-solid);
     border-radius: 4px;
 }
 
@@ -307,22 +431,28 @@
 
 .lane-dot.active {
     background-color: var(--color-cyan);
-    box-shadow: var(--glow-cyan);
 }
 
 /* ============================================================================
-   Bottom Bar - Status Indicators
+   Bottom Bar - Status Indicators, with the emergency warning above them
    ============================================================================ */
 .bottom-bar {
-    flex-direction: row;
-    justify-content: center;
     align-items: center;
     padding: var(--spacing-md);
-    height: 60px;
+}
+
+/* Higher than an indicator, whose height is rounded up in small windows: the
+   warning above stays in place when one comes or goes */
+.status-row {
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-end;
+    min-height: 60px;
 }
 
 .status-indicator {
     flex-direction: row;
+    flex-shrink: 0;
     align-items: center;
     background-color: var(--color-bg-dark);
     border-width: 1px;
@@ -339,7 +469,7 @@
 }
 
 .status-text {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-cyan);
     -unity-font-style: bold;
     letter-spacing: 1px;
@@ -347,27 +477,51 @@
 
 .boost-icon {
     color: var(--color-magenta);
+    -unity-font-style: bold;
+}
+
+/* Ring with a dot in it */
+.autopilot-icon {
+    width: 16px;
+    height: 16px;
+    border-width: 2px;
+    border-color: var(--color-cyan);
+    border-radius: 8px;
+    margin-right: var(--spacing-sm);
+    justify-content: center;
+    align-items: center;
+}
+
+.autopilot-icon-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 3px;
+    background-color: var(--color-cyan);
 }
 
 /* ============================================================================
    Notifications
    ============================================================================ */
+/* Always has room for one pop-up, so that the hint below does not move when one
+   comes or goes. 4px more than it takes: each length is rounded to whole pixels */
 .notification-container {
-    position: absolute;
-    left: 50%;
-    top: 30%;
-    translate: -50% 0;
+    min-height: 54px;
+    padding-top: var(--spacing-sm);
     align-items: center;
 }
 
 .notification {
-    background-color: var(--color-bg-panel);
+    flex-direction: row;
+    align-items: center;
+    height: 34px;
+    background-color: var(--color-bg-solid);
     border-width: 2px;
     border-color: var(--color-cyan);
     border-radius: 8px;
-    padding: var(--spacing-sm) var(--spacing-lg);
+    padding: 0 var(--spacing-md);
     margin-bottom: var(--spacing-sm);
     opacity: 1;
+    transition-property: opacity;
     transition-duration: 0.3s;
 }
 
@@ -387,23 +541,83 @@
     font-size: 18px;
     color: var(--color-cyan);
     -unity-font-style: bold;
-    text-shadow: var(--glow-cyan);
+    margin: 0;
+    padding: 0;
 }
 
 .notification-value {
     font-size: 24px;
     color: var(--color-yellow);
     -unity-font-style: bold;
-    margin-left: var(--spacing-sm);
+    margin: 0 0 0 12px;
+    padding: 0;
+}
+
+/* ============================================================================
+   Tutorial Hint
+   ============================================================================ */
+.tutorial-hint {
+    max-width: 50%;     /* clear of the side panels down to about square windows */
+    align-items: center;
+    background-color: var(--color-bg-solid);
+    border-left-width: 4px;
+    border-right-width: 4px;
+    border-color: var(--color-magenta);
+    padding: var(--spacing-sm) var(--spacing-lg);
+}
+
+/* Followed: the colour of a bonus */
+.tutorial-hint.done {
+    border-color: var(--color-yellow);
+}
+
+.tutorial-title {
+    white-space: normal;
+    -unity-text-align: middle-center;
+    font-size: 26px;
+    color: var(--color-white);
+    -unity-font-style: bold;
+}
+
+.tutorial-hint.done .tutorial-title {
+    color: var(--color-yellow);
+}
+
+.tutorial-detail {
+    white-space: normal;
+    -unity-text-align: middle-center;
+    font-size: 22px;
+    color: var(--color-text-primary);
+}
+
+/* Before the HUD size scales the hint: on the screen this is 51% and 57% of the window */
+.hud-small .tutorial-hint {
+    max-width: 64%;
+}
+
+.hud-large .tutorial-hint {
+    max-width: 46%;
+}
+
+/* Scaled, this is still larger than at the normal size. With more, long hints
+   need another line, and in upright windows that hides the road ahead */
+.hud-large .tutorial-detail {
+    font-size: 20px;
 }
 
 /* ============================================================================
    Emergency Arrows
+   Readable like the warning indicator, and like a light bar: the arrows are red
+   and blue, and change places when they flash.
    ============================================================================ */
 .emergency-arrow {
     position: absolute;
     align-items: center;
-    padding: var(--spacing-sm);
+    background-color: var(--color-bg-solid);
+    border-width: 2px;
+    border-color: var(--color-red);
+    border-radius: 4px;
+    padding: 6px;
 }
 
 .emergency-arrow.left {
@@ -418,26 +632,57 @@
     translate: 0 -50%;
 }
 
+/* Part of the bottom bar */
 .emergency-arrow.behind {
-    bottom: 100px;
-    left: 50%;
-    translate: -50% 0;
+    position: relative;
+    flex-direction: row;
+    padding: 4px 6px;
+    margin-bottom: 4px;
 }
 
+/* A chevron: a box with two borders, standing on its corner */
 .arrow-icon {
-    font-size: 48px;
-    color: var(--color-red);
-    text-shadow: var(--glow-orange);
+    width: 28px;
+    height: 28px;
+    margin: 8px;
+    border-color: var(--color-red);
+    rotate: 45deg;
+}
+
+.emergency-arrow.left .arrow-icon {
+    border-left-width: 6px;
+    border-bottom-width: 6px;
+}
+
+.emergency-arrow.right .arrow-icon {
+    border-right-width: 6px;
+    border-top-width: 6px;
+}
+
+/* One on either side of the text. The point is the upper corner of the box,
+   so the box sits lower than the text for the two to line up */
+.emergency-arrow.behind .arrow-icon {
+    width: 16px;
+    height: 16px;
+    margin: 0 10px;
+    border-left-width: 5px;
+    border-top-width: 5px;
+    translate: 0 4px;
 }
 
 .arrow-label {
-    font-size: 12px;
-    color: var(--color-red);
+    font-size: 22px;
+    color: var(--color-white);
     -unity-font-style: bold;
 }
 
+.arrow-icon.second,
 .emergency-arrow.flash .arrow-icon {
-    color: var(--color-blue);
+    border-color: var(--color-blue);
+}
+
+.emergency-arrow.flash .arrow-icon.second {
+    border-color: var(--color-red);
 }
 
 /* ============================================================================
@@ -502,13 +747,14 @@
     scale: 1.05 1.05;
 }
 
-.menu-button:active {
-    background-color: rgba(0, 255, 255, 0.4);
+/* What Enter presses. It has a white border on every screen but the main menu */
+.menu-button.selected {
+    background-color: rgba(0, 255, 255, 0.2);
+    border-color: #FFFFFF;
 }
 
-.menu-button.primary {
-    background-color: rgba(0, 255, 255, 0.2);
-    border-color: var(--color-cyan);
+.menu-button:active {
+    background-color: rgba(0, 255, 255, 0.4);
 }
 
 /* ============================================================================
@@ -582,18 +828,8 @@
     100% { opacity: 1; scale: 1 1; }
 }
 
-@keyframes flash {
-    0% { opacity: 1; }
-    50% { opacity: 0.3; }
-    100% { opacity: 1; }
-}
-
 .pulse {
     animation: pulse 1s infinite;
-}
-
-.flash {
-    animation: flash 0.5s infinite;
 }
 
 /* ============================================================================
@@ -649,6 +885,11 @@
     border-color: rgba(0, 255, 255, 0.5);
 }
 
+.mode-card.nightflow:hover,
+.mode-card.nightflow.selected {
+    border-color: var(--color-cyan);
+}
+
 .mode-card.redline {
     border-color: rgba(255, 50, 50, 0.5);
 }
@@ -679,6 +920,11 @@
     background-color: rgba(100, 255, 150, 0.15);
 }
 
+/* The keys are on the modes, and not on START or BACK */
+.mode-grid.selected > .mode-card.selected {
+    border-color: #FFFFFF;
+}
+
 .mode-name {
     font-size: 18px;
     -unity-font-style: bold;
@@ -692,9 +938,9 @@
 .mode-name.freeflow { color: #66FF99; }
 
 .mode-description {
-    font-size: 11px;
+    font-size: 14px;
     color: var(--color-text-secondary);
-    text-align: center;
+    -unity-text-align: middle-center;
     white-space: normal;
 }
 
@@ -716,7 +962,7 @@
 }
 
 .seed-label {
-    font-size: 12px;
+    font-size: 15px;
     color: #66CCFF;
     margin-right: var(--spacing-sm);
     -unity-font-style: bold;
@@ -767,7 +1013,7 @@
 }
 
 .redline-milestone {
-    font-size: 12px;
+    font-size: 15px;
     color: rgba(255, 150, 150, 0.6);
     margin-top: var(--spacing-xs);
 }
@@ -809,7 +1055,7 @@
 }
 
 .mode-indicator-text {
-    font-size: 10px;
+    font-size: 14px;
     -unity-font-style: bold;
     letter-spacing: 2px;
 }
@@ -824,7 +1070,7 @@
    Classic arcade high score table aesthetic
    ============================================================================ */
 .leaderboard-panel {
-    min-width: 520px;
+    min-width: 600px;       /* enough for every mode and score, so that no filter makes it wider */
     background-color: rgba(5, 5, 15, 0.92);
     border-width: 3px;
     border-color: var(--color-cyan);
@@ -836,7 +1082,7 @@
 
 .leaderboard-header {
     align-items: center;
-    margin-bottom: var(--spacing-lg);
+    margin-bottom: var(--spacing-md);
     padding-bottom: var(--spacing-md);
     border-bottom-width: 2px;
     border-bottom-color: rgba(0, 255, 255, 0.3);
@@ -852,7 +1098,7 @@
 }
 
 .leaderboard-subtitle {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-text-secondary);
     letter-spacing: 3px;
 }
@@ -868,14 +1114,14 @@
 }
 
 .filter-tab {
-    padding: var(--spacing-xs) var(--spacing-md);
+    padding: 3px 15px;
     margin: 0 2px;
     background-color: transparent;
-    border-width: 1px;
+    border-width: 2px;      /* the selection only changes its color, so nothing moves */
     border-color: rgba(0, 255, 255, 0.2);
     border-radius: 3px;
     color: var(--color-text-secondary);
-    font-size: 10px;
+    font-size: 14px;
     -unity-font-style: bold;
     letter-spacing: 1px;
     transition-duration: 0.15s;
@@ -897,7 +1143,8 @@
 .filter-tab.redline.active {
     background-color: rgba(255, 50, 50, 0.2);
     border-color: #FF3333;
-    color: #FF3333;
+    color: #FF9999;
+    text-shadow: 0 0 10px rgba(255, 50, 50, 0.4);   /* cyan made the word unreadable */
 }
 
 .filter-tab.ghost.active {
@@ -910,6 +1157,11 @@
     background-color: rgba(100, 255, 150, 0.2);
     border-color: #66FF99;
     color: #66FF99;
+}
+
+.filter-tab.selected,
+.filter-tab.active.selected {
+    border-color: #FFFFFF;
 }
 
 /* Score Table */
@@ -929,21 +1181,21 @@
 
 .header-rank {
     width: 50px;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
 }
 
 .header-name {
     width: 80px;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
 }
 
 .header-score {
     flex-grow: 1;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
     -unity-text-align: middle-right;
@@ -952,18 +1204,23 @@
 
 .header-stats {
     width: 100px;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
     -unity-text-align: middle-right;
 }
 
-/* Score Entry Row */
+/* As high as the message, which leaves its place to the rows */
+.leaderboard-entries {
+    min-height: 88px;
+}
+
+/* Score Entry Row. Ten of them have to fit on the screen */
 .leaderboard-entry {
     flex-direction: row;
     align-items: center;
-    padding: var(--spacing-sm);
-    margin: 2px 0;
+    padding: 3px var(--spacing-sm);
+    margin: 1px 0;
     background-color: rgba(0, 20, 30, 0.5);
     border-radius: 4px;
     border-width: 1px;
@@ -999,6 +1256,18 @@
 .leaderboard-entry.rank-3 {
     background-color: rgba(205, 127, 50, 0.08);
     border-color: rgba(205, 127, 50, 0.3);
+}
+
+/* Without the room that Unity leaves above and below a label */
+.entry-rank,
+.entry-initials,
+.entry-score,
+.entry-speed,
+.entry-distance {
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
 }
 
 /* Rank Number */
@@ -1074,20 +1343,32 @@
 }
 
 .entry-speed {
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
 }
 
 .entry-distance {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(0, 255, 255, 0.5);
+}
+
+/* Shown when no run has been saved yet */
+.leaderboard-message {
+    position: absolute;
+    left: 0;
+    right: 0;
+    font-size: 14px;
+    color: var(--color-text-secondary);
+    -unity-text-align: middle-center;
+    white-space: normal;
+    padding: var(--spacing-xl) var(--spacing-md);
 }
 
 /* Mode Badge */
 .entry-mode-badge {
     padding: 2px 6px;
     border-radius: 3px;
-    font-size: 8px;
+    font-size: 12px;
     -unity-font-style: bold;
     letter-spacing: 1px;
     margin-left: var(--spacing-sm);
@@ -1191,7 +1472,7 @@
 }
 
 .initials-hint {
-    font-size: 11px;
+    font-size: 14px;
     color: var(--color-text-secondary);
     letter-spacing: 1px;
 }
@@ -1200,7 +1481,7 @@
 .leaderboard-footer {
     flex-direction: row;
     justify-content: center;
-    margin-top: var(--spacing-lg);
+    margin-top: var(--spacing-md);
     padding-top: var(--spacing-md);
     border-top-width: 1px;
     border-top-color: rgba(0, 255, 255, 0.2);
@@ -1223,6 +1504,11 @@
 .leaderboard-button:hover {
     background-color: rgba(0, 255, 255, 0.2);
     scale: 1.05 1.05;
+}
+
+.leaderboard-button.selected {
+    background-color: rgba(0, 255, 255, 0.2);
+    border-color: #FFFFFF;
 }
 
 .leaderboard-button.primary {
@@ -1273,7 +1559,7 @@
 }
 
 .your-rank-label {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-magenta);
     letter-spacing: 2px;
     margin-right: var(--spacing-sm);
@@ -1313,17 +1599,46 @@
     margin-bottom: var(--spacing-xl);
 }
 
+/* The words stand on the pulse line, which spikes in the gap between them.
+   MenuController.FitTitle sizes them, for windows that are too narrow for 72px */
 .game-title {
+    flex-direction: row;
+    justify-content: center;
+    align-self: stretch;
+    margin-bottom: var(--spacing-sm);
+}
+
+.title-word {
     font-size: 72px;
     color: var(--color-cyan);
     -unity-font-style: bold;
-    letter-spacing: 12px;
-    text-shadow:
-        0 0 20px rgba(0, 255, 255, 0.9),
-        0 0 40px rgba(0, 255, 255, 0.6),
-        0 0 60px rgba(0, 255, 255, 0.4),
-        0 0 80px rgba(0, 255, 255, 0.2);
-    margin-bottom: var(--spacing-sm);
+    letter-spacing: 12px;   /* Unity takes it as hundredths of the font size */
+    text-shadow: 0 0 20px rgba(0, 255, 255, 0.9);
+}
+
+#title-midnight {
+    margin-right: 72px;
+}
+
+/* Without the space after the last letter, or the title would not be in the middle */
+#title-pulse {
+    margin-right: -10.8px;
+}
+
+/* From one edge of the panel to the other */
+.pulse-line {
+    position: absolute;
+    left: -32px;
+    right: -32px;
+    top: 0;
+    bottom: 0;
+}
+
+/* The line itself, the pieces of the light that runs along it, and its head: a point, round which PulseLine draws them */
+.pulse-part {
+    position: absolute;
+    left: 0;
+    top: 0;
 }
 
 .game-subtitle {
@@ -1334,71 +1649,41 @@
     opacity: 0.8;
 }
 
-/* Title animation */
-@keyframes title-glow {
-    0% {
-        text-shadow:
-            0 0 20px rgba(0, 255, 255, 0.9),
-            0 0 40px rgba(0, 255, 255, 0.6),
-            0 0 60px rgba(0, 255, 255, 0.4);
-    }
-    50% {
-        text-shadow:
-            0 0 30px rgba(0, 255, 255, 1.0),
-            0 0 60px rgba(0, 255, 255, 0.8),
-            0 0 90px rgba(0, 255, 255, 0.5);
-    }
-    100% {
-        text-shadow:
-            0 0 20px rgba(0, 255, 255, 0.9),
-            0 0 40px rgba(0, 255, 255, 0.6),
-            0 0 60px rgba(0, 255, 255, 0.4);
-    }
-}
-
-.game-title.animated {
-    animation: title-glow 3s ease-in-out infinite;
-}
-
-/* Press Start Prompt */
-.press-start-container {
-    margin-top: var(--spacing-xl);
-    margin-bottom: var(--spacing-lg);
-}
-
+/* Press Start Prompt: in the middle of the room of the list */
 .press-start-text {
-    font-size: 20px;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    -unity-text-align: middle-center;
+    font-size: 28px;
     color: var(--color-white);
     -unity-font-style: bold;
     letter-spacing: 6px;
     text-shadow: 0 0 15px rgba(255, 255, 255, 0.6);
 }
 
-@keyframes press-start-blink {
-    0% { opacity: 1; }
-    50% { opacity: 0.3; }
-    100% { opacity: 1; }
-}
-
-.press-start-text.blink {
-    animation: press-start-blink 1.2s ease-in-out infinite;
-}
-
 /* Main Menu Items */
+.main-menu-body {
+    margin-top: var(--spacing-lg);
+}
+
 .main-menu-items {
     align-items: center;
-    margin-top: var(--spacing-lg);
 }
 
 .main-menu-item {
     width: 280px;
-    padding: var(--spacing-md) var(--spacing-xl);
+    height: 56px;       /* with the thicker border of the selection, too: nothing moves */
+    padding: 0 var(--spacing-xl);
     margin: var(--spacing-xs) 0;
     background-color: transparent;
     border-width: 2px;
     border-color: rgba(0, 255, 255, 0.3);
     border-radius: 4px;
     align-items: center;
+    transition-property: background-color, border-color, scale;
     transition-duration: 0.2s;
 }
 
@@ -1487,13 +1772,13 @@
 }
 
 .version-text {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(0, 255, 255, 0.4);
     letter-spacing: 2px;
 }
 
 .copyright-text {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(255, 255, 255, 0.3);
     margin-top: var(--spacing-xs);
 }
@@ -1501,6 +1786,19 @@
 /* ============================================================================
    Credits Screen
    ============================================================================ */
+.credits-scroll {
+    width: 420px;
+    height: 230px;
+    margin-bottom: var(--spacing-lg);
+}
+
+.credits-content {
+    font-size: 18px;
+    color: var(--color-text-primary);
+    -unity-text-align: upper-center;
+    white-space: normal;
+}
+
 .credits-overlay {
     position: absolute;
     left: 0;
@@ -1549,7 +1847,7 @@
 .credits-section-content {
     font-size: 16px;
     color: var(--color-text-primary);
-    text-align: center;
+    -unity-text-align: middle-center;
 }
 
 .credits-divider {
@@ -1560,9 +1858,9 @@
 }
 
 .credits-thanks {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-text-secondary);
-    text-align: center;
+    -unity-text-align: middle-center;
     white-space: normal;
     margin-top: var(--spacing-lg);
 }
@@ -1625,7 +1923,7 @@
 }
 
 .settings-section-title {
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-magenta);
     -unity-font-style: bold;
     letter-spacing: 2px;
@@ -1639,7 +1937,18 @@
     flex-direction: row;
     justify-content: space-between;
     align-items: center;
-    padding: var(--spacing-sm) 0;
+    /* The frame of the selected row always takes its room, so nothing moves with
+       it. On the sides it stands in the padding of the tab */
+    margin: 0 -8px;
+    padding: 6px;
+    border-width: 2px;
+    border-color: transparent;
+    border-radius: 4px;
+}
+
+.settings-row.selected {
+    background-color: rgba(0, 255, 255, 0.03);
+    border-color: #FFFFFF;
 }
 
 .settings-label {
@@ -1668,7 +1977,7 @@
 
 .settings-slider-value {
     width: 40px;
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-cyan);
     -unity-font-style: bold;
     -unity-text-align: middle-right;
@@ -1708,13 +2017,6 @@
 .settings-dropdown {
     width: 160px;
     height: 28px;
-    background-color: rgba(0, 0, 0, 0.4);
-    border-width: 1px;
-    border-color: rgba(0, 255, 255, 0.4);
-    border-radius: 4px;
-    padding: 0 var(--spacing-sm);
-    color: var(--color-cyan);
-    font-size: 12px;
 }
 
 .settings-buttons {
@@ -1772,15 +2074,23 @@
     border-width: 1px;
     border-color: rgba(0, 255, 255, 0.4);
     border-radius: 3px;
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-cyan);
     -unity-font-style: bold;
     margin-right: var(--spacing-xs);
 }
 
 .hint-action {
-    font-size: 10px;
+    font-size: 14px;
     color: var(--color-text-secondary);
+}
+
+/* On the title panel the hints sit under the menu, not at the screen edge */
+.main-menu-panel .menu-hints {
+    position: relative;
+    bottom: 0;
+    flex-wrap: wrap;
+    margin-top: var(--spacing-md);
 }
 
 /* ============================================================================
@@ -1798,14 +2108,14 @@
 }
 
 .settings-tab {
-    padding: var(--spacing-sm) var(--spacing-md);
+    padding: 7px 15px;
     margin: 0 2px;
     background-color: transparent;
-    border-width: 1px;
+    border-width: 2px;      /* the selection only changes its color, so nothing moves */
     border-color: transparent;
     border-radius: 4px;
     color: var(--color-text-secondary);
-    font-size: 11px;
+    font-size: 14px;
     -unity-font-style: bold;
     letter-spacing: 1px;
     transition-duration: 0.15s;
@@ -1816,17 +2126,50 @@
     color: var(--color-cyan);
 }
 
-.settings-tab.selected {
+.settings-tab.active {
     background-color: rgba(0, 255, 255, 0.2);
     border-color: var(--color-cyan);
     color: var(--color-cyan);
     text-shadow: var(--glow-cyan);
 }
 
+.settings-tab.selected {
+    border-color: #FFFFFF;
+}
+
+/* Scroll bars: a thin neon bar in place of Unity's grey one with arrows */
+.unity-scroll-view__vertical-scroller {
+    width: 8px;
+    border-left-width: 0;
+}
+
+.unity-scroll-view__vertical-scroller > .unity-scroller__low-button,
+.unity-scroll-view__vertical-scroller > .unity-scroller__high-button {
+    display: none;
+}
+
+.unity-scroll-view__vertical-scroller > .unity-scroller__slider {
+    margin: 0;
+}
+
+.unity-scroll-view__vertical-scroller .unity-base-slider__tracker {
+    background-color: rgba(0, 255, 255, 0.1);
+    border-width: 0;
+    border-radius: 4px;
+}
+
+.unity-scroll-view__vertical-scroller .unity-base-slider__dragger {
+    width: 8px;
+    left: 0;
+    background-color: rgba(0, 255, 255, 0.5);
+    border-width: 0;
+    border-radius: 4px;
+}
+
 /* Settings Content Scroll */
+/* The same height on every tab, or the tabs would jump */
 .settings-content {
-    flex-grow: 1;
-    max-height: 400px;
+    height: 400px;
     padding: var(--spacing-sm);
     background-color: rgba(0, 0, 0, 0.2);
     border-radius: 6px;
@@ -1854,7 +2197,7 @@
 
 .binding-label {
     flex-grow: 1;
-    font-size: 13px;
+    font-size: 15px;
     color: var(--color-text-primary);
     letter-spacing: 1px;
 }
@@ -1869,7 +2212,7 @@
     border-color: rgba(0, 255, 255, 0.4);
     border-radius: 4px;
     color: var(--color-cyan);
-    font-size: 12px;
+    font-size: 15px;
     -unity-font-style: bold;
     letter-spacing: 1px;
     -unity-text-align: middle-center;
@@ -1892,6 +2235,12 @@
     background-color: rgba(255, 0, 255, 0.15);
 }
 
+.binding-key.selected,
+.binding-key.selected:hover {
+    background-color: rgba(255, 255, 255, 0.04);
+    border-color: #FFFFFF;
+}
+
 .binding-key.listening {
     background-color: rgba(255, 255, 0, 0.2);
     border-color: var(--color-yellow);
@@ -1907,16 +2256,11 @@
 /* Settings Value Display */
 .settings-value {
     min-width: 50px;
-    font-size: 12px;
+    font-size: 15px;
     color: var(--color-cyan);
     -unity-font-style: bold;
     -unity-text-align: middle-right;
     margin-left: var(--spacing-sm);
-}
-
-/* Toggle Row */
-.toggle-row {
-    padding: var(--spacing-sm) 0;
 }
 
 /* Settings Reset Button */
@@ -1928,6 +2272,11 @@
 
 .settings-button.reset:hover {
     background-color: rgba(255, 136, 0, 0.2);
+}
+
+.settings-button.reset.selected {
+    background-color: rgba(255, 136, 0, 0.1);
+    border-color: #FFFFFF;
 }
 
 /* Rebind Prompt Overlay */
@@ -2023,9 +2372,9 @@
     border-width: 1px;
     border-color: rgba(0, 255, 255, 0.4);
     border-radius: 4px;
-    padding: 4px 8px;
+    padding: 0 8px;
     color: var(--color-cyan);
-    font-size: 12px;
+    font-size: 15px;
 }
 
 .settings-dropdown .unity-base-popup-field__arrow {
@@ -2037,63 +2386,103 @@
     background-color: rgba(0, 255, 255, 0.1);
 }
 
+/* The open list of a drop-down. Unity adds it to the panel, outside the HUD document,
+   so these rules cannot start with a .settings class. Its text is under the text of
+   the field, and the check mark under the arrow */
+.unity-base-dropdown__container-outer {
+    margin-top: 2px;
+    background-color: var(--color-bg-solid);
+    border-width: 1px;
+    border-color: var(--color-cyan);
+    border-radius: 4px;
+}
+
+/* The room around the entries belongs here. Unity does not count a padding of the outer
+   one or a margin of this one: the list would shrink and get a scroll bar */
+.unity-base-dropdown__container-inner {
+    background-color: transparent;
+    padding: 2px;
+}
+
+.unity-base-dropdown__item {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: center;
+    height: 25px;
+    padding: 0 2px 0 6px;
+    border-radius: 3px;
+}
+
+/* The entry under the mouse, or the one that the keys have reached */
+.unity-base-dropdown__item:hover {
+    background-color: rgba(0, 255, 255, 0.1);
+}
+
+.unity-base-dropdown__label {
+    margin: 0;
+    padding: 0;
+    font-size: 15px;
+    color: var(--color-cyan);
+}
+
+.unity-base-dropdown__checkmark {
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    min-height: 18px;
+    -unity-background-image-tint-color: var(--color-cyan);
+}
+
 /* ============================================================================
-   Performance Stats Panel
-   Debug/developer overlay for performance metrics
+   Performance Stats
+   Debug/developer overlay for performance metrics (SHOW FPS setting)
    ============================================================================ */
 
+/* One line: what has no room in a narrow window goes to a second one, which is cut
+   off. The displays below have a margin of their own, so they may come closer */
 .perf-panel {
-    position: absolute;
-    top: var(--spacing-sm);
-    right: var(--spacing-sm);
+    flex-direction: row;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    height: 20px;
+    margin-bottom: -8px;
+    overflow: hidden;
     background-color: rgba(0, 0, 0, 0.85);
-    border-width: 1px;
+    border-bottom-width: 1px;
     border-color: rgba(0, 255, 0, 0.5);
-    border-radius: 4px;
-    padding: var(--spacing-sm);
-    min-width: 160px;
+    padding: 1px 0 0 var(--spacing-md);
 }
 
 .perf-panel.hidden {
     display: none;
 }
 
-.perf-title {
-    font-size: 10px;
-    color: rgba(0, 255, 0, 0.9);
-    letter-spacing: 3px;
-    -unity-font-style: bold;
-    margin-bottom: var(--spacing-xs);
-    padding-bottom: var(--spacing-xs);
-    border-bottom-width: 1px;
-    border-bottom-color: rgba(0, 255, 0, 0.3);
-}
-
-.perf-stats {
-    flex-direction: column;
-}
-
 .perf-row {
     flex-direction: row;
-    justify-content: space-between;
     align-items: center;
-    padding: 1px 0;
+    margin-right: var(--spacing-md);
 }
 
 .perf-label {
-    font-size: 9px;
+    font-size: 12px;
     color: rgba(0, 255, 0, 0.6);
-    letter-spacing: 1px;
-    min-width: 60px;
+    margin: 0 var(--spacing-xs) 0 0;
+    padding: 0;
 }
 
+/* Wide enough for the usual numbers, so that those after it stand still */
 .perf-value {
-    font-size: 10px;
+    font-size: 14px;
     color: rgba(0, 255, 0, 1.0);
     -unity-font-style: bold;
-    -unity-text-align: upper-right;
-    min-width: 70px;
+    margin: 0;
+    padding: 0;
+    min-width: 28px;
     text-shadow: 0 0 4px rgba(0, 255, 0, 0.5);
+}
+
+.perf-value.long {
+    min-width: 72px;
 }
 
 /* FPS coloring based on performance */
@@ -2140,7 +2529,7 @@
 }
 
 .challenge-title {
-    font-size: 12px;
+    font-size: 15px;
     color: rgba(255, 200, 0, 0.9);
     -unity-font-style: bold;
     letter-spacing: 2px;
@@ -2152,7 +2541,10 @@
 }
 
 .streak-icon {
-    font-size: 14px;
+    font-size: 12px;
+    color: rgba(255, 150, 50, 0.8);
+    -unity-font-style: bold;
+    letter-spacing: 1px;
     margin-right: 4px;
 }
 
@@ -2230,7 +2622,7 @@
 }
 
 .challenge-desc {
-    font-size: 11px;
+    font-size: 14px;
     color: var(--color-text-primary);
     margin-bottom: 2px;
 }
@@ -2257,13 +2649,13 @@
 }
 
 .challenge-progress-text {
-    font-size: 9px;
+    font-size: 12px;
     color: var(--color-text-secondary);
 }
 
 /* Challenge Reward */
 .challenge-reward {
-    font-size: 11px;
+    font-size: 14px;
     color: rgba(255, 200, 0, 0.9);
     -unity-font-style: bold;
     min-width: 50px;
@@ -2292,10 +2684,15 @@
     display: none;
 }
 
+/* A tick: the left and bottom edges of a flat box, turned */
 .check-icon {
-    font-size: 12px;
-    color: #00FF64;
-    -unity-font-style: bold;
+    width: 10px;
+    height: 6px;
+    margin-bottom: 3px;
+    border-left-width: 2px;
+    border-bottom-width: 2px;
+    border-color: #00FF64;
+    rotate: -45deg;
 }
 
 /* Weekly Section */
@@ -2307,7 +2704,7 @@
 }
 
 .weekly-label {
-    font-size: 9px;
+    font-size: 12px;
     color: rgba(138, 43, 226, 0.8);
     letter-spacing: 2px;
     -unity-font-style: bold;
@@ -2340,13 +2737,13 @@
 }
 
 .timer-label {
-    font-size: 9px;
+    font-size: 12px;
     color: var(--color-text-secondary);
     margin-right: var(--spacing-xs);
 }
 
 .timer-value {
-    font-size: 11px;
+    font-size: 14px;
     color: rgba(255, 200, 0, 0.9);
     -unity-font-style: bold;
     letter-spacing: 1px;

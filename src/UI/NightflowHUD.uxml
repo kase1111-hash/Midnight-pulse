@@ -2,17 +2,57 @@
 <ui:UXML xmlns:ui="UnityEngine.UIElements" xmlns:uie="UnityEditor.UIElements"
          xsi="http://www.w3.org/2001/XMLSchema-instance"
          schemaLocation="UnityEngine.UIElements UIElements.xsd">
+    <ui:Style src="NightflowHUD.uss" />
+    <ui:Style src="NightflowTouch.uss" />
+
+    <!-- Performance Stats (SHOW FPS setting): one line across the top edge. The HUD begins below
+         it, so it cannot cover a display. The least important values are at the end, which has
+         no room in narrow windows -->
+    <ui:VisualElement name="perf-panel" class="perf-panel hidden">
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="FPS" class="perf-label" />
+            <ui:Label name="perf-fps" text="60" class="perf-value" />
+        </ui:VisualElement>
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="FRAME" class="perf-label" />
+            <ui:Label name="perf-frametime" text="16.7ms" class="perf-value long" />
+        </ui:VisualElement>
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="MIN/MAX" class="perf-label" />
+            <ui:Label name="perf-minmax" text="16.7/16.7" class="perf-value long" />
+        </ui:VisualElement>
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="ENTITIES" class="perf-label" />
+            <ui:Label name="perf-entities" text="0" class="perf-value" />
+        </ui:VisualElement>
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="TRAFFIC" class="perf-label" />
+            <ui:Label name="perf-traffic" text="0" class="perf-value" />
+        </ui:VisualElement>
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="HAZARDS" class="perf-label" />
+            <ui:Label name="perf-hazards" text="0" class="perf-value" />
+        </ui:VisualElement>
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="SEGMENTS" class="perf-label" />
+            <ui:Label name="perf-segments" text="0" class="perf-value" />
+        </ui:VisualElement>
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="SPEED" class="perf-label" />
+            <ui:Label name="perf-speed" text="0 m/s" class="perf-value long" />
+        </ui:VisualElement>
+        <ui:VisualElement name="perf-row" class="perf-row">
+            <ui:Label text="POS Z" class="perf-label" />
+            <ui:Label name="perf-position" text="0m" class="perf-value long" />
+        </ui:VisualElement>
+    </ui:VisualElement>
 
     <!-- Main HUD Container -->
     <ui:VisualElement name="hud-root" class="hud-root">
 
-        <!-- Top Bar: Score and Multiplier -->
-        <ui:VisualElement name="top-bar" class="top-bar">
-            <ui:VisualElement name="score-container" class="score-container">
-                <ui:Label name="score-label" text="SCORE" class="label-small" />
-                <ui:Label name="score-value" text="0" class="score-value" />
-            </ui:VisualElement>
-
+        <!-- Top Center: Multiplier, Pop-ups and Driving Hint, one below the other. First, so
+             that the other displays are drawn over it where a narrow window makes them overlap -->
+        <ui:VisualElement name="center-column" class="center-column">
             <ui:VisualElement name="multiplier-container" class="multiplier-container">
                 <ui:Label name="multiplier-value" text="x1.0" class="multiplier-value" />
                 <ui:VisualElement name="multiplier-bar" class="multiplier-bar">
@@ -20,9 +60,21 @@
                 </ui:VisualElement>
             </ui:VisualElement>
 
-            <ui:VisualElement name="distance-container" class="distance-container">
-                <ui:Label name="distance-label" text="DISTANCE" class="label-small" />
-                <ui:Label name="distance-value" text="0.00 km" class="distance-value" />
+            <!-- NotificationController adds the pop-ups here -->
+            <ui:VisualElement name="notification-container" class="notification-container" />
+
+            <!-- Driving hint for new players (TutorialController) -->
+            <ui:VisualElement name="tutorial-hint" class="tutorial-hint hidden">
+                <ui:Label name="tutorial-title" class="tutorial-title" />
+                <ui:Label name="tutorial-detail" class="tutorial-detail" />
+            </ui:VisualElement>
+        </ui:VisualElement>
+
+        <!-- Top Bar: Score -->
+        <ui:VisualElement name="top-bar" class="top-bar">
+            <ui:VisualElement name="score-container" class="score-container">
+                <ui:Label name="score-label" text="SCORE" class="label-small" />
+                <ui:Label name="score-value" text="0" class="score-value" />
             </ui:VisualElement>
         </ui:VisualElement>
 
@@ -34,27 +86,37 @@
                     <ui:VisualElement name="damage-bar-bg" class="damage-bar-bg" />
                     <ui:VisualElement name="damage-bar-fill" class="damage-bar-fill" />
                 </ui:VisualElement>
+                <!-- The car's four corners seen from above, in the order HUDController lights them -->
                 <ui:VisualElement name="damage-zones" class="damage-zones">
-                    <ui:VisualElement name="damage-front" class="damage-zone" />
-                    <ui:VisualElement name="damage-left" class="damage-zone" />
-                    <ui:VisualElement name="damage-right" class="damage-zone" />
-                    <ui:VisualElement name="damage-rear" class="damage-zone" />
+                    <ui:VisualElement name="damage-front-left" class="damage-zone" />
+                    <ui:VisualElement name="damage-front-right" class="damage-zone" />
+                    <ui:VisualElement name="damage-rear-left" class="damage-zone" />
+                    <ui:VisualElement name="damage-rear-right" class="damage-zone" />
                 </ui:VisualElement>
             </ui:VisualElement>
 
+            <!-- Icons are plain text or shapes drawn by the stylesheet: a browser build
+                 has no system fonts to fall back on, and the built-in font has no symbols -->
+
             <!-- Warning Indicator -->
             <ui:VisualElement name="warning-indicator" class="warning-indicator hidden">
-                <ui:Label name="warning-icon" text="⚠" class="warning-icon" />
+                <ui:Label name="warning-icon" text="!" class="warning-icon" />
                 <ui:Label name="warning-text" text="DAMAGE CRITICAL" class="warning-text" />
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <!-- Right Side: Speedometer -->
+        <!-- Right Side: Distance and Speed in one box, Lane -->
         <ui:VisualElement name="right-panel" class="side-panel right-panel">
-            <ui:VisualElement name="speedometer" class="speedometer">
-                <ui:Label name="speed-value" text="0" class="speed-value" />
-                <ui:Label name="speed-unit" text="km/h" class="speed-unit" />
-                <ui:VisualElement name="speed-tier-indicator" class="speed-tier-indicator" />
+            <ui:VisualElement name="drive-panel" class="drive-panel">
+                <ui:Label name="distance-label" text="DISTANCE" class="label-small" />
+                <ui:Label name="distance-value" text="0.00 km" class="distance-value" />
+
+                <!-- The SPEEDOMETER setting hides this part, with the line above it -->
+                <ui:VisualElement name="speedometer" class="speedometer">
+                    <ui:Label name="speed-value" text="0" class="speed-value" />
+                    <ui:Label name="speed-unit" text="km/h" class="speed-unit" />
+                    <ui:VisualElement name="speed-tier-indicator" class="speed-tier-indicator" />
+                </ui:VisualElement>
             </ui:VisualElement>
 
             <!-- Lane Position Indicator -->
@@ -66,73 +128,35 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <!-- Bottom Center: Status Indicators -->
+        <!-- Bottom Center: Emergency Warning above the Status Indicators -->
         <ui:VisualElement name="bottom-bar" class="bottom-bar">
-            <ui:VisualElement name="autopilot-indicator" class="status-indicator hidden">
-                <ui:Label name="autopilot-icon" text="◎" class="status-icon" />
-                <ui:Label name="autopilot-text" text="AUTOPILOT" class="status-text" />
+            <ui:VisualElement name="emergency-behind" class="emergency-arrow behind hidden">
+                <ui:VisualElement class="arrow-icon" />
+                <ui:Label text="EMERGENCY APPROACHING" class="arrow-label" />
+                <ui:VisualElement class="arrow-icon second" />
             </ui:VisualElement>
 
-            <ui:VisualElement name="boost-indicator" class="status-indicator hidden">
-                <ui:Label name="boost-icon" text="▶▶" class="status-icon boost-icon" />
-                <ui:Label name="boost-text" text="BOOST" class="status-text" />
-            </ui:VisualElement>
-        </ui:VisualElement>
+            <ui:VisualElement name="status-row" class="status-row">
+                <ui:VisualElement name="autopilot-indicator" class="status-indicator hidden">
+                    <ui:VisualElement name="autopilot-icon" class="autopilot-icon">
+                        <ui:VisualElement class="autopilot-icon-dot" />
+                    </ui:VisualElement>
+                    <ui:Label name="autopilot-text" text="AUTOPILOT" class="status-text" />
+                </ui:VisualElement>
 
-        <!-- Notification Popup Container -->
-        <ui:VisualElement name="notification-container" class="notification-container">
-            <!-- Dynamic notifications will be added here -->
-        </ui:VisualElement>
-
-        <!-- Performance Stats Panel (Debug/Dev) -->
-        <ui:VisualElement name="perf-panel" class="perf-panel hidden">
-            <ui:Label name="perf-title" text="STATS" class="perf-title" />
-            <ui:VisualElement name="perf-stats" class="perf-stats">
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="FPS" class="perf-label" />
-                    <ui:Label name="perf-fps" text="60" class="perf-value" />
-                </ui:VisualElement>
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="FRAME" class="perf-label" />
-                    <ui:Label name="perf-frametime" text="16.7ms" class="perf-value" />
-                </ui:VisualElement>
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="MIN/MAX" class="perf-label" />
-                    <ui:Label name="perf-minmax" text="16.7/16.7" class="perf-value" />
-                </ui:VisualElement>
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="ENTITIES" class="perf-label" />
-                    <ui:Label name="perf-entities" text="0" class="perf-value" />
-                </ui:VisualElement>
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="TRAFFIC" class="perf-label" />
-                    <ui:Label name="perf-traffic" text="0" class="perf-value" />
-                </ui:VisualElement>
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="HAZARDS" class="perf-label" />
-                    <ui:Label name="perf-hazards" text="0" class="perf-value" />
-                </ui:VisualElement>
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="SEGMENTS" class="perf-label" />
-                    <ui:Label name="perf-segments" text="0" class="perf-value" />
-                </ui:VisualElement>
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="SPEED" class="perf-label" />
-                    <ui:Label name="perf-speed" text="0 m/s" class="perf-value" />
-                </ui:VisualElement>
-                <ui:VisualElement name="perf-row" class="perf-row">
-                    <ui:Label text="POS Z" class="perf-label" />
-                    <ui:Label name="perf-position" text="0m" class="perf-value" />
+                <ui:VisualElement name="boost-indicator" class="status-indicator hidden">
+                    <ui:Label name="boost-icon" text="&gt;&gt;" class="status-icon boost-icon" />
+                    <ui:Label name="boost-text" text="BOOST" class="status-text" />
                 </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
 
         <!-- Daily Challenges Panel -->
-        <ui:VisualElement name="challenge-panel" class="challenge-panel">
+        <ui:VisualElement name="challenge-panel" class="challenge-panel hidden">
             <ui:VisualElement name="challenge-header" class="challenge-header">
                 <ui:Label name="challenge-title" text="DAILY CHALLENGES" class="challenge-title" />
                 <ui:VisualElement name="streak-container" class="streak-container">
-                    <ui:Label name="streak-icon" text="🔥" class="streak-icon" />
+                    <ui:Label name="streak-icon" text="STREAK" class="streak-icon" />
                     <ui:Label name="streak-value" text="0" class="streak-value" />
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -150,7 +174,7 @@
                     </ui:VisualElement>
                     <ui:Label name="challenge-0-reward" text="+500" class="challenge-reward" />
                     <ui:VisualElement name="challenge-0-check" class="challenge-check hidden">
-                        <ui:Label text="✓" class="check-icon" />
+                        <ui:VisualElement class="check-icon" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 
@@ -166,7 +190,7 @@
                     </ui:VisualElement>
                     <ui:Label name="challenge-1-reward" text="+1500" class="challenge-reward" />
                     <ui:VisualElement name="challenge-1-check" class="challenge-check hidden">
-                        <ui:Label text="✓" class="check-icon" />
+                        <ui:VisualElement class="check-icon" />
                     </ui:VisualElement>
                 </ui:VisualElement>
 
@@ -182,7 +206,7 @@
                     </ui:VisualElement>
                     <ui:Label name="challenge-2-reward" text="+5000" class="challenge-reward" />
                     <ui:VisualElement name="challenge-2-check" class="challenge-check hidden">
-                        <ui:Label text="✓" class="check-icon" />
+                        <ui:VisualElement class="check-icon" />
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -201,7 +225,7 @@
                     </ui:VisualElement>
                     <ui:Label name="weekly-reward" text="+10000" class="challenge-reward weekly" />
                     <ui:VisualElement name="weekly-check" class="challenge-check hidden">
-                        <ui:Label text="✓" class="check-icon" />
+                        <ui:VisualElement class="check-icon" />
                     </ui:VisualElement>
                 </ui:VisualElement>
             </ui:VisualElement>
@@ -213,35 +237,92 @@
             </ui:VisualElement>
         </ui:VisualElement>
 
-        <!-- Emergency Vehicle Warning Arrows -->
+        <!-- Emergency Vehicle Warning Arrows for the sides -->
         <ui:VisualElement name="emergency-left" class="emergency-arrow left hidden">
-            <ui:Label text="◀" class="arrow-icon" />
+            <ui:VisualElement class="arrow-icon" />
             <ui:Label text="EMERGENCY" class="arrow-label" />
         </ui:VisualElement>
 
         <ui:VisualElement name="emergency-right" class="emergency-arrow right hidden">
-            <ui:Label text="▶" class="arrow-icon" />
+            <ui:VisualElement class="arrow-icon" />
             <ui:Label text="EMERGENCY" class="arrow-label" />
         </ui:VisualElement>
 
-        <ui:VisualElement name="emergency-behind" class="emergency-arrow behind hidden">
-            <ui:Label text="▲" class="arrow-icon" />
-            <ui:Label text="EMERGENCY APPROACHING" class="arrow-label" />
+        <!-- The driving buttons, for players without keys (TouchController). Only drawn: TouchControls
+             reads the fingers, because a car cannot wait for the event system, nor for one finger -->
+        <ui:VisualElement name="touch-controls" picking-mode="Ignore" class="touch-controls hidden">
+            <ui:VisualElement picking-mode="Ignore" class="touch-group left">
+                <ui:VisualElement name="touch-left" picking-mode="Ignore" class="touch-button first">
+                    <ui:VisualElement picking-mode="Ignore" class="touch-arrow left" />
+                </ui:VisualElement>
+                <ui:VisualElement name="touch-right" picking-mode="Ignore" class="touch-button last">
+                    <ui:VisualElement picking-mode="Ignore" class="touch-arrow right" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:VisualElement picking-mode="Ignore" class="touch-group right">
+                <ui:VisualElement name="touch-handbrake" picking-mode="Ignore" class="touch-button handbrake first">
+                    <ui:Label text="E-&#10;BRAKE" picking-mode="Ignore" class="touch-label" />
+                </ui:VisualElement>
+                <ui:VisualElement name="touch-brake" picking-mode="Ignore" class="touch-button brake">
+                    <ui:Label text="BRAKE" picking-mode="Ignore" class="touch-label" />
+                </ui:VisualElement>
+                <ui:VisualElement name="touch-gas" picking-mode="Ignore" class="touch-button gas last">
+                    <ui:Label text="GAS" picking-mode="Ignore" class="touch-label" />
+                </ui:VisualElement>
+            </ui:VisualElement>
+            <ui:Button name="touch-pause" class="touch-pause">
+                <ui:VisualElement picking-mode="Ignore" class="pause-box">
+                    <ui:VisualElement picking-mode="Ignore" class="pause-bar" />
+                    <ui:VisualElement picking-mode="Ignore" class="pause-bar" />
+                </ui:VisualElement>
+            </ui:Button>
         </ui:VisualElement>
 
     </ui:VisualElement>
 
     <!-- Main Menu Overlay -->
-    <ui:VisualElement name="main-menu-overlay" class="overlay">
+    <ui:VisualElement name="main-menu-overlay" class="overlay hidden">
         <ui:VisualElement name="main-menu-panel" class="menu-panel main-menu-panel">
-            <ui:Label name="game-title" text="MIDNIGHT PULSE" class="game-title" />
-            <ui:Label name="press-start-text" text="PRESS START" class="press-start-text blink" />
-            <ui:VisualElement name="main-menu-items" class="main-menu-items hidden">
-                <ui:Button name="menu-item-0" text="PLAY" class="menu-button main-menu-item selected" />
-                <ui:Button name="menu-item-1" text="LEADERBOARD" class="menu-button main-menu-item" />
-                <ui:Button name="menu-item-2" text="SETTINGS" class="menu-button main-menu-item" />
-                <ui:Button name="menu-item-3" text="CREDITS" class="menu-button main-menu-item" />
-                <ui:Button name="menu-item-4" text="QUIT" class="menu-button main-menu-item" />
+            <!-- The words stand on a red pulse line that spikes between them (PulseLine) -->
+            <ui:VisualElement name="game-title" class="game-title">
+                <ui:Label name="title-midnight" text="MIDNIGHT" class="title-word" />
+                <ui:Label name="title-pulse" text="PULSE" class="title-word" />
+            </ui:VisualElement>
+
+            <!-- PRESS START stands where the list will be, so the menu never changes its size -->
+            <ui:VisualElement name="main-menu-body" class="main-menu-body">
+                <ui:VisualElement name="main-menu-items" class="main-menu-items invisible">
+                    <ui:Button name="menu-item-0" text="PLAY" class="menu-button main-menu-item selected" />
+                    <ui:Button name="menu-item-1" text="HIGH SCORES" class="menu-button main-menu-item" />
+                    <ui:Button name="menu-item-2" text="SETTINGS" class="menu-button main-menu-item" />
+                    <ui:Button name="menu-item-3" text="CREDITS" class="menu-button main-menu-item" />
+                    <ui:Button name="menu-item-4" text="QUIT" class="menu-button main-menu-item" />
+                </ui:VisualElement>
+                <ui:Label name="press-start-text" text="PRESS START" picking-mode="Ignore" class="press-start-text" />
+            </ui:VisualElement>
+
+            <!-- Default controls, for players who arrive without a manual -->
+            <ui:VisualElement name="menu-hints" class="menu-hints for-keys">
+                <ui:VisualElement class="hint-item">
+                    <ui:Label text="W / UP" class="hint-key" />
+                    <ui:Label text="ACCELERATE" class="hint-action" />
+                </ui:VisualElement>
+                <ui:VisualElement class="hint-item">
+                    <ui:Label text="S / DOWN" class="hint-key" />
+                    <ui:Label text="BRAKE" class="hint-action" />
+                </ui:VisualElement>
+                <ui:VisualElement class="hint-item">
+                    <ui:Label text="A D / LEFT RIGHT" class="hint-key" />
+                    <ui:Label text="STEER" class="hint-action" />
+                </ui:VisualElement>
+                <ui:VisualElement class="hint-item">
+                    <ui:Label text="SPACE" class="hint-key" />
+                    <ui:Label text="HANDBRAKE" class="hint-action" />
+                </ui:VisualElement>
+                <ui:VisualElement class="hint-item">
+                    <ui:Label text="P" class="hint-key" />
+                    <ui:Label text="PAUSE" class="hint-action" />
+                </ui:VisualElement>
             </ui:VisualElement>
         </ui:VisualElement>
     </ui:VisualElement>
@@ -251,9 +332,9 @@
         <ui:VisualElement name="credits-panel" class="menu-panel credits-panel">
             <ui:Label name="credits-title" text="CREDITS" class="menu-title" />
             <ui:ScrollView name="credits-scroll" class="credits-scroll">
-                <ui:Label name="credits-content" text="MIDNIGHT PULSE\n\nA high-speed arcade racing experience\n\nDeveloped with Unity DOTS\n\nThank you for playing!" class="credits-content" />
+                <ui:Label name="credits-content" text="MIDNIGHT PULSE&#10;&#10;A high-speed arcade racing experience&#10;&#10;Developed with Unity DOTS&#10;&#10;Thank you for playing!" class="credits-content" />
             </ui:ScrollView>
-            <ui:Button name="credits-back" text="BACK" class="menu-button" />
+            <ui:Button name="credits-back" text="BACK" class="menu-button selected" />
         </ui:VisualElement>
     </ui:VisualElement>
 
@@ -272,7 +353,7 @@
                 </ui:VisualElement>
                 <ui:VisualElement name="mode-ghost" class="mode-card ghost">
                     <ui:Label text="GHOST" class="mode-name ghost" />
-                    <ui:Label text="Race against your best time" class="mode-description" />
+                    <ui:Label text="Race the ghost of your previous run" class="mode-description" />
                 </ui:VisualElement>
                 <ui:VisualElement name="mode-freeflow" class="mode-card freeflow">
                     <ui:Label text="FREEFLOW" class="mode-name freeflow" />
@@ -280,7 +361,7 @@
                 </ui:VisualElement>
             </ui:VisualElement>
             <ui:VisualElement name="mode-buttons" class="settings-buttons">
-                <ui:Button name="mode-start" text="START" class="menu-button primary" />
+                <ui:Button name="mode-start" text="START" class="menu-button" />
                 <ui:Button name="mode-back" text="BACK" class="menu-button" />
             </ui:VisualElement>
         </ui:VisualElement>
@@ -291,7 +372,7 @@
         <ui:VisualElement name="leaderboard-panel" class="leaderboard-panel">
             <ui:VisualElement name="leaderboard-header" class="leaderboard-header">
                 <ui:Label name="leaderboard-title" text="HIGH SCORES" class="leaderboard-title" />
-                <ui:Label name="leaderboard-subtitle" text="TOP 10 PLAYERS" class="leaderboard-subtitle" />
+                <ui:Label name="leaderboard-subtitle" text="YOUR BEST RUNS" class="leaderboard-subtitle" />
             </ui:VisualElement>
             <ui:VisualElement name="leaderboard-filters" class="leaderboard-filters">
                 <ui:Button name="filter-all" text="ALL" class="filter-tab active" />
@@ -365,7 +446,7 @@
 
             <ui:Label name="highscore-text" text="NEW HIGH SCORE!" class="highscore-text hidden" />
 
-            <ui:Button name="retry-button" text="RETRY" class="menu-button primary" />
+            <ui:Button name="retry-button" text="RETRY" class="menu-button" />
             <ui:Button name="menu-button" text="MAIN MENU" class="menu-button" />
         </ui:VisualElement>
     </ui:VisualElement>
@@ -377,62 +458,79 @@
 
             <!-- Tab Navigation -->
             <ui:VisualElement name="settings-tabs" class="settings-tabs">
-                <ui:Button name="tab-controls" text="CONTROLS" class="settings-tab selected" />
+                <ui:Button name="tab-controls" text="CONTROLS" class="settings-tab active" />
                 <ui:Button name="tab-audio" text="AUDIO" class="settings-tab" />
                 <ui:Button name="tab-display" text="DISPLAY" class="settings-tab" />
                 <ui:Button name="tab-gameplay" text="GAMEPLAY" class="settings-tab" />
             </ui:VisualElement>
 
             <!-- Settings Content Area -->
-            <ui:ScrollView name="settings-content" class="settings-content">
+            <ui:ScrollView name="settings-content" class="settings-content" horizontal-scroller-visibility="Hidden">
 
                 <!-- Controls Tab -->
                 <ui:VisualElement name="controls-tab-content" class="tab-content">
-                    <ui:Label text="KEYBOARD BINDINGS" class="settings-section-title" />
+                    <!-- Those who play with their fingers see this in place of the keys -->
+                    <ui:Label text="BUTTONS ON THE SCREEN" class="settings-section-title for-fingers" />
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="CHANGE LANE" class="settings-label" />
+                        <ui:Label text="TAP &lt; OR &gt;" class="settings-value" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="MORE LANES" class="settings-label" />
+                        <ui:Label text="KEEP HOLDING" class="settings-value" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="SPEED UP" class="settings-label" />
+                        <ui:Label text="HOLD GAS" class="settings-value" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="SLOW DOWN" class="settings-label" />
+                        <ui:Label text="HOLD BRAKE" class="settings-value" />
+                    </ui:VisualElement>
+                    <ui:VisualElement class="settings-row for-fingers">
+                        <ui:Label text="DRIFT WHILE SLOW" class="settings-label" />
+                        <ui:Label text="E-BRAKE + STEER" class="settings-value" />
+                    </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-accelerate" class="binding-row">
+                    <ui:Label text="KEYBOARD BINDINGS" class="settings-section-title for-keys" />
+
+                    <ui:VisualElement name="binding-accelerate" class="binding-row for-keys">
                         <ui:Label text="ACCELERATE" class="binding-label" />
                         <ui:Button name="bind-accelerate-primary" text="W" class="binding-key" />
-                        <ui:Button name="bind-accelerate-alt" text="↑" class="binding-key alt" />
+                        <ui:Button name="bind-accelerate-alt" text="UP" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-brake" class="binding-row">
+                    <ui:VisualElement name="binding-brake" class="binding-row for-keys">
                         <ui:Label text="BRAKE" class="binding-label" />
                         <ui:Button name="bind-brake-primary" text="S" class="binding-key" />
-                        <ui:Button name="bind-brake-alt" text="↓" class="binding-key alt" />
+                        <ui:Button name="bind-brake-alt" text="DOWN" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-steer-left" class="binding-row">
+                    <ui:VisualElement name="binding-steer-left" class="binding-row for-keys">
                         <ui:Label text="STEER LEFT" class="binding-label" />
                         <ui:Button name="bind-steer-left-primary" text="A" class="binding-key" />
-                        <ui:Button name="bind-steer-left-alt" text="←" class="binding-key alt" />
+                        <ui:Button name="bind-steer-left-alt" text="LEFT" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-steer-right" class="binding-row">
+                    <ui:VisualElement name="binding-steer-right" class="binding-row for-keys">
                         <ui:Label text="STEER RIGHT" class="binding-label" />
                         <ui:Button name="bind-steer-right-primary" text="D" class="binding-key" />
-                        <ui:Button name="bind-steer-right-alt" text="→" class="binding-key alt" />
+                        <ui:Button name="bind-steer-right-alt" text="RIGHT" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-handbrake" class="binding-row">
+                    <ui:VisualElement name="binding-handbrake" class="binding-row for-keys">
                         <ui:Label text="HANDBRAKE" class="binding-label" />
                         <ui:Button name="bind-handbrake-primary" text="SPACE" class="binding-key" />
                         <ui:Button name="bind-handbrake-alt" text="---" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-pause" class="binding-row">
+                    <ui:VisualElement name="binding-pause" class="binding-row for-keys">
                         <ui:Label text="PAUSE" class="binding-label" />
                         <ui:Button name="bind-pause-primary" text="ESC" class="binding-key" />
                         <ui:Button name="bind-pause-alt" text="P" class="binding-key alt" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="binding-look-back" class="binding-row">
-                        <ui:Label text="LOOK BACK" class="binding-label" />
-                        <ui:Button name="bind-look-back-primary" text="Q" class="binding-key" />
-                        <ui:Button name="bind-look-back-alt" text="---" class="binding-key alt" />
-                    </ui:VisualElement>
-
-                    <ui:Label text="INPUT OPTIONS" class="settings-section-title" />
+                    <ui:Label text="INPUT OPTIONS" class="settings-section-title minor" />
 
                     <ui:VisualElement name="setting-sensitivity" class="settings-row">
                         <ui:Label text="STEERING SENSITIVITY" class="settings-label" />
@@ -440,18 +538,18 @@
                         <ui:Label name="value-sensitivity" text="1.0" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-deadzone" class="settings-row">
+                    <ui:VisualElement name="setting-deadzone" class="settings-row for-keys">
                         <ui:Label text="STEERING DEADZONE" class="settings-label" />
                         <ui:Slider name="slider-deadzone" low-value="0" high-value="0.5" value="0.1" class="settings-slider" />
                         <ui:Label name="value-deadzone" text="0.10" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-invert" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-invert" class="settings-row for-keys">
                         <ui:Label text="INVERT STEERING" class="settings-label" />
                         <ui:Toggle name="toggle-invert-steering" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-vibration" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-vibration" class="settings-row for-keys">
                         <ui:Label text="VIBRATION" class="settings-label" />
                         <ui:Toggle name="toggle-vibration" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -493,9 +591,15 @@
                         <ui:Label name="value-ambient" text="50%" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:Label text="OPTIONS" class="settings-section-title" />
+                    <ui:VisualElement name="setting-interface" class="settings-row">
+                        <ui:Label text="INTERFACE" class="settings-label" />
+                        <ui:Slider name="slider-interface" low-value="0" high-value="1" value="0.8" class="settings-slider" />
+                        <ui:Label name="value-interface" text="80%" class="settings-value" />
+                    </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-mute-bg" class="settings-row toggle-row">
+                    <ui:Label text="OPTIONS" class="settings-section-title minor" />
+
+                    <ui:VisualElement name="setting-mute-bg" class="settings-row">
                         <ui:Label text="MUTE IN BACKGROUND" class="settings-label" />
                         <ui:Toggle name="toggle-mute-bg" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -503,14 +607,14 @@
 
                 <!-- Display Tab -->
                 <ui:VisualElement name="display-tab-content" class="tab-content hidden">
-                    <ui:Label text="RESOLUTION" class="settings-section-title" />
+                    <ui:Label text="RESOLUTION" class="settings-section-title minor" />
 
-                    <ui:VisualElement name="setting-fullscreen" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-fullscreen" class="settings-row">
                         <ui:Label text="FULLSCREEN" class="settings-label" />
                         <ui:Toggle name="toggle-fullscreen" value="true" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-vsync" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-vsync" class="settings-row">
                         <ui:Label text="V-SYNC" class="settings-label" />
                         <ui:Toggle name="toggle-vsync" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -520,19 +624,19 @@
                         <ui:DropdownField name="dropdown-quality" choices="Low,Medium,High,Ultra" index="2" class="settings-dropdown" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-fps" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-fps" class="settings-row">
                         <ui:Label text="SHOW FPS" class="settings-label" />
                         <ui:Toggle name="toggle-fps" class="settings-toggle" />
                     </ui:VisualElement>
 
                     <ui:Label text="HUD" class="settings-section-title" />
 
-                    <ui:VisualElement name="setting-speedometer" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-speedometer" class="settings-row">
                         <ui:Label text="SPEEDOMETER" class="settings-label" />
                         <ui:Toggle name="toggle-speedometer" value="true" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-damage" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-damage" class="settings-row">
                         <ui:Label text="DAMAGE INDICATOR" class="settings-label" />
                         <ui:Toggle name="toggle-damage" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -552,7 +656,7 @@
                         <ui:DropdownField name="dropdown-speed-unit" choices="km/h,mph" index="0" class="settings-dropdown" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-camera-shake" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-camera-shake" class="settings-row">
                         <ui:Label text="CAMERA SHAKE" class="settings-label" />
                         <ui:Toggle name="toggle-camera-shake" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -563,12 +667,12 @@
                         <ui:Label name="value-shake-intensity" text="100%" class="settings-value" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-motion-blur" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-motion-blur" class="settings-row">
                         <ui:Label text="MOTION BLUR" class="settings-label" />
                         <ui:Toggle name="toggle-motion-blur" value="true" class="settings-toggle" />
                     </ui:VisualElement>
 
-                    <ui:VisualElement name="setting-tutorials" class="settings-row toggle-row">
+                    <ui:VisualElement name="setting-tutorials" class="settings-row">
                         <ui:Label text="SHOW TUTORIALS" class="settings-label" />
                         <ui:Toggle name="toggle-tutorials" value="true" class="settings-toggle" />
                     </ui:VisualElement>
@@ -580,12 +684,12 @@
             <ui:VisualElement name="rebind-prompt" class="rebind-prompt hidden">
                 <ui:Label name="rebind-text" text="Press a key to bind..." class="rebind-text" />
                 <ui:Label name="rebind-timer" text="10" class="rebind-timer" />
-                <ui:Label text="ESC to cancel" class="rebind-hint" />
+                <ui:Label name="rebind-hint" text="ESC to cancel" class="rebind-hint" />
             </ui:VisualElement>
 
             <!-- Bottom Buttons -->
             <ui:VisualElement name="settings-buttons" class="settings-buttons">
-                <ui:Button name="settings-apply" text="APPLY" class="menu-button primary" />
+                <ui:Button name="settings-apply" text="APPLY" class="menu-button" />
                 <ui:Button name="settings-back" text="BACK" class="menu-button" />
             </ui:VisualElement>
         </ui:VisualElement>

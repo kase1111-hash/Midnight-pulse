@@ -25,16 +25,17 @@ namespace Nightflow.Systems
         // Movement parameters - GameConstants.LaneWidth uses GameConstants.GameConstants.LaneWidth
         private const float LaneMagnetism = 10f;          // Stronger than player for smooth AI
         private const float MaxLateralSpeed = 4f;         // Slower lane changes than player
-        private const float RotationSpeed = 5f;
+        private const float RotationResponse = 20f;       // 1/s, the nose follows the bends
+        private const float RideHeight = 0.5f;            // m above the road surface, as the player's car
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
         {
             float deltaTime = SystemAPI.Time.DeltaTime;
 
-            foreach (var (velocity, transform, laneFollower, steeringState) in
+            foreach (var (velocity, transform, laneFollower, steeringState, shape) in
                 SystemAPI.Query<RefRW<Velocity>, RefRW<WorldTransform>,
-                               RefRW<LaneFollower>, RefRW<SteeringState>>()
+                               RefRW<LaneFollower>, RefRW<SteeringState>, RefRO<CollisionShape>>()
                     .WithAll<TrafficVehicleTag>())
             {
                 float myZ = transform.ValueRO.Position.z;
@@ -44,7 +45,7 @@ namespace Nightflow.Systems
                 // =============================================================
 
                 HermiteSpline currentSpline = default;
-                TrackSegment currentSegment = default;
+                float halfRoadWidth = 0f;
                 bool foundSegment = false;
 
                 foreach (var (segment, spline) in
@@ -54,7 +55,7 @@ namespace Nightflow.Systems
                     if (myZ >= segment.ValueRO.StartZ && myZ <= segment.ValueRO.EndZ)
                     {
                         currentSpline = spline.ValueRO;
-                        currentSegment = segment.ValueRO;
+                        halfRoadWidth = segment.ValueRO.NumLanes * GameConstants.LaneWidth * 0.5f;
                         foundSegment = true;
                         break;
                     }
@@ -71,17 +72,18 @@ namespace Nightflow.Systems
                 // Calculate Spline Frame
                 // =============================================================
 
-                float segmentProgress = (myZ - currentSegment.StartZ) /
-                                        (currentSegment.EndZ - currentSegment.StartZ);
-                segmentProgress = math.saturate(segmentProgress);
+                float splineT = SplineUtilities.ParameterAtZ(
+                    currentSpline.P0, currentSpline.T0,
+                    currentSpline.P1, currentSpline.T1,
+                    myZ);
 
                 SplineUtilities.BuildFrameAtT(
                     currentSpline.P0, currentSpline.T0,
                     currentSpline.P1, currentSpline.T1,
-                    segmentProgress,
+                    splineT,
                     out float3 splinePos, out float3 forward, out float3 right, out float3 up);
 
-                laneFollower.ValueRW.SplineParameter = segmentProgress;
+                laneFollower.ValueRW.SplineParameter = splineT;
 
                 // =============================================================
                 // Calculate Target Lane Position
@@ -138,20 +140,23 @@ namespace Nightflow.Systems
                 velocity.ValueRW.Lateral += lateralAccel * deltaTime;
                 velocity.ValueRW.Lateral = math.clamp(velocity.ValueRO.Lateral, -MaxLateralSpeed, MaxLateralSpeed);
 
+                // A car pushed outward stops at the barrier
+                float limit = math.max(halfRoadWidth - shape.ValueRO.Size.x, 0f);
+                float outward = velocity.ValueRO.Lateral * math.sign(currentLateral);
+                float room = math.max(limit - math.abs(currentLateral), 0f);
+                if (outward * deltaTime > room)
+                    velocity.ValueRW.Lateral = math.sign(currentLateral) * room / deltaTime;
+
                 // =============================================================
                 // Update Position
                 // =============================================================
 
-                // Forward movement
-                transform.ValueRW.Position += forward * velocity.ValueRO.Forward * deltaTime;
+                float3 position = vehiclePos +
+                    (forward * velocity.ValueRO.Forward + right * velocity.ValueRO.Lateral) * deltaTime;
 
-                // Lateral movement
-                transform.ValueRW.Position += right * velocity.ValueRO.Lateral * deltaTime;
-
-                // Keep on track height (use updated position, not stale vehiclePos)
-                float3 idealPos = splinePos + right * currentLateral + up * 0.5f;
-                float heightError = idealPos.y - transform.ValueRO.Position.y;
-                transform.ValueRW.Position += new float3(0, heightError * 5f * deltaTime, 0);
+                // On the road surface, which climbs, sinks and leans
+                position.y = SplineUtilities.HeightOverRoad(position, splinePos, up, RideHeight);
+                transform.ValueRW.Position = position;
 
                 // =============================================================
                 // Update Rotation
@@ -161,7 +166,7 @@ namespace Nightflow.Systems
                 transform.ValueRW.Rotation = math.slerp(
                     transform.ValueRO.Rotation,
                     targetRot,
-                    RotationSpeed * deltaTime
+                    VehicleDynamics.Damp(RotationResponse, deltaTime)
                 );
             }
         }

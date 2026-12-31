@@ -28,6 +28,10 @@ namespace Nightflow.Editor
     {
         private const string ConfigPath = "Assets/Config";
         private const string ScenesPath = "Assets/Scenes";
+        // Screen the HUD style sheet's pixels are meant for. A browser window
+        // on a laptop is about 700 pixels high and still has to show the
+        // smallest text (12 px here) readably.
+        private static readonly Vector2Int PanelReferenceResolution = new Vector2Int(1529, 860);
 
         private bool _createConfigs = true;
         private bool _createScene = true;
@@ -59,9 +63,10 @@ namespace Nightflow.Editor
                 EditorUtility.DisplayDialog("Setup Complete",
                     "Nightflow project has been set up!\n\n" +
                     "Next steps:\n" +
-                    "1. Assign audio clips to AudioManager\n" +
-                    "2. Configure game settings in Config assets\n" +
-                    "3. Press Play to test!", "OK");
+                    "1. Configure game settings in Config assets\n" +
+                    "2. Press Play to test!\n\n" +
+                    "The game synthesizes its sounds. To use recordings instead,\n" +
+                    "assign them in the AudioClipCollection asset.", "OK");
             }
         }
 
@@ -309,6 +314,9 @@ namespace Nightflow.Editor
             "Nightflow/GroundFog",
             "Nightflow/NeonVertexGlow",
             "Nightflow/NightSkybox",
+            MotionBlurPass.ShaderName,
+            "Unlit/Color",
+            "Unlit/Transparent",
         };
 
         /// <summary>
@@ -339,7 +347,10 @@ namespace Nightflow.Editor
             {
                 var shader = Shader.Find(shaderName);
                 if (shader == null)
+                {
+                    Log.SystemError("NightflowSetup", $"Shader not found: {shaderName}. It will be missing from builds.");
                     continue;
+                }
 
                 bool alreadyIncluded = false;
                 for (int i = 0; i < alwaysIncluded.arraySize; i++)
@@ -507,8 +518,37 @@ namespace Nightflow.Editor
                 uiDocument.visualTreeAsset = uxmlAsset;
             }
 
-            // UI Controller
+            // Without panel settings UI Toolkit draws nothing
+            uiDocument.panelSettings = EnsurePanelSettings();
+
+            // UI Controller, and the settings screen its menus open
             uiDocGO.AddComponent<UIController>();
+            uiDocGO.AddComponent<SettingsUIController>();
+        }
+
+        /// <summary>
+        /// Loads or creates the panel settings and theme every UIDocument in
+        /// the game needs. It scales with the height of the window.
+        /// </summary>
+        public static PanelSettings EnsurePanelSettings()
+        {
+            EnsureDirectory(ConfigPath);
+
+            string themePath = $"{ConfigPath}/NightflowTheme.tss";
+            if (AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(themePath) == null)
+            {
+                File.WriteAllText(themePath, "@import url(\"unity-theme://default\");\n");
+                AssetDatabase.ImportAsset(themePath);
+            }
+
+            var panel = CreateAssetIfNotExists<PanelSettings>($"{ConfigPath}/NightflowPanel.asset");
+            panel.themeStyleSheet = AssetDatabase.LoadAssetAtPath<ThemeStyleSheet>(themePath);
+            panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+            panel.referenceResolution = PanelReferenceResolution;
+            panel.match = 1f;
+            EditorUtility.SetDirty(panel);
+            return panel;
         }
 
         private static void CreateRenderingHierarchy()

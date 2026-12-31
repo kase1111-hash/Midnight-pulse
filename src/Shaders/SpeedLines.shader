@@ -1,6 +1,6 @@
 // ============================================================================
 // Nightflow - Speed Lines Shader
-// Radial speed streaks for high-velocity effect
+// Thin streaks of light beside the road at high speed
 // ============================================================================
 
 Shader "Nightflow/SpeedLines"
@@ -8,10 +8,12 @@ Shader "Nightflow/SpeedLines"
     Properties
     {
         _TintColor ("Tint Color", Color) = (0.8, 1, 1, 0.8)
-        _EmissionIntensity ("Emission Intensity", Range(0, 5)) = 2.0
-        _LineWidth ("Line Width", Range(0.01, 0.5)) = 0.1
-        _LineFalloff ("Line Falloff", Range(0.1, 5)) = 2.0
-        _CoreBrightness ("Core Brightness", Range(1, 10)) = 3.0
+        _EmissionIntensity ("Emission Intensity", Range(0, 5)) = 1.0
+        // Lit share of the quad. ParticleRenderSystem sizes the quad in pixels,
+        // so a small share here makes the streaks vanish
+        _LineWidth ("Line Width", Range(0.01, 1)) = 1.0
+        _LineFalloff ("Line Falloff", Range(0.1, 5)) = 1.5
+        _CoreBrightness ("Core Brightness", Range(1, 10)) = 1.5
     }
 
     SubShader
@@ -102,8 +104,10 @@ Shader "Nightflow/SpeedLines"
                 lineShape = pow(lineShape, _LineFalloff);
 
                 // Length falloff (fade at ends)
-                float lengthFade = 1.0 - abs(uv.y - 0.5) * 2.0;
-                lengthFade = pow(lengthFade, 0.5);
+                // Multisampling can shade a pixel just past the end of the quad: the
+                // root of a negative number would be no number at all there, which
+                // the glow spreads over up to half the screen as a white ball
+                float lengthFade = sqrt(saturate(1.0 - abs(uv.y - 0.5) * 2.0));
 
                 // Combine
                 float alpha = lineShape * lengthFade * input.color.a;

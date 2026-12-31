@@ -5,8 +5,8 @@
 //
 // The road curves away from world x, so "is it in my lane" is answered with
 // lane indices (Hazard.Lane, LaneFollower lanes), never with world x. Distance
-// ahead uses world z: the track generator keeps the road heading within ~25
-// degrees of +Z, so z under-reads true road distance by at most ~10%.
+// ahead uses world z: the road never heads far from +Z (RoadPlan.MaxHeading),
+// so z under-reads true road distance by at most ~15%.
 // ============================================================================
 
 using Unity.Mathematics;
@@ -39,13 +39,16 @@ namespace Nightflow.Systems
         public const float LaneChangeCooldown = LeaveLaneSeconds;
 
         /// <summary>
-        /// Below this share of its hold speed the autopilot changes lanes as
-        /// quickly as the player: the lane spring barely loads the tyres there.
+        /// Below this share of its hold speed the autopilot takes no extra time
+        /// for a lane change: the lane spring barely loads the tyres there.
         /// </summary>
         public const float QuickChangeShare = 0.6f;
 
         /// <summary>From this share of its hold speed its changes take the full HazardPlacement.LaneChangeMaxDuration.</summary>
         public const float CalmChangeShare = 0.75f;
+
+        // Above its hold speed a change takes longer still, up to this many times
+        private const float MaxChangeStretch = 2.5f;
 
         /// <summary>How fast the autopilot eases its speed down after a fast handoff (m/s^2).</summary>
         public const float ComfortDecel = 4f;
@@ -63,6 +66,9 @@ namespace Nightflow.Systems
 
         /// <summary>Hazards are watched at least this many seconds of road ahead.</summary>
         public const float DetectionSeconds = 2.5f;
+
+        /// <summary>A slower car ahead counts from this many seconds before reaching it (s).</summary>
+        public const float TrafficThreatSeconds = 6f;
 
         /// <summary>Speed error inside which the autopilot leaves the pedals alone (m/s).</summary>
         public const float SpeedDeadband = 0.5f;
@@ -138,11 +144,13 @@ namespace Nightflow.Systems
         /// Seconds a lane change the autopilot asks for takes (SteeringSystem
         /// uses this for requested changes), set by how close the car is to
         /// <paramref name="holdSpeed"/>, the most its tyres let it hold. Well
-        /// below it, as quick as the player's (HazardPlacement.LaneChangeDuration).
-        /// From CalmChangeShare of it, the full HazardPlacement.LaneChangeMaxDuration:
-        /// the player's quicker change there asks for more lateral speed than
-        /// the tyres give while gripping, the lane spring winds up, and a
-        /// damaged car held at ~50 m/s would squeal.
+        /// below it, HazardPlacement.LaneChangeDuration. From CalmChangeShare of
+        /// it, the full HazardPlacement.LaneChangeMaxDuration: a quicker change
+        /// there asks for more lateral speed than the lane spring may give while
+        /// the tyres grip (MaxGripLateralSpeed), the spring winds up, and a
+        /// damaged car held at ~50 m/s would squeal. Above it, longer in step
+        /// with the speed: a run paused at 170 m/s takes ten seconds to slow
+        /// down, and a one-second change up there spins the car.
         /// </summary>
         /// <param name="speed">Forward speed (m/s).</param>
         /// <param name="holdSpeed">The car's suspended-run hold speed (GameFlowLogic.SuspendedRunHoldSpeed).</param>
@@ -150,8 +158,9 @@ namespace Nightflow.Systems
         {
             float v = math.max(speed, 0f);
             float share = v / math.max(holdSpeed, 1f);
-            return math.lerp(HazardPlacement.LaneChangeDuration(v), HazardPlacement.LaneChangeMaxDuration,
+            float duration = math.lerp(HazardPlacement.LaneChangeDuration(v), HazardPlacement.LaneChangeMaxDuration,
                 math.saturate((share - QuickChangeShare) / (CalmChangeShare - QuickChangeShare)));
+            return duration * math.clamp(share, 1f, MaxChangeStretch);
         }
 
         /// <summary>
@@ -175,6 +184,22 @@ namespace Nightflow.Systems
                 return 0f;
 
             return severity * (1f - forwardDistance / range);
+        }
+
+        /// <summary>
+        /// Threat of a slower car ahead: rises from 0 at TrafficThreatSeconds
+        /// before reaching it to 1 at its bumper. A car that is not being caught
+        /// is no threat.
+        /// </summary>
+        /// <param name="forwardDistance">Centre-to-centre distance ahead (m).</param>
+        /// <param name="closingSpeed">Own speed minus the other car's (m/s).</param>
+        public static float TrafficThreat(float forwardDistance, float closingSpeed)
+        {
+            if (!(forwardDistance > 0f) || !(closingSpeed > SpeedDeadband))
+                return 0f;
+
+            float gap = math.max(forwardDistance - VehicleContact.FollowReach, 0f);
+            return 1f - math.saturate(gap / (closingSpeed * TrafficThreatSeconds));
         }
 
         /// <summary>

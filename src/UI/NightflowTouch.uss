@@ -1,0 +1,878 @@
+/* ============================================================================
+   Nightflow - Touch Stylesheet
+   The driving buttons on the screen, and how the display and the menus fit phones.
+   Nothing in here is for a computer with keys and a mouse.
+
+   PhoneLayout sets these classes on the document:
+     handheld   a phone or a tablet, or used like one: whatever is touched is large
+     small      ... with little room. With it always one of the next two:
+     short        a phone held sideways, or unfolded: at least 800 units wide and 360 high
+     narrow       a phone or tablet held upright, or half of a phone's screen: at least 400
+                  wide and 490 high
+   and TouchController this one:
+     touch      the player uses the screen, not keys or a controller
+
+   A unit is at least 0.8 CSS pixels there: letters of 14 units are 11 pixels high, and
+   56 units are the 45 pixels that a thumb hits without looking. It is only less where a
+   window has not enough of them.
+   ============================================================================ */
+
+/* ============================================================================
+   Whatever Is Touched
+   ============================================================================ */
+.handheld .menu-button,
+.handheld .settings-button,
+.handheld .leaderboard-button {
+    min-height: 56px;
+}
+
+.handheld .settings-tab,
+.handheld .filter-tab {
+    min-height: 56px;
+    padding: 0 14px;
+}
+
+.handheld .settings-row,
+.handheld .binding-row {
+    min-height: 56px;
+}
+
+.handheld .settings-row {
+    padding: 0 6px;
+}
+
+.handheld .binding-key {
+    height: 48px;
+}
+
+/* All of its height can be touched, but only the bar in the middle is seen */
+.handheld .settings-slider {
+    height: 52px;
+    min-width: 90px;
+    background-color: transparent;
+}
+
+.handheld .settings-slider .unity-base-slider__tracker {
+    height: 8px;
+    margin-top: -4px;
+    border-width: 0;
+    border-radius: 4px;
+}
+
+.handheld .settings-slider .unity-base-slider__dragger {
+    width: 28px;
+    height: 28px;
+    margin-top: -14px;
+    border-radius: 14px;
+}
+
+/* The same with the switch */
+.handheld .settings-toggle {
+    width: 60px;
+    height: 52px;
+    padding: 0;
+    background-color: transparent;
+    border-color: transparent;
+}
+
+.handheld .settings-toggle .unity-toggle__checkmark {
+    width: 56px;
+    height: 32px;
+    border-radius: 16px;
+}
+
+.handheld .settings-dropdown {
+    height: 48px;
+}
+
+/* When its list opens, Unity does not notice that the finger is no longer on the field */
+.touch .settings-dropdown:hover .unity-base-popup-field__input {
+    background-color: rgba(0, 0, 0, 0.5);
+    border-color: rgba(0, 255, 255, 0.4);
+}
+
+.handheld .unity-base-dropdown__item {
+    height: 48px;
+}
+
+.handheld .settings-buttons > .menu-button {
+    min-width: 160px;
+    margin: 0 8px;
+}
+
+/* As high as the longest page for fingers, if the window is. Otherwise it scrolls */
+.handheld .settings-panel {
+    max-height: 98%;
+}
+
+.handheld .settings-content {
+    height: 508px;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.handheld .settings-section-title {
+    margin-bottom: 4px;
+}
+
+.handheld .settings-button.reset {
+    margin-top: 8px;
+}
+
+/* Unity's own is three times as wide as the bar that the game shows */
+.handheld .unity-scroll-view__vertical-scroller > .unity-scroller__slider {
+    width: 8px;
+    min-width: 8px;
+}
+
+/* Its height goes to the tabs and the button */
+.handheld .leaderboard-subtitle {
+    display: none;
+}
+
+.handheld .entry-mode-badge,
+.handheld .perf-label {
+    font-size: 14px;
+}
+
+/* ============================================================================
+   Words for Fingers, and Words for Keys
+   ============================================================================ */
+.for-fingers,
+.touch .for-keys,
+.small .menu-hints {
+    display: none;
+}
+
+.touch .for-fingers {
+    display: flex;
+}
+
+/* ============================================================================
+   Menus on Phones
+   ============================================================================ */
+/* There is no room for the display beside a menu. At once, whatever has a transition */
+.handheld .behind-menu {
+    opacity: 0;
+}
+
+.small .menu-panel,
+.small .leaderboard-panel,
+.small .settings-panel {
+    min-width: 0;
+    padding: 12px;
+}
+
+.small .menu-title,
+.small .mode-select-title,
+.small .leaderboard-title {
+    margin-bottom: 8px;
+    font-size: 24px;
+    letter-spacing: 2px;
+}
+
+/* ---------- Main menu */
+.small .main-menu-body {
+    margin-top: 8px;
+}
+
+.small .pulse-line {
+    left: -12px;
+    right: -12px;
+}
+
+/* ---------- Main menu, pause and crash: two buttons side by side */
+.short .main-menu-items,
+.short #pause-panel,
+.short .gameover-panel {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.short .main-menu-items {
+    width: 600px;
+}
+
+.short #pause-panel,
+.short .gameover-panel {
+    width: 560px;
+}
+
+.short .main-menu-item,
+.short #pause-panel > .menu-button,
+.short .gameover-panel > .menu-button {
+    width: 256px;
+    margin: 4px;
+}
+
+.short #pause-title,
+.short #gameover-title,
+.short .highscore-text {
+    width: 100%;
+    -unity-text-align: middle-center;
+}
+
+/* ---------- Crash screen */
+.narrow .gameover-panel {
+    width: 92%;
+    max-width: 440px;
+}
+
+.small .score-summary,
+.small .highscore-text {
+    margin-bottom: 8px;
+}
+
+.small .summary-row {
+    padding: 6px 0;
+}
+
+.short .score-summary {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+}
+
+.short .summary-row {
+    width: 48%;
+}
+
+/* ---------- Modes: four in a row, or two by two */
+.small .mode-select-panel {
+    max-width: 98%;
+}
+
+.narrow .mode-select-panel {
+    padding: 12px 4px;
+}
+
+.small .mode-grid {
+    margin-bottom: 8px;
+}
+
+.small .mode-card {
+    width: 180px;
+    height: 120px;
+    margin: 4px;
+    padding: 6px 10px;
+}
+
+.short .mode-card {
+    width: 176px;
+}
+
+.narrow .mode-grid {
+    width: 384px;
+}
+
+.small .settings-buttons {
+    margin-top: 0;
+    padding-top: 0;
+    border-top-width: 0;
+}
+
+/* ---------- Credits */
+.small .credits-scroll {
+    width: 344px;
+    margin-bottom: 12px;
+}
+
+.short .credits-scroll {
+    height: 184px;
+}
+
+.small .credits-content {
+    font-size: 17px;
+}
+
+/* ---------- Settings and high scores: all of the window, with the way back at the top */
+.small .settings-panel,
+.small .leaderboard-panel {
+    width: 96%;
+    max-width: 960px;
+}
+
+.small #settings-buttons,
+.small .leaderboard-footer {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    margin: 0;
+    padding: 0;
+    border-top-width: 0;
+}
+
+.small #settings-buttons > .menu-button,
+.small .leaderboard-button {
+    min-width: 0;
+    margin: 0 0 0 8px;
+    padding: 0 16px;
+}
+
+.small .leaderboard-button {
+    font-size: 16px;
+}
+
+/* Beside it stands the title, or the tabs where there is no room for a title */
+.narrow #settings-title,
+.narrow .leaderboard-header {
+    height: 56px;
+    margin: 0 0 8px;
+    padding: 0;
+    border-bottom-width: 0;
+    align-items: flex-start;
+    justify-content: center;
+    -unity-text-align: middle-left;
+}
+
+.short #settings-title,
+.short .leaderboard-header,
+.small .leaderboard-table-header,
+.small .entry-mode-badge {
+    display: none;
+}
+
+.small .leaderboard-title {
+    margin-bottom: 0;
+}
+
+.small .settings-tabs,
+.small .leaderboard-filters {
+    flex-shrink: 0;
+    align-self: flex-start;
+    margin-bottom: 8px;
+    padding: 0;
+}
+
+.narrow .settings-tabs {
+    align-self: stretch;
+}
+
+.narrow .settings-tab {
+    flex-grow: 1;
+    margin: 0;
+    padding: 0 2px;
+}
+
+.small .settings-content {
+    margin-bottom: 0;
+    padding: 0;
+}
+
+/* Two settings side by side */
+.short .tab-content {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.short .settings-section-title {
+    width: 100%;
+    margin-bottom: 0;
+}
+
+/* What follows is clear without it, and for fingers all of the page fits */
+.short .settings-section-title.minor {
+    display: none;
+}
+
+.short .settings-row,
+.short .binding-row {
+    width: 49%;
+    min-height: 52px;
+    margin: 0;
+}
+
+.small .leaderboard-table {
+    padding: 0;
+}
+
+.small .leaderboard-entry {
+    height: 40px;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+/* Places 6 to 10 beside 1 to 5 */
+.short .leaderboard-entries {
+    height: 218px;
+    flex-wrap: wrap;
+}
+
+.short .leaderboard-entry {
+    width: 49%;
+    margin-right: 1%;
+}
+
+.small .entry-rank {
+    width: 34px;
+    margin-left: 0;
+}
+
+.small .entry-initials {
+    width: 64px;
+}
+
+.small .entry-stats {
+    width: 84px;
+}
+
+/* HUD SCALE: there is one size that fits */
+.small #setting-hud-scale {
+    display: none;
+}
+
+/* ============================================================================
+   Display on Phones
+   Above the horizon, which stands at two fifths of the height. Only the siren's sign is at
+   the lower edge on a phone held sideways, and in half of an upright screen the hint and
+   the autopilot sign end a little below the horizon
+   ============================================================================ */
+.small .hud-root .score-container,
+.small .hud-root .side-panel,
+.small .hud-root .center-column,
+.small .hud-root .bottom-bar {
+    scale: 1 1;
+}
+
+/* What the road or the colour of the speed shows as well */
+.small .lane-indicator,
+.small #distance-label,
+.small #boost-indicator {
+    display: none;
+}
+
+/* The sign of the siren says it, and stands in its place on a phone held upright */
+.small .siren .warning-indicator {
+    display: none;
+}
+
+/* ---------- The first line, 56 units high: score, multiplier, and on the right the pause button */
+.small .top-bar {
+    height: auto;
+    padding: 6px 12px 0;
+}
+
+.small .label-small,
+.small .score-value,
+.small .warning-icon,
+.small .warning-text,
+.small .tutorial-title,
+.small .tutorial-detail {
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.small .score-value {
+    font-size: 30px;
+}
+
+/* A million points end before the pop-up begins */
+.narrow .score-value {
+    font-size: 26px;
+}
+
+.small .center-column {
+    top: 4px;
+    bottom: auto;
+    height: auto;
+}
+
+.small .multiplier-value {
+    font-size: 24px;
+    margin: 0;
+    padding: 0;
+}
+
+.small .multiplier-bar {
+    margin-top: 0;
+}
+
+.small .notification-container {
+    min-height: 38px;
+    padding-top: 6px;
+}
+
+.small .notification {
+    height: 28px;
+    margin-bottom: 4px;
+    padding: 0 12px;
+}
+
+.small .notification-text {
+    font-size: 16px;
+}
+
+/* The score needs more room than the pause button on the other side */
+.narrow .multiplier-container,
+.narrow .notification-container {
+    margin-left: 84px;
+}
+
+.narrow .notification {
+    padding: 0 8px;
+}
+
+/* ---------- The boxes: in the first line, or in one below it */
+.short .left-panel {
+    left: 182px;
+    top: 10px;
+    bottom: auto;
+    padding: 0;
+}
+
+.narrow .left-panel {
+    left: 12px;
+    top: 78px;
+    bottom: auto;
+    padding: 0;
+}
+
+.short .right-panel {
+    top: 10px;
+    right: 12px;
+    padding: 0;
+}
+
+.narrow .right-panel {
+    top: 78px;
+    right: 12px;
+    padding: 0;
+}
+
+/* The four corners of the car beside the bar, not below it */
+.small .damage-indicator {
+    width: 132px;
+    height: 56px;
+    padding: 4px 46px 0 6px;
+}
+
+.small .damage-zones {
+    position: absolute;
+    right: 1px;
+    top: 7px;
+    width: 44px;                /* wider than two of them, whatever that is in whole pixels */
+    margin-top: 0;
+}
+
+.small .damage-zone {
+    width: 14px;
+    height: 14px;
+}
+
+/* Side by side */
+.small .drive-panel {
+    flex-direction: row;
+    height: 56px;
+    min-width: 0;
+    padding: 0 6px;
+}
+
+.small .distance-value {
+    width: 100px;
+    font-size: 17px;
+    -unity-text-align: middle-center;
+}
+
+.small .speedometer {
+    width: 116px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-end;
+    border-top-width: 0;
+    border-left-width: 2px;
+    margin: 0 0 0 6px;
+    padding: 0 0 0 6px;
+}
+
+.small .speed-value {
+    font-size: 32px;
+    min-width: 66px;
+    margin: 0;
+    padding: 0;
+    -unity-text-align: middle-right;
+}
+
+.small .speed-unit {
+    margin: 0 0 6px 4px;
+    padding: 0;
+}
+
+.small .speed-tier-indicator {
+    width: 100%;
+    margin: 0;
+}
+
+/* ---------- The lines below: warning, driving hint, autopilot, and the siren */
+.small .warning-indicator {
+    position: absolute;
+    margin: 0;
+    padding: 3px 8px 3px 4px;
+}
+
+.short .warning-indicator { left: -170px; top: 64px; }
+.narrow .warning-indicator { left: 0; top: 64px; }
+
+.small .warning-text {
+    font-size: 16px;
+}
+
+/* Beside the hint */
+.short .warning-text {
+    font-size: 15px;
+}
+
+.small .tutorial-hint {
+    padding: 3px 10px;
+}
+
+.short .tutorial-hint {
+    max-width: 44%;
+}
+
+.narrow .tutorial-hint {
+    margin-top: 114px;
+    max-width: 94%;
+}
+
+.small .tutorial-title {
+    font-size: 18px;
+}
+
+.small .tutorial-detail {
+    font-size: 15px;
+}
+
+.small .bottom-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    padding: 0;
+    justify-content: flex-end;
+}
+
+/* The autopilot takes the place of the hints, which are for whoever drives */
+.small .status-row {
+    position: absolute;
+    top: 82px;
+    min-height: 0;
+}
+
+.narrow .status-row {
+    top: 186px;
+}
+
+.small .status-indicator {
+    padding: 6px 14px;
+    background-color: var(--color-bg-solid);
+}
+
+.small .status-text {
+    max-width: 300px;
+    letter-spacing: 0;
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.small .emergency-arrow.behind {
+    margin-bottom: 14px;
+}
+
+.narrow .emergency-arrow.behind {
+    position: absolute;
+    top: 142px;
+    margin: 0;
+}
+
+.small .arrow-label {
+    font-size: 16px;
+}
+
+.small .emergency-arrow.behind .arrow-icon {
+    width: 13px;
+    height: 13px;
+    margin: 0 7px;
+    border-left-width: 4px;
+    border-top-width: 4px;
+}
+
+/* ============================================================================
+   Driving Buttons
+   The arrows under the left thumb, the pedals under the right one. To a thumb each group
+   is one control, on which it slides from button to button
+   ============================================================================ */
+.touch-controls {
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+}
+
+.touch-group {
+    position: absolute;
+    bottom: 16px;
+    width: 246px;               /* a thumb reaches no further on a tablet */
+    height: 168px;
+    flex-direction: row;
+}
+
+.touch-group.left { left: 11px; }
+.touch-group.right { right: 11px; }
+
+.touch-button {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin: 0 3px;
+    justify-content: center;
+    align-items: center;
+    background-color: rgba(10, 10, 15, 0.4);
+    border-width: 2px;
+    border-color: rgba(0, 255, 255, 0.55);
+    border-radius: 5px;
+}
+
+/* The outer corners of the group are round, those in between nearly square */
+.touch-button.first {
+    border-top-left-radius: 18px;
+    border-bottom-left-radius: 18px;
+}
+
+.touch-button.last {
+    border-top-right-radius: 18px;
+    border-bottom-right-radius: 18px;
+}
+
+.touch-button.held {
+    background-color: rgba(0, 255, 255, 0.3);
+    border-color: #FFFFFF;
+}
+
+.touch-label {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    font-size: 15px;
+    color: var(--color-cyan);
+    -unity-font-style: bold;
+    -unity-text-align: middle-center;
+}
+
+/* The head of an arrow: two edges of a box that stands on its corner */
+.touch-arrow {
+    width: 36px;
+    height: 36px;
+    border-color: var(--color-cyan);
+    rotate: 45deg;
+}
+
+.touch-arrow.left {
+    border-left-width: 7px;
+    border-bottom-width: 7px;
+    translate: 9px 0;
+}
+
+.touch-arrow.right {
+    border-right-width: 7px;
+    border-top-width: 7px;
+    translate: -9px 0;
+}
+
+/* Each pedal has room for its word, and the gas gets most of the rest: it is held nearly all
+   the time, and has the colour of the multiplier, which it feeds */
+.touch-group.right > .touch-button { flex-basis: 55px; }
+
+.touch-button.gas { flex-grow: 4; border-color: rgba(255, 0, 255, 0.75); }
+.touch-button.gas .touch-label { color: var(--color-magenta); font-size: 18px; }
+.touch-button.gas.held { background-color: rgba(255, 0, 255, 0.35); border-color: #FFFFFF; }
+
+.touch-button.brake { flex-grow: 2; border-color: rgba(255, 136, 0, 0.75); }
+.touch-button.brake .touch-label { color: var(--color-orange); }
+.touch-button.brake.held { background-color: rgba(255, 136, 0, 0.35); border-color: #FFFFFF; }
+
+.touch-button.handbrake { border-color: rgba(255, 255, 0, 0.6); }
+.touch-button.handbrake .touch-label { color: var(--color-yellow); font-size: 14px; }
+.touch-button.handbrake.held { background-color: rgba(255, 255, 0, 0.3); border-color: #FFFFFF; }
+
+.touch-button.held .touch-label { color: #FFFFFF; }
+
+/* The handbrake while the car is too fast for it */
+.touch-button.waiting { opacity: 0.35; }
+
+/* ---------- Phones held sideways: between the groups is the sign of the siren */
+.short .touch-group {
+    width: 28%;
+    max-width: 306px;
+}
+
+/* ---------- Held upright: in one row below the car. Whoever misses the right arrow by a
+   little must not get the handbrake, so there is some room between them */
+.narrow .touch-group {
+    top: 82%;
+    height: auto;
+    max-width: 246px;
+    max-height: 168px;
+}
+
+.narrow .touch-group.left { left: 5px; width: 46%; }
+.narrow .touch-group.right { right: 5px; width: 47%; }
+
+.narrow .touch-label { font-size: 14px; }
+
+/* ============================================================================
+   Pause Button
+   ============================================================================ */
+/* Reaches into the corner: whoever looks at the road hits it there, too */
+.touch-pause {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 76px;
+    height: 76px;
+    margin: 0;
+    padding: 10px 12px 10px 8px;
+    background-color: transparent;
+    border-width: 0;
+}
+
+.pause-box {
+    flex-grow: 1;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    background-color: rgba(10, 10, 15, 0.4);
+    border-width: 2px;
+    border-color: rgba(0, 255, 255, 0.55);
+    border-radius: 8px;
+}
+
+/* Pressed, and until the car is back in hand after a slide */
+.touch-pause:active .pause-box,
+.touch-pause.queued .pause-box {
+    background-color: rgba(0, 255, 255, 0.3);
+    border-color: #FFFFFF;
+}
+
+/* Not again yet */
+.touch-pause.waiting { opacity: 0.35; }
+
+.pause-bar {
+    width: 7px;
+    height: 22px;
+    margin: 0 4px;
+    background-color: var(--color-cyan);
+    border-radius: 2px;
+}
+
+/* Room for it: below it, or beside it where the height is needed */
+.touch .right-panel { top: 76px; }
+.touch.narrow .right-panel { top: 78px; }
+.touch.short .right-panel { top: 10px; right: 76px; }

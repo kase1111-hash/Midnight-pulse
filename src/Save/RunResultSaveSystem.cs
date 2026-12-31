@@ -83,6 +83,9 @@ namespace Nightflow.Save
                         summary.HazardsDodged,
                         mode,
                         seed);
+
+                    // The screen is black here, so the write cannot be felt
+                    SaveSystemBridge.ForceSave();
                 }
             }
 

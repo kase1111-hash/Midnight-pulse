@@ -63,12 +63,14 @@ Whether you're looking for a **night driving simulator** to unwind or a **vaporw
 
 | Input | Function |
 |-------|----------|
-| Analog Steer | Smoothed, lane-based steering with magnetism |
+| Analog Steer | Tap for one lane, hold to keep going, a light touch leans inside the lane. The lanes hold the car loosely |
 | Throttle | Boost above the run's pace (no top speed; speed you gain is speed you keep) |
 | Brake | Trim speed, never below 70% of the pace (halves the risk multiplier) |
 | Handbrake | Drift/spin (maintains forward velocity >= 8 m/s); riskier the faster you go |
 
 **Wheel Support:** Full Logitech SDK integration with force feedback effects.
+
+**Phones and Tablets:** The browser version has buttons on the screen: two arrows side by side for the left thumb, `E-BRAKE`, `BRAKE` and `GAS` side by side for the right one, and pause in the top right corner. `E-BRAKE` is the handbrake while the car is slow; at speed it only brakes. Held sideways, a phone shows more of the road.
 
 ---
 
@@ -86,7 +88,7 @@ The specs are organized into focused documents:
 | 04 | [Traffic & AI](specs/04-traffic-ai.md) | Lane decisions, emergency vehicles, yielding |
 | 05 | [Hazards & Damage](specs/05-hazards-damage.md) | Impulse physics, component failures, cascade damage |
 | 06 | [Camera & Rendering](specs/06-camera-rendering.md) | Visual style, reflections/SSR, city generation |
-| 07 | [Audio](specs/07-audio.md) | Layers, spatial audio, reverb zones |
+| 07 | [Audio](specs/07-audio.md) | Synthesized sound, engine, sirens, music layers, mix |
 | 08 | [Scoring & Progression](specs/08-scoring-progression.md) | Score formula, difficulty scaling, challenges |
 | 09 | [UI Systems](specs/09-ui-systems.md) | HUD, autopilot, replay, spectator modes |
 | 10 | [Parameters](specs/10-parameters.md) | Complete tuning values reference |
@@ -118,7 +120,7 @@ src/
 ├── Systems/            ECS system logic
 │   ├── Simulation/     Movement, collision, damage, scoring
 │   ├── Presentation/   Camera, rendering, particles, mesh generation
-│   ├── Audio/          Engine, collision, siren, ambient, music
+│   ├── Audio/          Engine, collision, siren, ambient, music, interface
 │   ├── UI/             HUD, screen flow, warnings, performance stats
 │   ├── Network/        Ghost racing, spectator, leaderboards (framework only)
 │   ├── World/          City generation, LOD, lighting
@@ -129,14 +131,14 @@ src/
 ├── Archetypes/         Entity archetype definitions
 ├── Input/              Input management, wheel support, force feedback
 ├── Rendering/          Reflections/SSR, wireframe, post-processing, skyline
-├── Audio/              Audio manager, clip collections
+├── Audio/              Mix, sound bank, synthesizer (Synth/)
 ├── Config/             Game constants, gameplay config, visual/audio config
 ├── Save/               Save/load system
 ├── UI/                 UI controllers
 ├── Editor/             Setup wizard, editor tools
 ├── Materials/          Shader materials
 ├── Shaders/            Custom shaders
-└── Utilities/          Spline math, helpers
+└── Utilities/          Spline math, vehicle models, road grid, helpers
 
 specs/                  Technical specification documents
 build/                  Build system and scripts
@@ -152,9 +154,9 @@ build/                  Build system and scripts
 | `MinForwardSpeed` | 8 m/s | Minimum speed (spins never stall) |
 | `MaxForwardSpeed` | 80 m/s | Reference speed (no cap: momentum builds until you lose control) |
 | `MaxDamage` | 100 | Crash threshold |
-| `SegmentLength` | 200 m | Track segment length |
-| `SegmentsAhead` | 5 | Lookahead buffer |
-| `SegmentsBehind` | 2 | Segments kept behind before culling |
+| `SegmentLength` | 200 m | Unit of the next two, and the length of a perfect segment; the pieces of the road are 43-194 m long |
+| `SegmentsAhead` | 5 | Road ahead of the car (1 km) |
+| `SegmentsBehind` | 2 | Road kept behind the car (400 m) |
 
 ---
 
@@ -172,13 +174,18 @@ build.bat
 build.bat --installer
 ```
 
+```bash
+# Build the browser version (WebGL 2) from source with Unity 2022.3
+build/build-webgl.sh
+```
+
 See [Build System](build/README.md) for complete build documentation.
 
 ---
 
 ## Architecture Highlights
 
-- **143 C# Files** across a modular ECS architecture
+- **195 C# Files** across a modular ECS architecture
 - **70+ Systems** organized by function (Simulation, Presentation, Audio, UI, Network, World)
 - **21 Component Files** defining 60+ component types
 - **Burst Compiled** hot paths for performance

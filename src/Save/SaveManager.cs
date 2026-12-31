@@ -13,6 +13,7 @@ using UnityEngine;
 using Unity.Entities;
 using Nightflow.Components;
 using Nightflow.Config;
+using Nightflow.Rendering;
 using Nightflow.Utilities;
 
 namespace Nightflow.Save
@@ -64,7 +65,10 @@ namespace Nightflow.Save
         // ECS access
         private EntityManager entityManager;
         private EntityQuery audioConfigQuery;
+        private EntityQuery cameraSettingsQuery;
         private bool ecsInitialized;
+        private bool audioSettingsPending;
+        private bool cameraSettingsPending;
 
         #region Unity Lifecycle
 
@@ -77,7 +81,8 @@ namespace Nightflow.Save
             }
 
             Instance = this;
-            DontDestroyOnLoad(gameObject);
+            if (transform.parent == null)
+                DontDestroyOnLoad(gameObject);
 
             EnsureDirectoriesExist();
             LoadAll();
@@ -94,6 +99,17 @@ namespace Nightflow.Save
             if (!ecsInitialized)
             {
                 TryInitializeECS();
+            }
+
+            // The audio and camera entities appear a frame or more after this component
+            if (audioSettingsPending)
+            {
+                ApplyAudioSettingsToECS();
+            }
+
+            if (cameraSettingsPending)
+            {
+                ApplyCameraSettingsToECS();
             }
 
             if (autoSave && isDirty)
@@ -115,6 +131,15 @@ namespace Nightflow.Save
             }
         }
 
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            // A closing browser tab raises neither pause nor quit
+            if (!hasFocus && isDirty)
+            {
+                SaveAll();
+            }
+        }
+
         private void OnApplicationQuit()
         {
             if (saveOnQuit)
@@ -129,6 +154,7 @@ namespace Nightflow.Save
             {
                 entityManager = World.DefaultGameObjectInjectionWorld.EntityManager;
                 audioConfigQuery = entityManager.CreateEntityQuery(typeof(AudioConfig));
+                cameraSettingsQuery = entityManager.CreateEntityQuery(typeof(CameraSettings));
                 ecsInitialized = true;
             }
         }
@@ -299,7 +325,38 @@ namespace Nightflow.Save
             isDirty = true;
 
             ApplySettingsToGame();
-            SaveSettingsToPrefs();
+            SaveAll();
+        }
+
+        /// <summary>Remember which driving hints have done their job.</summary>
+        public void SaveTutorialProgress(int learned, int showings)
+        {
+            GameplaySettings gameplay = GetSettings().Gameplay;
+            gameplay.TutorialProgress = learned;
+            gameplay.TutorialShowings = showings;
+            MarkDirty();
+        }
+
+        /// <summary>
+        /// All hints have been learned: the setting turns itself off. Turned on
+        /// again, it starts over.
+        /// </summary>
+        public void FinishTutorials()
+        {
+            GetSettings().Gameplay.SetTutorials(false);
+            MarkDirty();
+        }
+
+        /// <summary>Remember what the player drives. The mode selection opens on it after the next start of the game.</summary>
+        public void SaveLastPlayedMode(GameMode mode)
+        {
+            GameplaySettings gameplay = GetSettings().Gameplay;
+            if (gameplay.LastPlayedMode == mode)
+                return;
+
+            gameplay.LastPlayedMode = mode;
+            isDirty = true;
+            autoSaveTimer = autoSaveInterval;   // with the next update: a browser tab can be closed at any time
         }
 
         /// <summary>
@@ -317,17 +374,27 @@ namespace Nightflow.Save
         }
 
         /// <summary>
+        /// Let the player hear audio settings that are not saved yet. Pass null
+        /// to go back to the saved ones.
+        /// </summary>
+        public void PreviewAudioSettings(AudioSettings audio)
+        {
+            ApplyAudioSettingsToECS(audio);
+        }
+
+        /// <summary>
         /// Apply settings to the running game.
         /// </summary>
         private void ApplySettingsToGame()
         {
             var settings = GetSettings();
 
-            // Audio
             ApplyAudioSettingsToECS();
-            UnityEngine.AudioListener.volume = settings.Audio.MasterVolume;
+            ApplyCameraSettingsToECS();
 
-            // Display
+            #if !UNITY_WEBGL || UNITY_EDITOR
+            // Display (in a browser the page sizes the canvas, and a full screen
+            // request would wait for the first key press and then take over)
             if (settings.Display.Fullscreen != Screen.fullScreen ||
                 settings.Display.ResolutionWidth != Screen.width ||
                 settings.Display.ResolutionHeight != Screen.height)
@@ -339,20 +406,26 @@ namespace Nightflow.Save
                     settings.Display.RefreshRate
                 );
             }
+            #endif
 
-            QualitySettings.SetQualityLevel(settings.Display.QualityLevel);
-            QualitySettings.vSyncCount = settings.Display.VSync ? 1 : 0;
-            Application.targetFrameRate = settings.Display.VSync ? -1 : settings.Display.TargetFrameRate;
+            GraphicsQuality.Apply(settings.Display.QualityLevel);
+
+            // A browser always shows frames in step with the screen; without
+            // V-sync Unity would only time them worse, by a timer
+            bool vsync = settings.Display.VSync || Application.platform == RuntimePlatform.WebGLPlayer;
+            QualitySettings.vSyncCount = vsync ? 1 : 0;
+            Application.targetFrameRate = vsync ? -1 : settings.Display.TargetFrameRate;
         }
 
         /// <summary>
-        /// Apply audio settings to ECS AudioConfig.
+        /// Apply audio settings to ECS AudioConfig, where AudioManager reads them.
         /// </summary>
-        private void ApplyAudioSettingsToECS()
+        private void ApplyAudioSettingsToECS(AudioSettings preview = null)
         {
-            if (!ecsInitialized || audioConfigQuery.IsEmpty) return;
+            audioSettingsPending = !ecsInitialized || audioConfigQuery.IsEmpty;
+            if (audioSettingsPending) return;
 
-            var settings = GetSettings().Audio;
+            var settings = preview ?? GetSettings().Audio;
             var entity = audioConfigQuery.GetSingletonEntity();
             var config = entityManager.GetComponentData<AudioConfig>(entity);
 
@@ -361,8 +434,26 @@ namespace Nightflow.Save
             config.SFXVolume = settings.SFXVolume;
             config.EngineVolume = settings.EngineVolume;
             config.AmbientVolume = settings.AmbientVolume;
+            config.UIVolume = settings.UIVolume;
+            config.MuteInBackground = settings.MuteInBackground;
 
             entityManager.SetComponentData(entity, config);
+        }
+
+        /// <summary>
+        /// Apply the camera shake settings to ECS CameraSettings, where
+        /// CameraSystem reads them.
+        /// </summary>
+        private void ApplyCameraSettingsToECS()
+        {
+            cameraSettingsPending = !ecsInitialized || cameraSettingsQuery.IsEmpty;
+            if (cameraSettingsPending) return;
+
+            var gameplay = GetSettings().Gameplay;
+            cameraSettingsQuery.SetSingleton(new CameraSettings
+            {
+                ShakeScale = gameplay.CameraShake ? Mathf.Clamp01(gameplay.CameraShakeIntensity) : 0f
+            });
         }
 
         /// <summary>
@@ -1149,6 +1240,11 @@ namespace Nightflow.Save
             controls.SteeringDeadzone = Mathf.Clamp01(controls.SteeringDeadzone);
             controls.CameraSensitivity = Mathf.Clamp(controls.CameraSensitivity, 0.5f, 2f);
             controls.VibrationIntensity = Mathf.Clamp01(controls.VibrationIntensity);
+
+            // --- Gameplay ---
+            var gameplay = saveData.Settings.Gameplay;
+            gameplay.CameraShakeIntensity = Mathf.Clamp01(gameplay.CameraShakeIntensity);
+            gameplay.LastPlayedMode = (GameMode)Mathf.Clamp((int)gameplay.LastPlayedMode, 0, (int)GameMode.Freeflow);
 
             // --- Leaderboard entries ---
             ValidateHighScoreList(saveData.Leaderboard.AllScores);

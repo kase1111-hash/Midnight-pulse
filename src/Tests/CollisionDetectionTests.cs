@@ -1,16 +1,17 @@
 // Nightflow - Collision Detection Tests
-// Validates AABB overlap, broad phase culling, and impact speed calculation
+// Validates box overlap, broad phase culling, and impact speed calculation
 
 using NUnit.Framework;
 using Unity.Mathematics;
+using Nightflow.Systems;
 
 namespace Nightflow.Tests
 {
     /// <summary>
-    /// Tests the collision detection math: AABB overlap, broad phase radius,
+    /// Tests the collision detection math: box overlap, broad phase radius,
     /// and impact speed formula: v_impact = max(0, dot(V, -N))
     /// TODO: Add error-path tests for NaN/Infinity inputs and zero-dimension collision boxes
-    /// TODO: Add [TestCase] parametrization for AABB and impact speed boundary values
+    /// TODO: Add [TestCase] parametrization for impact speed boundary values
     /// </summary>
     [TestFixture]
     public class CollisionDetectionTests
@@ -22,68 +23,63 @@ namespace Nightflow.Tests
         private const float BroadPhaseRadius = 6f;
         private const float MinImpactThreshold = 0.5f;
 
-        #region AABB Overlap Tests
+        #region Box Overlap Tests
 
-        private static bool AABBOverlap(float3 posA, float3 sizeA, float3 posB, float3 sizeB)
+        private static bool BoxesTouch(float3 posA, float3 sizeA, float3 posB, float3 sizeB,
+            float yawA = 0f, float yawB = 0f)
         {
-            float3 minA = posA - sizeA;
-            float3 maxA = posA + sizeA;
-            float3 minB = posB - sizeB;
-            float3 maxB = posB + sizeB;
-
-            return (minA.x <= maxB.x && maxA.x >= minB.x) &&
-                   (minA.y <= maxB.y && maxA.y >= minB.y) &&
-                   (minA.z <= maxB.z && maxA.z >= minB.z);
+            return VehicleContact.BoxesTouch(posB - posA,
+                quaternion.RotateY(yawA), sizeA, quaternion.RotateY(yawB), sizeB);
         }
 
         [Test]
-        public void AABB_SamePosition_Overlaps()
+        public void Boxes_SamePosition_Overlaps()
         {
             float3 pos = new float3(0, 0, 0);
             float3 size = new float3(1, 1, 1);
-            Assert.IsTrue(AABBOverlap(pos, size, pos, size));
+            Assert.IsTrue(BoxesTouch(pos, size, pos, size));
         }
 
         [Test]
-        public void AABB_FarApart_NoOverlap()
+        public void Boxes_FarApart_NoOverlap()
         {
             float3 posA = new float3(0, 0, 0);
             float3 posB = new float3(100, 0, 0);
             float3 size = new float3(1, 1, 1);
-            Assert.IsFalse(AABBOverlap(posA, size, posB, size));
+            Assert.IsFalse(BoxesTouch(posA, size, posB, size));
         }
 
         [Test]
-        public void AABB_TouchingEdge_Overlaps()
+        public void Boxes_TouchingEdge_Overlaps()
         {
             // Boxes touching at their edges (minA == maxB is still overlap with <=)
             float3 posA = new float3(0, 0, 0);
             float3 posB = new float3(2, 0, 0);
             float3 size = new float3(1, 1, 1);
-            Assert.IsTrue(AABBOverlap(posA, size, posB, size));
+            Assert.IsTrue(BoxesTouch(posA, size, posB, size));
         }
 
         [Test]
-        public void AABB_JustBeyondEdge_NoOverlap()
+        public void Boxes_JustBeyondEdge_NoOverlap()
         {
             float3 posA = new float3(0, 0, 0);
             float3 posB = new float3(2.01f, 0, 0);
             float3 size = new float3(1, 1, 1);
-            Assert.IsFalse(AABBOverlap(posA, size, posB, size));
+            Assert.IsFalse(BoxesTouch(posA, size, posB, size));
         }
 
         [Test]
-        public void AABB_OverlapOnlyXY_NotZ_NoOverlap()
+        public void Boxes_OverlapOnlyXY_NotZ_NoOverlap()
         {
             // Overlap in X and Y but not Z
             float3 posA = new float3(0, 0, 0);
             float3 posB = new float3(0.5f, 0.5f, 10f);
             float3 size = new float3(1, 1, 1);
-            Assert.IsFalse(AABBOverlap(posA, size, posB, size));
+            Assert.IsFalse(BoxesTouch(posA, size, posB, size));
         }
 
         [Test]
-        public void AABB_PlayerVsHazard_HeadOn()
+        public void Boxes_PlayerVsHazard_HeadOn()
         {
             float3 playerPos = new float3(0, 0.6f, 0);
             float3 playerSize = new float3(PlayerHalfWidth, PlayerHalfHeight, PlayerHalfLength);
@@ -92,11 +88,11 @@ namespace Nightflow.Tests
             float3 hazardSize = new float3(0.5f, 0.5f, 1f);
 
             // Player extends to z=2.2, hazard from z=2 to z=4 => overlap
-            Assert.IsTrue(AABBOverlap(playerPos, playerSize, hazardPos, hazardSize));
+            Assert.IsTrue(BoxesTouch(playerPos, playerSize, hazardPos, hazardSize));
         }
 
         [Test]
-        public void AABB_PlayerVsHazard_SideSwipe()
+        public void Boxes_PlayerVsHazard_SideSwipe()
         {
             float3 playerPos = new float3(0, 0.6f, 0);
             float3 playerSize = new float3(PlayerHalfWidth, PlayerHalfHeight, PlayerHalfLength);
@@ -106,11 +102,11 @@ namespace Nightflow.Tests
             float3 hazardSize = new float3(0.5f, 0.5f, 1f);
 
             // Player extends to x=0.9, hazard from x=0.7 to x=1.7 => overlap
-            Assert.IsTrue(AABBOverlap(playerPos, playerSize, hazardPos, hazardSize));
+            Assert.IsTrue(BoxesTouch(playerPos, playerSize, hazardPos, hazardSize));
         }
 
         [Test]
-        public void AABB_PlayerVsHazard_NearMiss()
+        public void Boxes_PlayerVsHazard_NearMiss()
         {
             float3 playerPos = new float3(0, 0.6f, 0);
             float3 playerSize = new float3(PlayerHalfWidth, PlayerHalfHeight, PlayerHalfLength);
@@ -120,7 +116,77 @@ namespace Nightflow.Tests
             float3 hazardSize = new float3(0.5f, 0.5f, 1f);
 
             // Player extends to x=0.9, hazard from x=1.5 to x=2.5 => no overlap
-            Assert.IsFalse(AABBOverlap(playerPos, playerSize, hazardPos, hazardSize));
+            Assert.IsFalse(BoxesTouch(playerPos, playerSize, hazardPos, hazardSize));
+        }
+
+        // On a bend the road runs across the world axes: what matters is where
+        // the hazard is as seen from the car
+        [TestCase(0f)]
+        [TestCase(0.35f)]
+        [TestCase(-0.35f)]
+        [TestCase(1.2f)]
+        public void Boxes_SameResultWhicheverWayTheRoadRuns(float heading)
+        {
+            float3 player = new float3(PlayerHalfWidth, PlayerHalfHeight, PlayerHalfLength);
+            float3 wreck = new float3(0.9f, 0.7f, 2.25f);
+            quaternion road = quaternion.RotateY(heading);
+
+            for (float along = -4f; along <= 4f; along += 0.5f)
+            {
+                float3 clear = math.rotate(road, new float3(1.9f, 0f, along));
+                float3 clipped = math.rotate(road, new float3(1.7f, 0f, along));
+
+                Assert.IsFalse(BoxesTouch(float3.zero, player, clear, wreck, heading, heading));
+                Assert.IsTrue(BoxesTouch(float3.zero, player, clipped, wreck, heading, heading));
+            }
+        }
+
+        // Where the road climbs or leans, what lies ahead of the car or beside it
+        // is higher or lower than it, but on the same road
+        [TestCase(0f, 0.2f)]
+        [TestCase(0f, -0.2f)]
+        [TestCase(0.11f, 0f)]
+        [TestCase(-0.11f, 0f)]
+        [TestCase(0.11f, 0.2f)]
+        [TestCase(-0.11f, 0.2f)]
+        public void Boxes_SameResult_WhereTheRoadClimbsAndLeans(float slope, float lean)
+        {
+            const float rideHeight = 0.5f;
+            float3 player = new float3(PlayerHalfWidth, PlayerHalfHeight, PlayerHalfLength);
+            float3 debris = new float3(0.4f, 0.15f, 0.4f); // the flattest hazard
+            quaternion road = math.mul(quaternion.RotateY(0.5f),
+                math.mul(quaternion.RotateX(-slope), quaternion.RotateZ(-lean)));
+
+            bool Touch(float across, float along)
+            {
+                return VehicleContact.BoxesTouch(math.rotate(road, new float3(across, -rideHeight, along)),
+                    road, player, road, debris);
+            }
+
+            foreach (float side in new[] { -1f, 1f })
+            {
+                for (float along = -2.5f; along <= 2.5f; along += 0.5f)
+                {
+                    Assert.IsTrue(Touch(side * 1.28f, along), $"clipped {along} m ahead");
+                    Assert.IsFalse(Touch(side * 1.32f, along), $"clear of it {along} m ahead");
+                }
+                for (float across = -1.2f; across <= 1.2f; across += 0.4f)
+                {
+                    Assert.IsTrue(Touch(across, side * 2.58f), $"end on, {across} m across");
+                    Assert.IsFalse(Touch(across, side * 2.62f), $"short of it, {across} m across");
+                }
+            }
+        }
+
+        [Test]
+        public void Boxes_TurnedHazard_IsSolidWhereItIsDrawn()
+        {
+            float3 player = new float3(PlayerHalfWidth, PlayerHalfHeight, PlayerHalfLength);
+            float3 barrier = new float3(0.3f, 0.45f, 0.75f);
+            float3 beside = new float3(1.5f, 0f, 0f);
+
+            Assert.IsFalse(BoxesTouch(float3.zero, player, beside, barrier));
+            Assert.IsTrue(BoxesTouch(float3.zero, player, beside, barrier, 0f, math.PI * 0.5f));
         }
 
         #endregion
@@ -335,22 +401,22 @@ namespace Nightflow.Tests
         #region Error-Path & Boundary Tests
 
         [Test]
-        public void AABB_ZeroDimensionBox_NoOverlapWithSeparation()
+        public void Boxes_ZeroDimensionBox_NoOverlapWithSeparation()
         {
             float3 posA = new float3(0, 0, 0);
             float3 posB = new float3(5, 0, 0);
             float3 zeroSize = new float3(0, 0, 0);
             float3 normalSize = new float3(1, 1, 1);
-            Assert.IsFalse(AABBOverlap(posA, zeroSize, posB, normalSize));
+            Assert.IsFalse(BoxesTouch(posA, zeroSize, posB, normalSize));
         }
 
         [Test]
-        public void AABB_ZeroDimensionBox_OverlapAtSamePosition()
+        public void Boxes_ZeroDimensionBox_OverlapAtSamePosition()
         {
             float3 pos = new float3(0, 0, 0);
             float3 zeroSize = new float3(0, 0, 0);
             // Zero-size box at same position: min == max on all axes, overlap is <=
-            Assert.IsTrue(AABBOverlap(pos, zeroSize, pos, zeroSize));
+            Assert.IsTrue(BoxesTouch(pos, zeroSize, pos, zeroSize));
         }
 
         [Test]

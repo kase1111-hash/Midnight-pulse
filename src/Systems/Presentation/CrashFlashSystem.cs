@@ -180,6 +180,7 @@ namespace Nightflow.Systems.Presentation
     /// </summary>
     [BurstCompile]
     [UpdateInGroup(typeof(SimulationSystemGroup))]
+    [UpdateAfter(typeof(VehicleCollisionSystem))]   // the last to report hits in a frame
     public partial struct ImpactFlashTriggerSystem : ISystem
     {
         private const float LightImpactThreshold = 10f;

@@ -23,12 +23,15 @@ namespace Nightflow.Systems
     /// - Menu overlay stays active
     ///
     /// The autopilot drives like a calm human: lane magnetism keeps it centred
-    /// (it never steers against the road centre), lane changes go through the
-    /// same request/blocked-lane path as the player's, and speed changes ease
-    /// in at comfortable rates. Taking the wheel from a fast player it eases
+    /// (it never steers against the road centre), it changes lanes only where
+    /// there is plenty of room, and speed changes ease in at comfortable rates.
+    /// A lane change of the player's that is under way when it takes the wheel
+    /// is finished first. Taking the wheel from a fast player it eases
     /// down from that speed instead of braking hard, so the handoff is seamless;
     /// while the player's run is suspended underneath (pause menu, idle) it
-    /// keeps the run's speed instead, so resuming never loses momentum.
+    /// keeps the run's speed instead, as far as traffic lets it; what it loses
+    /// comes back on resuming (Autopilot.ResumeSpeed), so a pause never sheds
+    /// momentum.
     ///
     /// A lane change it wants is asked for every frame until SteeringSystem
     /// starts it (a blocked lane, e.g. traffic alongside, only defers it; the
@@ -156,8 +159,8 @@ namespace Nightflow.Systems
                     if (hazard.ValueRO.Hit)
                         continue;
 
-                    // Road heading stays within ~25 deg of +Z, so z is a good
-                    // stand-in for distance along the road
+                    // The road never heads far from +Z, so z is a good stand-in
+                    // for distance along the road
                     float forwardDist = hazardTransform.ValueRO.Position.z - playerPos.z;
                     float threat = AutopilotLogic.HazardThreat(
                         hazard.ValueRO.Severity, forwardDist, detectionRange);
@@ -169,6 +172,29 @@ namespace Nightflow.Systems
 
                     if (hazard.ValueRO.Lane == myLane && forwardDist < nearestHazardDist)
                         nearestHazardDist = forwardDist;
+                }
+
+                // Slower cars ahead: a reason to change lanes long before they are
+                // one to brake
+                float followSpeed = float.MaxValue;
+
+                foreach (var (carTransform, car, carVelocity) in
+                    SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
+                        .WithAny<TrafficVehicleTag, EmergencyVehicleTag>())
+                {
+                    float forwardDist = carTransform.ValueRO.Position.z - playerPos.z;
+                    float carSpeed = carVelocity.ValueRO.Forward;
+                    float threat = AutopilotLogic.TrafficThreat(forwardDist, currentSpeed - carSpeed);
+
+                    laneThreat = AutopilotLogic.AccumulateThreat(laneThreat, car.ValueRO.CurrentLane, threat);
+                    laneThreat = AutopilotLogic.AccumulateThreat(laneThreat, car.ValueRO.TargetLane, threat);
+
+                    bool inMyWay = car.ValueRO.CurrentLane == myLane || car.ValueRO.TargetLane == myLane;
+                    if (inMyWay && forwardDist > 0f)
+                    {
+                        followSpeed = math.min(followSpeed, VehicleContact.FollowSpeed(
+                            forwardDist, carSpeed, AutopilotLogic.ComfortDecel));
+                    }
                 }
 
                 float hazardThreat = myLane >= 0 && myLane < AutopilotLogic.MaxLanes ? laneThreat[myLane] : 0f;
@@ -247,7 +273,10 @@ namespace Nightflow.Systems
                 // (RESTART resets the car in place without disengaging us)
                 _easedSpeed = AutopilotLogic.EaseTargetSpeed(_easedSpeed, goalSpeed, currentSpeed, holdSpeed, deltaTime);
 
-                AutopilotLogic.SpeedControl(currentSpeed, _easedSpeed, out float throttle, out float brake);
+                // Behind a slower car it cannot pass, it keeps its distance (the
+                // eased speed is left alone, to pick up again once the lane clears)
+                AutopilotLogic.SpeedControl(currentSpeed, math.min(_easedSpeed, followSpeed),
+                    out float throttle, out float brake);
                 input.ValueRW.Throttle = throttle;
                 input.ValueRW.Brake = brake;
 
@@ -279,8 +308,8 @@ namespace Nightflow.Systems
 
                 if (wantsLaneChange)
                 {
-                    // Request lane change through steering state (same blocked-lane
-                    // checks as the player); asked again next frame if refused
+                    // Request lane change through steering state; asked again
+                    // next frame if refused (blocked lane)
                     steeringState.ValueRW.LaneChangeRequested = true;
                     steeringState.ValueRW.LaneChangeDirection = laneEscape;
                     _requestedDirection = laneEscape;

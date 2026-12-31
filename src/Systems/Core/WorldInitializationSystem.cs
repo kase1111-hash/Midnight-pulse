@@ -65,32 +65,15 @@ namespace Nightflow.Systems
 
             // =============================================================
             // Create Audio State Singleton
-            // Bridges ECS audio parameters to MonoBehaviour audio system
+            // How the road around the player echoes
             // =============================================================
 
             var audioEntity = state.EntityManager.CreateEntity();
             state.EntityManager.AddComponentData(audioEntity, new AudioState
             {
-                EnginePitch = 1f,
-                EngineVolume = 0.5f,
-                EngineRPM = 1000f,
-                EngineLoad = 0f,
-                TireSquealVolume = 0f,
-                TireSquealPitch = 1f,
-                TireSkidVolume = 0f,
-                WindVolume = 0f,
-                WindPitch = 0.6f,
-                ImpactTriggered = false,
-                ImpactVolume = 0f,
-                ImpactPitch = 1f,
-                SirenVolume = 0f,
-                SirenPitch = 1f,
-                SirenActive = false,
                 CurrentZone = ReverbZoneType.OpenRoad,
                 ReverbMix = 0.1f,
-                ReverbDecay = 0.3f,
-                MusicIntensity = 0.5f,
-                AmbienceVolume = 0.3f
+                ReverbDecay = 0.3f
             });
 
 #if UNITY_EDITOR
@@ -171,7 +154,6 @@ namespace Nightflow.Systems
             {
                 AmbientColor = new float3(0.2f, 0.15f, 0.1f),
                 AmbientIntensity = 1f,
-                LightSpacing = 20f,
                 LightIntensity = 0.8f,
                 IsInTunnel = false,
                 TunnelBlend = 0f

@@ -1,6 +1,6 @@
 # Nightflow Build System
 
-Build scripts for creating Windows standalone builds and installers.
+Build scripts for the browser version (WebGL 2), Windows standalone builds and installers.
 
 ## Versioning
 
@@ -91,6 +91,48 @@ Installer/
 └── Nightflow_Setup_<version>.exe
 ```
 
+## Browser Build (WebGL 2)
+
+Runs in current versions of Chrome, Edge, Firefox and Safari: on computers with a keyboard or a gamepad, on phones and tablets with buttons on the screen. The touch controls have been played on a real phone. Their present arrangement, with both arrows under one thumb, has so far only been tested with emulated phones in Chromium. If the game stutters on a phone, a lower *QUALITY* in its display settings helps.
+
+**Prerequisites:** Unity 2022.3 LTS with the **WebGL Build Support** module and an activated licence. No Unity project is needed: the script generates one in `.webgl-project/` from `src/`, `build/webgl/Packages/manifest.json` and the page template in `build/webgl/WebGLTemplates/`, then creates the scene, configs and URP settings itself (`src/Editor/NightflowWebGLBuild.cs`).
+
+Linux and macOS:
+
+```bash
+build/build-webgl.sh
+```
+
+Windows:
+
+```powershell
+.\build\build-webgl.ps1
+```
+
+| Option (`.sh`) | Option (`.ps1`) | Description |
+|--------|--------|-------------|
+| `--unity <path>` | `-UnityPath <path>` | Unity editor to use (or set `UNITY_PATH`) |
+| `--output <folder>` | `-Output <folder>` | Output folder, default `dist/webgl` |
+| `--development` | `-Development` | Uncompressed build with full error messages |
+| `--test` | | Run the EditMode tests instead of building. Unity has no graphics device then and skips most of `ShaderTests`; the Test Runner in the editor runs them too |
+
+The first build takes a long time because Unity imports the packages and compiles C# to WebAssembly. Later builds reuse `.webgl-project/Library`.
+
+Browsers do not load the game from `file://`. To play a finished build on your own computer, serve the folder and open http://localhost:8080:
+
+```bash
+python3 -m http.server 8080 -d dist/webgl
+```
+
+Any static host works; no special response headers are needed. Saves and settings are stored in the browser, per site.
+
+### What differs in the browser
+
+- Escape leaves full screen, so **P** pauses. Backspace goes back in menus
+- There is no Quit entry, no resolution, full-screen or V-Sync setting (the page has a full-screen button for the mouse, phones start in full screen where the browser allows it, and a browser always waits for the screen), and no steering-wheel force feedback
+- Gamepads vibrate where the browser supports it (Chrome, Edge, Safari)
+- Sound starts after the first click or key press, and stops while the tab is hidden
+
 ## Project Architecture
 
 The build compiles a Unity DOTS project with the following structure:
@@ -103,10 +145,10 @@ The build compiles a Unity DOTS project with the following structure:
 | `src/Buffers/` | Dynamic buffer elements |
 | `src/Input/` | Input management and wheel support |
 | `src/Rendering/` | Screen-space reflections and wireframe systems |
-| `src/Audio/` | Audio management |
+| `src/Audio/` | Mix, sound bank and the synthesizer for every sound (`Synth/`) |
 | `src/Config/` | Game configuration |
 
-Total: **131 C# source files**
+Total: **195 C# source files**, plus tests and editor scripts
 
 ## Customizing the Installer
 

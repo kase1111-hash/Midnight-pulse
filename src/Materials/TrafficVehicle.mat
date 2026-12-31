@@ -28,7 +28,7 @@ Material:
     m_Floats:
     - _WireThickness: 0.015
     - _GlowIntensity: 1.0
-    - _GlowFalloff: 3
+    - _GlowFalloff: 25
     - _FillAlpha: 0.02
     - _FresnelPower: 2
     - _FresnelIntensity: 0.2

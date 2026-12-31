@@ -40,6 +40,17 @@ namespace Nightflow.Buffers
     {
         /// <summary>Vertex index for this corner of a triangle.</summary>
         public int Index;
+
+        /// <summary>
+        /// How much the wireframe holds back the line from this corner to the
+        /// next one of its triangle: 0 draws it in full, 1 leaves it out, and
+        /// -1 is for a side without a panel behind it (twice as wide, because
+        /// every panel only draws its own half of a line).
+        /// Triangles that share a line left out on both sides form one panel
+        /// (see WirePanels). They must follow each other in the buffer, each
+        /// one next to one before it.
+        /// </summary>
+        public float LineFade;
     }
 
     /// <summary>
@@ -54,7 +65,11 @@ namespace Nightflow.Buffers
         /// <summary>Number of indices in this sub-mesh.</summary>
         public int IndexCount;
 
-        /// <summary>Material/rendering type: 0=road, 1=barrier, 2=marking, 3=tunnel, 4=overpass.</summary>
+        /// <summary>
+        /// Which material ProceduralMeshRenderer draws it with: 0=road, 1=barrier,
+        /// 2=marking, 3=tunnel, 4=overpass, 5=hazard, 6=vehicle, 7=vehicle lamps,
+        /// 8=emergency vehicle, 9=light pole, 10=lamp.
+        /// </summary>
         public int MaterialType;
     }
 
@@ -106,7 +121,7 @@ namespace Nightflow.Buffers
     /// Input recording entry for replay system.
     /// Fixed timestep input samples.
     /// </summary>
-    [InternalBufferCapacity(1024)]
+    [InternalBufferCapacity(0)] // Grows to thousands of entries: always on the heap, a chunk holds only 16 KB
     public struct InputLogEntry : IBufferElementData
     {
         /// <summary>Timestamp of this input (seconds from start).</summary>

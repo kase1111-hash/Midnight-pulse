@@ -8,6 +8,7 @@ using Unity.Burst;
 using Unity.Mathematics;
 using Unity.Collections;
 using Nightflow.Components;
+using Nightflow.Config;
 using Nightflow.Tags;
 
 namespace Nightflow.Systems
@@ -37,6 +38,9 @@ namespace Nightflow.Systems
         private const float ClosePassZoneStart = 10f;     // Start tracking when this close (forward)
         private const float ClosePassZoneEnd = -5f;       // Stop tracking when this far behind
         private const float ClosePassLateralMax = 6f;     // Maximum lateral distance to track
+
+        // Up to here the cars are still side by side
+        private const float ClosePassLength = VehicleContact.PlayerHalfLength + VehicleContact.TrafficHalfLength;
 
         // Tiered bonuses based on minimum clearance during pass
         private const float ClosePassTier1Distance = 3.5f;  // Barely close
@@ -84,8 +88,9 @@ namespace Nightflow.Systems
         private const float DriftRecoveryYaw = 0.5f;      // radians - significant drift
         private const float DriftRecoveryRiskBonus = 0.25f;
 
-        // Slide save: the tyres went past the limit and the driver caught it
-        private const float SlideSaveMinTime = 0.25f;     // seconds past the limit
+        // Slide save: the tyres went past the limit and the driver caught it.
+        // The short slide of a quick lane change is none
+        private const float SlideSaveMinTime = 0.4f;      // seconds past the limit
         private const float SlideSaveRiskBonus = 0.3f;    // scaled up by how far past the limit
 
         // Full spin detection
@@ -97,6 +102,7 @@ namespace Nightflow.Systems
         private const float EmergencyClearRiskBonus = 0.3f;
 
         // Perfect segment
+        private const float PerfectSegmentMinSpeed = 25f;
         private const float PerfectSegmentRiskBonus = 0.4f;
         private const float PerfectSegmentScoreBonus = 1000f;
 
@@ -114,13 +120,12 @@ namespace Nightflow.Systems
         private float _slidePeakUsage;
         private float _slideDuration;
 
-        // Emergency tracking
-        private bool _emergencyWasClose;
+        // Emergency vehicles that have been close and are not past yet
+        private FixedList64Bytes<Entity> _closeEmergencies;
 
         // Perfect segment tracking
-        private int _lastSegmentIndex;
-        private float _segmentDamageAccum;
-        private float _segmentStartDamage;
+        private float _perfectMetres;     // driven since the last bonus, hit or start
+        private float _perfectStartDamage;
 
         // Lane weaving tracking (circular buffer for last 8 lane changes)
         private const int LaneChangeHistorySize = 8;
@@ -154,10 +159,9 @@ namespace Nightflow.Systems
             _accumulatedYaw = 0f;
             _wasInDrift = false;
             _lastDriftYaw = 0f;
-            _emergencyWasClose = false;
-            _lastSegmentIndex = -1;
-            _segmentDamageAccum = 0f;
-            _segmentStartDamage = 0f;
+            _closeEmergencies = new FixedList64Bytes<Entity>();
+            _perfectMetres = 0f;
+            _perfectStartDamage = 0f;
 
             _laneChangeTimes = new FixedList64Bytes<float>();
             _lastLane = -1;
@@ -183,10 +187,9 @@ namespace Nightflow.Systems
             _wasSliding = false;
             _slidePeakUsage = 0f;
             _slideDuration = 0f;
-            _emergencyWasClose = false;
-            _lastSegmentIndex = -1;
-            _segmentDamageAccum = 0f;
-            _segmentStartDamage = 0f;
+            _closeEmergencies.Clear();
+            _perfectMetres = 0f;
+            _perfectStartDamage = 0f;
             _laneChangeTimes.Clear();
             _lastLane = playerLane;
             _comboTimer = 0f;
@@ -223,6 +226,7 @@ namespace Nightflow.Systems
 
             // Get player state
             float3 playerPos = float3.zero;
+            float playerLateral = 0f;
             float playerSpeed = 0f;
             int playerLane = 0;
             bool playerDrifting = false;
@@ -237,6 +241,7 @@ namespace Nightflow.Systems
                     .WithEntityAccess())
             {
                 playerPos = transform.ValueRO.Position;
+                playerLateral = laneFollower.ValueRO.LateralOffset;
                 playerSpeed = velocity.ValueRO.Forward;
                 playerLane = laneFollower.ValueRO.CurrentLane;
                 playerDrifting = driftState.ValueRO.IsDrifting;
@@ -317,22 +322,22 @@ namespace Nightflow.Systems
             var stillTrackedIds = new FixedList128Bytes<int>();
             var stillTrackedDist = new FixedList128Bytes<float>();
 
-            foreach (var (transform, laneFollower, entity) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>>()
+            foreach (var (transform, laneFollower, contactState, entity) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<VehicleContactState>>()
                     .WithAll<TrafficVehicleTag>()
                     .WithEntityAccess())
             {
+                // Hitting a car is not a close pass
+                if (contactState.ValueRO.Hit)
+                    continue;
+
                 float3 trafficPos = transform.ValueRO.Position;
                 float3 toTraffic = trafficPos - playerPos;
                 float forwardDist = toTraffic.z;  // Positive = ahead, negative = behind
-                float lateralDist = math.abs(toTraffic.x);
-                int entityId = entity.Index;
 
-                // Check if this vehicle is in our tracking zone
-                bool inZone = forwardDist < ClosePassZoneStart &&
-                              forwardDist > ClosePassZoneEnd &&
-                              lateralDist < ClosePassLateralMax &&
-                              laneFollower.ValueRO.CurrentLane != playerLane;
+                // Across the road, not along world x: the road curves away from it
+                float lateralDist = math.abs(laneFollower.ValueRO.LateralOffset - playerLateral);
+                int entityId = entity.Index;
 
                 // Find if we're already tracking this vehicle
                 int trackedIndex = -1;
@@ -345,15 +350,20 @@ namespace Nightflow.Systems
                     }
                 }
 
+                // Check if this vehicle is in our tracking zone
+                bool inZone = forwardDist < ClosePassZoneStart &&
+                              forwardDist > ClosePassZoneEnd &&
+                              lateralDist < ClosePassLateralMax;
+
                 if (inZone)
                 {
-                    float currentMinDist = lateralDist;
-
-                    if (trackedIndex >= 0)
-                    {
-                        // Update minimum distance
-                        currentMinDist = math.min(_trackedPassMinDistance[trackedIndex], lateralDist);
-                    }
+                    // How close it was side by side, not how close behind or in
+                    // front of it the player changes lanes
+                    float currentMinDist = trackedIndex >= 0
+                        ? _trackedPassMinDistance[trackedIndex]
+                        : ClosePassLateralMax;
+                    if (math.abs(forwardDist) < ClosePassLength)
+                        currentMinDist = math.min(currentMinDist, lateralDist);
 
                     // Add to still-tracked list
                     if (stillTrackedIds.Length < MaxTrackedPasses)
@@ -396,6 +406,10 @@ namespace Nightflow.Systems
                     .WithAll<HazardTag>()
                     .WithEntityAccess())
             {
+                // Running a hazard over is not a dodge
+                if (hazard.ValueRO.Hit)
+                    continue;
+
                 float3 hazardPos = transform.ValueRO.Position;
                 float forwardDist = hazardPos.z - playerPos.z;
                 float lateralDist = math.abs(hazardPos.x - playerPos.x);
@@ -586,50 +600,57 @@ namespace Nightflow.Systems
             }
 
             // =============================================================
-            // Emergency Clear Detection
+            // Emergency Clear Detection - once for each that gets past
             // =============================================================
 
-            bool emergencyClose = false;
-            foreach (var (transform, emergencyAI) in
-                SystemAPI.Query<RefRO<WorldTransform>, RefRO<EmergencyAI>>()
-                    .WithAll<EmergencyVehicleTag>())
+            for (int i = _closeEmergencies.Length - 1; i >= 0; i--)
             {
-                if (!emergencyAI.ValueRO.SirenActive)
+                // Taken off the road while it was still close
+                if (!SystemAPI.HasComponent<EmergencyAI>(_closeEmergencies[i]))
+                    _closeEmergencies.RemoveAt(i);
+            }
+
+            foreach (var (emergencyAI, transform, contactState, entity) in
+                SystemAPI.Query<RefRW<EmergencyAI>, RefRO<WorldTransform>, RefRO<VehicleContactState>>()
+                    .WithAll<EmergencyVehicleTag>()
+                    .WithEntityAccess())
+            {
+                if (emergencyAI.ValueRO.Rewarded)
                     continue;
+
+                int trackedIndex = -1;
+                for (int i = 0; i < _closeEmergencies.Length; i++)
+                {
+                    if (_closeEmergencies[i] == entity)
+                        trackedIndex = i;
+                }
 
                 float dist = math.distance(playerPos, transform.ValueRO.Position);
                 if (dist < EmergencyClearDistance)
                 {
-                    emergencyClose = true;
+                    if (trackedIndex < 0 && _closeEmergencies.Length < _closeEmergencies.Capacity)
+                        _closeEmergencies.Add(entity);
                 }
-                else if (_emergencyWasClose && dist > EmergencyClearDistance * 2f)
+                else if (trackedIndex >= 0 && dist > EmergencyClearDistance * 2f)
                 {
-                    // Emergency passed us successfully
-                    riskBonus += EmergencyClearRiskBonus;
-                    RegisterRiskEvent(ref riskBonus);
+                    _closeEmergencies.RemoveAt(trackedIndex);
+
+                    // It has passed us, not dropped back, and nobody got hurt
+                    if (transform.ValueRO.Position.z > playerPos.z && !contactState.ValueRO.Hit && !playerCrashed)
+                    {
+                        emergencyAI.ValueRW.Rewarded = true;
+                        riskBonus += EmergencyClearRiskBonus;
+                        RegisterRiskEvent(ref riskBonus);
+                    }
                 }
             }
-            _emergencyWasClose = emergencyClose;
 
             // =============================================================
             // Perfect Segment Detection
-            // Complete a track segment without taking damage
+            // Drive a segment's length without taking damage. Counted in metres:
+            // the road's own segments are shorter in bends than on straights
             // =============================================================
 
-            // Find current segment
-            int currentSegmentIndex = -1;
-            foreach (var segment in
-                SystemAPI.Query<RefRO<TrackSegment>>()
-                    .WithAll<TrackSegmentTag>())
-            {
-                if (playerPos.z >= segment.ValueRO.StartZ && playerPos.z <= segment.ValueRO.EndZ)
-                {
-                    currentSegmentIndex = segment.ValueRO.Index;
-                    break;
-                }
-            }
-
-            // Track damage accumulation for current segment
             float currentDamage = 0f;
             foreach (var damage in SystemAPI.Query<RefRO<DamageState>>().WithAll<PlayerVehicleTag>())
             {
@@ -637,11 +658,21 @@ namespace Nightflow.Systems
                 break;
             }
 
-            if (currentSegmentIndex != _lastSegmentIndex && _lastSegmentIndex >= 0)
+            _perfectMetres += playerSpeed * deltaTime;
+
+            // A hit starts it over, and a wreck does not get there by rolling
+            if (currentDamage - _perfectStartDamage >= 0.01f || playerCrashed)
             {
-                // Crossed into a new segment
-                // Check if we completed the previous segment without taking damage
-                if (_segmentDamageAccum < 0.01f && playerSpeed >= 25f)
+                _perfectMetres = 0f;
+                _perfectStartDamage = currentDamage;
+            }
+
+            if (_perfectMetres >= GameConstants.SegmentLength)
+            {
+                _perfectMetres -= GameConstants.SegmentLength;
+                _perfectStartDamage = currentDamage;
+
+                if (playerSpeed >= PerfectSegmentMinSpeed)
                 {
                     // Perfect segment! No damage taken and maintaining speed
                     riskBonus += PerfectSegmentRiskBonus;
@@ -654,18 +685,7 @@ namespace Nightflow.Systems
                         session.ValueRW.Score += PerfectSegmentScoreBonus;
                     }
                 }
-
-                // Reset damage tracking for new segment — record total damage at segment start
-                _segmentStartDamage = currentDamage;
-                _segmentDamageAccum = 0f;
             }
-            else if (currentSegmentIndex == _lastSegmentIndex)
-            {
-                // Same segment — track damage delta since segment start
-                _segmentDamageAccum = currentDamage - _segmentStartDamage;
-            }
-
-            _lastSegmentIndex = currentSegmentIndex;
 
             // =============================================================
             // Apply Risk Bonus with Combo Multiplier

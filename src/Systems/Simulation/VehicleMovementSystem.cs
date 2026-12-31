@@ -51,7 +51,12 @@ namespace Nightflow.Systems
 
         // How quickly the body follows the track frame + yaw (1/s)
         private const float RotationResponse = 20f;
+
+        // A resumed run leaves the player this long to deal with a hazard in
+        // its lane before it is brought back to speed (s)
+        private const float ResumeHazardSeconds = 3f;
         private const float CrashRotationResponse = 5f;
+        private const float WreckRideHeight = 0.5f;       // m, as the live car's
 
         [BurstCompile]
         public void OnUpdate(ref SystemState state)
@@ -69,10 +74,8 @@ namespace Nightflow.Systems
 
             // Mode momentum rules: Redline builds harder, Freeflow lets the
             // driver choose the speed (no climb, no floor); none of them cap it
-            float paceGrowth = currentMode == GameMode.Redline ? VehicleDynamics.RedlinePaceScale
-                : currentMode == GameMode.Freeflow ? 0f
-                : 1f;
-            float boostScale = currentMode == GameMode.Redline ? VehicleDynamics.RedlineBoostScale : 1f;
+            float paceGrowth = VehicleDynamics.PaceGrowth(currentMode);
+            float boostScale = VehicleDynamics.BoostScale(currentMode);
             bool useFloor = currentMode != GameMode.Freeflow;
 
             foreach (var (velocity, input, driftState, damage, transform, entity) in
@@ -151,6 +154,20 @@ namespace Nightflow.Systems
                     input.ValueRO.Throttle, input.ValueRO.Brake,
                     engineModifier * transmissionModifier, boostScale, deltaTime);
 
+                // Back up to the speed the run was paused at, once the lane is clear
+                if (!autopilotDriving && SystemAPI.HasComponent<Autopilot>(entity))
+                {
+                    var autopilot = SystemAPI.GetComponent<Autopilot>(entity);
+                    if (autopilot.ResumeSpeed > 0f)
+                    {
+                        vel.Forward = VehicleDynamics.StepResumeSpeed(
+                            vel.Forward, ref autopilot.ResumeSpeed, floor,
+                            input.ValueRO.Brake > VehicleDynamics.PedalDeadzone,
+                            SafeResumeSpeed(ref state, entity, transform.ValueRO.Position.z), deltaTime);
+                        SystemAPI.SetComponent(entity, autopilot);
+                    }
+                }
+
                 // =============================================================
                 // Yaw: alignment, steering, drift, slide (sub-stepped)
                 // =============================================================
@@ -208,8 +225,9 @@ namespace Nightflow.Systems
             // its spin damping out, so the world never freezes on screen.
             // Player input is ignored until CrashSystem resets the vehicle.
 
-            foreach (var (velocity, driftState, transform, entity) in
-                SystemAPI.Query<RefRW<Velocity>, RefRW<DriftState>, RefRW<WorldTransform>>()
+            foreach (var (velocity, driftState, transform, laneFollower, steeringState, entity) in
+                SystemAPI.Query<RefRW<Velocity>, RefRW<DriftState>, RefRW<WorldTransform>,
+                               RefRW<LaneFollower>, RefRW<SteeringState>>()
                     .WithAll<PlayerVehicleTag, CrashedTag>()
                     .WithEntityAccess())
             {
@@ -254,7 +272,35 @@ namespace Nightflow.Systems
                     vel.Lateral = 0f;
                 }
 
-                transform.ValueRW.Position += (forward * vel.Forward + right * vel.Lateral) * deltaTime;
+                float3 position = transform.ValueRO.Position
+                    + (forward * vel.Forward + right * vel.Lateral) * deltaTime;
+
+                // It stays on the road as well when that bends, climbs or sinks
+                FindTrackFrame(ref state, position.z,
+                    out forward, out right, out up, out roadCentre, out halfRoadWidth);
+                if (halfRoadWidth > 0f)
+                {
+                    float edge = halfRoadWidth - WreckBarrierInset;
+                    float offset = math.dot(position - roadCentre, right);
+                    roadOffset = math.clamp(offset, -edge, edge);
+                    position += right * (roadOffset - offset);
+                    position.y = SplineUtilities.HeightOverRoad(position, roadCentre, up, WreckRideHeight);
+                }
+
+                transform.ValueRW.Position = position;
+
+                // Other cars pass it by the lane it slides into, not by the one
+                // it crashed in or was changing to
+                steeringState.ValueRW.ChangingLanes = false;
+                if (halfRoadWidth > 0f)
+                {
+                    int laneCount = (int)math.round(halfRoadWidth * 2f / GameConstants.LaneWidth);
+                    int lane = math.clamp((int)math.floor((roadOffset + halfRoadWidth) / GameConstants.LaneWidth),
+                        0, math.max(laneCount - 1, 0));
+                    laneFollower.ValueRW.LateralOffset = roadOffset;
+                    laneFollower.ValueRW.CurrentLane = lane;
+                    laneFollower.ValueRW.TargetLane = lane;
+                }
 
                 quaternion trackRot = quaternion.LookRotation(forward, up);
                 quaternion targetRot = math.mul(trackRot, quaternion.RotateY(drift.YawOffset));
@@ -264,6 +310,47 @@ namespace Nightflow.Systems
 
                 SyncWorldVelocity(ref state, entity, forward, right, vel.Forward, vel.Lateral, drift.YawRate);
             }
+        }
+
+        /// <summary>
+        /// Fastest speed at which the car can still settle in behind the nearest
+        /// car ahead in its lane, or in the one it is changing to, and the
+        /// player has time to steer around a hazard there.
+        /// </summary>
+        private float SafeResumeSpeed(ref SystemState state, Entity player, float playerZ)
+        {
+            var lanes = SystemAPI.GetComponent<LaneFollower>(player);
+            float speed = float.MaxValue;
+
+            foreach (var (transform, laneFollower, velocity) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<LaneFollower>, RefRO<Velocity>>()
+                    .WithAny<TrafficVehicleTag, EmergencyVehicleTag>())
+            {
+                float distance = transform.ValueRO.Position.z - playerZ;
+                int lane = laneFollower.ValueRO.CurrentLane;
+                int targetLane = laneFollower.ValueRO.TargetLane;
+                bool inTheWay = lane == lanes.CurrentLane || lane == lanes.TargetLane ||
+                                targetLane == lanes.CurrentLane || targetLane == lanes.TargetLane;
+
+                if (inTheWay && distance > 0f)
+                {
+                    speed = math.min(speed, VehicleContact.FollowSpeed(
+                        distance, velocity.ValueRO.Forward, VehicleDynamics.ResumeAccel));
+                }
+            }
+
+            foreach (var (transform, hazard) in
+                SystemAPI.Query<RefRO<WorldTransform>, RefRO<Hazard>>()
+                    .WithAll<HazardTag>())
+            {
+                float distance = transform.ValueRO.Position.z - playerZ;
+                bool inTheWay = hazard.ValueRO.Lane == lanes.CurrentLane || hazard.ValueRO.Lane == lanes.TargetLane;
+
+                if (inTheWay && !hazard.ValueRO.Hit && distance > 0f)
+                    speed = math.min(speed, distance / ResumeHazardSeconds);
+            }
+
+            return speed;
         }
 
         /// <summary>
@@ -305,11 +392,12 @@ namespace Nightflow.Systems
             {
                 if (playerZ >= segment.ValueRO.StartZ && playerZ <= segment.ValueRO.EndZ)
                 {
-                    float length = segment.ValueRO.EndZ - segment.ValueRO.StartZ;
-                    if (math.abs(length) < 0.001f)
+                    if (math.abs(segment.ValueRO.EndZ - segment.ValueRO.StartZ) < 0.001f)
                         break;
 
-                    float t = math.saturate((playerZ - segment.ValueRO.StartZ) / length);
+                    float t = SplineUtilities.ParameterAtZ(
+                        spline.ValueRO.P0, spline.ValueRO.T0,
+                        spline.ValueRO.P1, spline.ValueRO.T1, playerZ);
 
                     SplineUtilities.BuildFrameAtT(
                         spline.ValueRO.P0, spline.ValueRO.T0,

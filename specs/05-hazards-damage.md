@@ -124,7 +124,7 @@ Handling penalties are continuous, not binary.
 | Effect | Formula |
 |--------|---------|
 | Steering Response | `k_steer <- k_steer x (1 - 0.4 x D_front)` |
-| Magnetism Reduction | `omega <- omega x (1 - 0.5 x D_side)` |
+| Magnetism Reduction | `m <- m x (1 - 0.5 x D_side)`; the driver's hands have up to 15% less sideways acceleration (a dodge takes 5-8% longer) |
 | Drift Stability Loss | `k_slip <- k_slip x (1 + 0.6 x D_rear)` |
 
 The car becomes sloppier and harder to recover, but still driveable.
@@ -194,8 +194,8 @@ Interpolation: Spring-damper system
 
 ### Visual Application
 - Mesh vertex displacement based on zone
-- Progressive crumpling effect
-- Maintains wireframe integrity
+- Progressive crumpling effect: points next to each other move together, so panels fold and stay closed where they share corners
+- Maintains wireframe integrity: the car keeps its outlines and stays solid, also as a wreck
 
 ---
 
@@ -237,6 +237,7 @@ Steering.Failed OR Suspension.Failed
 | Reason | Description |
 |--------|-------------|
 | LethalHazard | High-speed impact with barrier/crashed car |
+| VehicleCollision | Hit moving traffic, or the back of an emergency vehicle, with more than 25 m/s of closing speed, or rammed by an emergency vehicle while braking, slow or badly damaged (spec 04) |
 | TotalDamage | Accumulated damage exceeded threshold |
 | CompoundFailure | Spin + low speed + high damage |
 | ComponentFailure | Critical or cascade component failure |
@@ -247,8 +248,9 @@ Steering.Failed OR Suspension.Failed
 
 ### Camera Shake Magnitude
 ```
-S = clamp(E_d / E_ref, 0, 1)
+S = lerp(0.25, 1, clamp(E_d / E_ref, 0, 1))      E_ref = 40 (a barrier at ~120 km/h)
 ```
+Every contact is felt, hence the floor. A hit shakes the camera for 0.3 s, by up to 0.5 m and 2 degrees of roll; a crash at full strength through its slow motion and shake phase (`ImpactShake`). The same strength drives the vibration of a gamepad (spec 02).
 
 ### Screen Flash Intensity
 ```

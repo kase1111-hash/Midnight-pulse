@@ -11,7 +11,10 @@ using Unity.Entities;
 using Unity.Mathematics;
 using Nightflow.Components;
 using Nightflow.Config;
+using Nightflow.Save;
+using Nightflow.Systems;
 using Nightflow.Tags;
+using Nightflow.Utilities;
 using Nightflow.Systems.Presentation;
 
 namespace Nightflow.Rendering
@@ -20,6 +23,9 @@ namespace Nightflow.Rendering
     /// Controls post-processing effects based on game state.
     /// Creates and manages a Volume component with dynamic effect overrides.
     /// Reads base settings from VisualConfig and adjusts based on ECS state.
+    /// Motion blur is a pass of its own (MotionBlurPass), queued from here.
+    /// The player's quality level (GraphicsQuality) and motion blur setting have
+    /// the last word on what is drawn.
     /// </summary>
     [ExecuteAlways]
     [RequireComponent(typeof(Volume))]
@@ -55,10 +61,10 @@ namespace Nightflow.Rendering
         private VolumeProfile _profile;
 
         // Post-processing overrides
+        private const float BloomLimit = 64f;
         private Bloom _bloom;
         private Vignette _vignette;
         private ChromaticAberration _chromaticAberration;
-        private MotionBlur _motionBlur;
         private FilmGrain _filmGrain;
         private ColorAdjustments _colorAdjustments;
         private LensDistortion _lensDistortion;
@@ -68,12 +74,21 @@ namespace Nightflow.Rendering
             "Component-driven reads directly from player entity components.")]
         [SerializeField] private PostProcessIntegrationMode integrationMode = PostProcessIntegrationMode.ECSDriven;
 
+        // Motion blur
+        private const float ShutterSeconds = 0.1f;   // at full intensity
+        private MotionBlurPass _motionBlurPass;
+        private MotionBlurFrame _motionBlurFrame;
+        private float _motionBlurAmount;             // 0 to 1
+        private bool _motionBlurReady;
+
         // ECS access
         private EntityManager _entityManager;
         private EntityQuery _renderStateQuery;
         private EntityQuery _playerStateQuery;
         private EntityQuery _crashFlashQuery;
         private EntityQuery _postProcessStateQuery;
+        private EntityQuery _motionQuery;
+        private EntityQuery _tunnelQuery;
         private bool _ecsInitialized;
 
         // Cached state
@@ -108,6 +123,8 @@ namespace Nightflow.Rendering
             {
                 _volume.enabled = true;
             }
+
+            RenderPipelineManager.beginCameraRendering += QueueMotionBlur;
         }
 
         private void OnDisable()
@@ -116,6 +133,8 @@ namespace Nightflow.Rendering
             {
                 _volume.enabled = false;
             }
+
+            RenderPipelineManager.beginCameraRendering -= QueueMotionBlur;
         }
 
         /// <summary>
@@ -141,7 +160,6 @@ namespace Nightflow.Rendering
             _bloom = _profile.Add<Bloom>(true);
             _vignette = _profile.Add<Vignette>(true);
             _chromaticAberration = _profile.Add<ChromaticAberration>(true);
-            _motionBlur = _profile.Add<MotionBlur>(true);
             _filmGrain = _profile.Add<FilmGrain>(true);
             _colorAdjustments = _profile.Add<ColorAdjustments>(true);
             _lensDistortion = _profile.Add<LensDistortion>(true);
@@ -158,6 +176,13 @@ namespace Nightflow.Rendering
             _bloom.intensity.overrideState = true;
             _bloom.scatter.overrideState = true;
             _bloom.tint.overrideState = true;
+            _bloom.highQualityFiltering.overrideState = true;
+
+            // Nothing in the game is this bright. A pixel that is not a number is
+            // taken for the limit, and with URP's own (65472) a single one would
+            // glow over half the screen
+            _bloom.clamp.overrideState = true;
+            _bloom.clamp.value = BloomLimit;
 
             // Vignette
             _vignette.active = true;
@@ -168,11 +193,6 @@ namespace Nightflow.Rendering
             // Chromatic Aberration
             _chromaticAberration.active = true;
             _chromaticAberration.intensity.overrideState = true;
-
-            // Motion Blur
-            _motionBlur.active = true;
-            _motionBlur.intensity.overrideState = true;
-            _motionBlur.quality.overrideState = true;
 
             // Film Grain
             _filmGrain.active = true;
@@ -216,6 +236,15 @@ namespace Nightflow.Rendering
             // Query for PostProcessState singleton
             _postProcessStateQuery = _entityManager.CreateEntityQuery(typeof(PostProcessState));
 
+            // What the motion blur needs to know about the drive
+            _motionQuery = _entityManager.CreateEntityQuery(
+                typeof(PlayerVehicleTag),
+                typeof(VehicleVelocity),
+                typeof(WorldTransform),
+                typeof(LaneFollower)
+            );
+            _tunnelQuery = _entityManager.CreateEntityQuery(typeof(TrackSegment), typeof(TunnelData));
+
             _ecsInitialized = true;
         }
 
@@ -244,11 +273,6 @@ namespace Nightflow.Rendering
             _chromaticAberration.intensity.value = config.chromaticAberrationIntensity;
             _chromaticAberration.active = config.chromaticAberrationEnabled;
 
-            // Motion Blur
-            _motionBlur.intensity.value = config.motionBlurIntensity;
-            _motionBlur.quality.value = GetMotionBlurQuality(config.motionBlurSamples);
-            _motionBlur.active = config.motionBlurEnabled;
-
             // Film Grain
             _filmGrain.intensity.value = config.grainIntensity;
             _filmGrain.active = config.filmGrainEnabled;
@@ -258,15 +282,12 @@ namespace Nightflow.Rendering
             _colorAdjustments.contrast.value = (config.contrast - 1f) * 100f;
         }
 
-        private MotionBlurQuality GetMotionBlurQuality(int samples)
-        {
-            if (samples <= 4) return MotionBlurQuality.Low;
-            if (samples <= 8) return MotionBlurQuality.Medium;
-            return MotionBlurQuality.High;
-        }
-
         private void Update()
         {
+            // Before this frame's simulation, like ProceduralMeshRenderer: the
+            // blur has to spare the car where it is drawn
+            _motionBlurReady = _ecsInitialized && Application.isPlaying && ReadMotion();
+
             if (!_ecsInitialized)
             {
                 TryInitializeECS();
@@ -299,6 +320,88 @@ namespace Nightflow.Rendering
 
             // Smooth transitions
             SmoothTransitions();
+            ApplyQuality();
+        }
+
+        /// <summary>What the quality setting leaves on.</summary>
+        private void ApplyQuality()
+        {
+            if (visualConfig == null) return;
+            var config = visualConfig.postProcess;
+            QualityPreset quality = GraphicsQuality.Current;
+
+            _filmGrain.active = config.filmGrainEnabled && quality.FilmEffects;
+            _chromaticAberration.active = config.chromaticAberrationEnabled && quality.FilmEffects;
+            _bloom.highQualityFiltering.value = quality.SmoothBloom;
+        }
+
+        /// <summary>
+        /// Reads what the motion blur needs to know about this frame's drive.
+        /// </summary>
+        /// <returns>False if nothing is to be blurred.</returns>
+        private bool ReadMotion()
+        {
+            if (visualConfig == null || integrationMode == PostProcessIntegrationMode.Disabled) return false;
+            var config = visualConfig.postProcess;
+            if (!config.motionBlurEnabled || _motionBlurAmount <= 0f || _motionQuery.IsEmpty) return false;
+
+            var saveManager = SaveManager.Instance;
+            if (saveManager != null && !saveManager.GetSettings().Gameplay.MotionBlur) return false;
+
+            using var entities = _motionQuery.ToEntityArray(Unity.Collections.Allocator.Temp);
+            Entity player = entities[0];
+            var transform = _entityManager.GetComponentData<WorldTransform>(player);
+
+            _motionBlurFrame = new MotionBlurFrame
+            {
+                Velocity = _entityManager.GetComponentData<VehicleVelocity>(player).Linear,
+                CarPosition = transform.Position -
+                              math.rotate(transform.Rotation, new float3(0f, ProceduralMeshRenderer.VehicleRideHeight, 0f)),
+                CarRotation = transform.Rotation,
+                LateralOffset = _entityManager.GetComponentData<LaneFollower>(player).LateralOffset,
+                // Slow motion leaves shorter streaks
+                Shutter = ShutterSeconds * _motionBlurAmount * Mathf.Min(Time.timeScale, 1f),
+                Samples = GraphicsQuality.Current.BlurSamples
+            };
+            return true;
+        }
+
+        /// <summary>Adds the motion blur to the game camera's frame.</summary>
+        private void QueueMotionBlur(ScriptableRenderContext context, Camera camera)
+        {
+            if (!_motionBlurReady || !camera.TryGetComponent<CameraSyncBridge>(out _)) return;
+
+            if (_motionBlurPass == null)
+            {
+                Shader shader = Shader.Find(MotionBlurPass.ShaderName);
+                if (shader == null || !shader.isSupported)
+                {
+                    Log.SystemWarn("PostProcessingController", $"No motion blur: shader {MotionBlurPass.ShaderName} is missing or not supported");
+                    RenderPipelineManager.beginCameraRendering -= QueueMotionBlur;
+                    return;
+                }
+
+                _motionBlurPass = new MotionBlurPass(shader);
+            }
+
+            _motionBlurFrame.Tunnel = ReadTunnel(camera.transform.position.z);
+            if (_motionBlurPass.Setup(camera, _motionBlurFrame))
+                camera.GetUniversalAdditionalCameraData().scriptableRenderer.EnqueuePass(_motionBlurPass);
+        }
+
+        /// <summary>
+        /// How much of a tunnel is around the camera. Any of it left outside
+        /// would smear the stars and the skyline as if they were its ceiling.
+        /// </summary>
+        private float ReadTunnel(float cameraZ)
+        {
+            using var segments = _tunnelQuery.ToComponentDataArray<TrackSegment>(Unity.Collections.Allocator.Temp);
+            using var tunnels = _tunnelQuery.ToComponentDataArray<TunnelData>(Unity.Collections.Allocator.Temp);
+
+            float enclosure = 0f;
+            for (int i = 0; i < segments.Length; i++)
+                enclosure = Mathf.Max(enclosure, TunnelSystem.GetEnclosure(segments[i], tunnels[i], cameraZ));
+            return enclosure;
         }
 
         /// <summary>
@@ -325,10 +428,7 @@ namespace Nightflow.Rendering
             var config = visualConfig.postProcess;
 
             // Motion blur (scaled by ECS value)
-            if (config.motionBlurEnabled)
-            {
-                _motionBlur.intensity.value = ppState.MotionBlurIntensity * config.motionBlurIntensity;
-            }
+            _motionBlurAmount = ppState.MotionBlurIntensity * config.motionBlurIntensity;
 
             // Vignette from ECS
             if (config.vignetteEnabled)
@@ -439,7 +539,7 @@ namespace Nightflow.Rendering
                     _currentSpeed
                 );
                 float blurIntensity = Mathf.Lerp(0f, config.motionBlurIntensity, speedFactor);
-                _motionBlur.intensity.value = blurIntensity * motionBlurSpeedScale;
+                _motionBlurAmount = blurIntensity * motionBlurSpeedScale;
             }
 
             // Bloom intensity boost at high speed
@@ -615,35 +715,11 @@ namespace Nightflow.Rendering
             _bloom.tint.value = Color.white;
         }
 
-        /// <summary>
-        /// Set post-processing quality level.
-        /// </summary>
-        public void SetQuality(PostProcessQuality quality)
-        {
-            switch (quality)
-            {
-                case PostProcessQuality.Low:
-                    _motionBlur.quality.value = MotionBlurQuality.Low;
-                    _filmGrain.active = false;
-                    _chromaticAberration.active = false;
-                    break;
-
-                case PostProcessQuality.Medium:
-                    _motionBlur.quality.value = MotionBlurQuality.Medium;
-                    _filmGrain.active = true;
-                    _chromaticAberration.active = true;
-                    break;
-
-                case PostProcessQuality.High:
-                    _motionBlur.quality.value = MotionBlurQuality.High;
-                    _filmGrain.active = true;
-                    _chromaticAberration.active = true;
-                    break;
-            }
-        }
-
         private void OnDestroy()
         {
+            _motionBlurPass?.Dispose();
+            _motionBlurPass = null;
+
             // Clean up runtime profile
             if (_profile != null)
             {
@@ -676,16 +752,6 @@ namespace Nightflow.Rendering
             if (_colorAdjustments != null)
                 _colorAdjustments.colorFilter.value = Color.white;
         }
-    }
-
-    /// <summary>
-    /// Post-processing quality presets.
-    /// </summary>
-    public enum PostProcessQuality
-    {
-        Low,
-        Medium,
-        High
     }
 
     /// <summary>

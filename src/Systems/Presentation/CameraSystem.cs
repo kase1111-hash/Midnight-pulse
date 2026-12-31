@@ -30,7 +30,10 @@ namespace Nightflow.Systems
     ///   RESTART from the pause menu, when a run is left for the main menu) the
     ///   camera cuts straight to its chase position, so the fade-in reveals a
     ///   settled view.
-    /// - Impact recoil is one kick per collision, decaying exponentially.
+    /// - Impact recoil is one kick per collision, decaying exponentially, with a
+    ///   short shake (ImpactShake); the end of a run shakes longer.
+    /// - Everything that shakes the picture is scaled by the player's setting
+    ///   (CameraSettings): at 0 the camera is perfectly still.
     ///
     /// From spec:
     /// - Base FOV 55°, widening with speed
@@ -50,6 +53,13 @@ namespace Nightflow.Systems
         private const float LookAheadFactor = 0.5f;       // s of travel looked ahead
         private const float MaxLookAhead = 15f;           // m
         private const float LookHeight = 0.8f;            // m above the car's origin
+
+        // Sideways the camera follows late, so that in a lane change the car is
+        // seen to move and not only the road. The view turns with the car's
+        // sideways speed by this share, or the whole road would swing
+        private const float SideResponse = 5f;            // 1/s
+        private const float MaxSideLag = 1.2f;            // m
+        private const float SideTurnShare = 0.4f;
 
         // Smoothing rates (1/s, exponential)
         private const float HeadingResponse = 6f;
@@ -86,6 +96,7 @@ namespace Nightflow.Systems
         // Crash camera
         private const float CrashZoomResponse = 2f;       // 1/s
         private const float CrashMaxDistance = 20f;       // max zoom distance
+        private const float CrashTunnelHeight = 4.2f;     // meters above vehicle; tunnel ceilings are 6 m above the road
 
         // Environment offsets (fork pull-back etc.) decay back to neutral
         private const float EnvironmentOffsetDecay = 2f;  // 1/s
@@ -104,10 +115,15 @@ namespace Nightflow.Systems
 
         // State (single player camera)
         private float3 _recoilOffset;
+        private float _impactShake;          // strength of the shake going on
+        private float _impactShakeLeft;      // s
+        private float _impactShakeDuration;  // s
+        private quaternion _rotation;        // smoothed, without the impact shake
         private float _wobblePhase;
         private float _suspensionShakePhase;
         private float _shakeTime;
         private float3 _heading;
+        private float _sideLag;              // how far the car is ahead of the camera sideways (m, + = right)
         private float _accelOffset;
         private float _prevSpeed;
         private bool _wasCrashed;
@@ -116,10 +132,15 @@ namespace Nightflow.Systems
         public void OnCreate(ref SystemState state)
         {
             _recoilOffset = float3.zero;
+            _impactShake = 0f;
+            _impactShakeLeft = 0f;
+            _impactShakeDuration = ImpactShake.Duration;
+            _rotation = quaternion.identity;
             _wobblePhase = 0f;
             _suspensionShakePhase = 0f;
             _shakeTime = 0f;
             _heading = new float3(0f, 0f, 1f);
+            _sideLag = 0f;
             _accelOffset = 0f;
             _prevSpeed = 0f;
             _wasCrashed = false;
@@ -135,6 +156,7 @@ namespace Nightflow.Systems
             float3 playerPos = float3.zero;
             quaternion playerRot = quaternion.identity;
             float playerSpeed = 0f;
+            float sideSpeed = 0f;
             float yawOffset = 0f;
             float yawRate = 0f;
             bool isDrifting = false;
@@ -143,6 +165,7 @@ namespace Nightflow.Systems
             float totalDamage = 0f;
             float impulseMagnitude = 0f;
             float3 impulseDirection = float3.zero;
+            float hitStrength = 0f;
             float3 travelVelocity = float3.zero;
             float tractionUsage = 0f;
 
@@ -157,6 +180,7 @@ namespace Nightflow.Systems
                 playerPos = transform.ValueRO.Position;
                 playerRot = transform.ValueRO.Rotation;
                 playerSpeed = velocity.ValueRO.Forward;
+                sideSpeed = velocity.ValueRO.Lateral;
                 yawOffset = driftState.ValueRO.YawOffset;
                 yawRate = driftState.ValueRO.YawRate;
                 isDrifting = driftState.ValueRO.IsDrifting;
@@ -201,6 +225,7 @@ namespace Nightflow.Systems
                 {
                     impulseMagnitude = impulse.ValueRO.Magnitude;
                     impulseDirection = impulse.ValueRO.Direction;
+                    hitStrength = ImpactShake.Strength(collision.ValueRO.ImpactSpeed, collision.ValueRO.Severity);
                 }
                 break;
             }
@@ -224,6 +249,12 @@ namespace Nightflow.Systems
                 ? math.normalize(travelVelocity)
                 : carForward;
 
+            // The drift camera and the crash camera go with the car
+            if (isDrifting || isCrashed)
+                sideSpeed = 0f;
+            float sideAngle = math.atan2(sideSpeed, math.max(playerSpeed, 1f));
+            travel = math.mul(quaternion.RotateY(-(1f - SideTurnShare) * sideAngle), travel);
+
             // Cut on the first frame, when the wreck is reset, and through the
             // black Reset phase of any vehicle reset (RESTART from the pause
             // menu or leaving a run for the main menu reset a car that never
@@ -231,21 +262,32 @@ namespace Nightflow.Systems
             bool resetUnderBlack = SystemAPI.TryGetSingleton<GameState>(out GameState flow)
                 && flow.CrashPhase == CrashFlowPhase.Reset;
             bool cut = !_initialized || (_wasCrashed && !isCrashed) || resetUnderBlack;
+            bool crashStarted = isCrashed && !_wasCrashed;
             _initialized = true;
             _wasCrashed = isCrashed;
+
+            // The player's setting (0 when camera shake is off)
+            float shakeScale = SystemAPI.TryGetSingleton<CameraSettings>(out CameraSettings settings)
+                ? math.saturate(settings.ShakeScale)
+                : 1f;
 
             if (cut)
             {
                 _heading = travel;
+                _sideLag = 0f;
                 _accelOffset = 0f;
                 _prevSpeed = playerSpeed;
                 _recoilOffset = float3.zero;
+                _impactShakeLeft = 0f;
             }
             else
             {
                 _heading = math.normalizesafe(
                     math.lerp(_heading, travel, VehicleDynamics.Damp(HeadingResponse, deltaTime)),
                     travel);
+                _sideLag = math.clamp(
+                    math.lerp(_sideLag, sideSpeed / SideResponse, VehicleDynamics.Damp(SideResponse, deltaTime)),
+                    -MaxSideLag, MaxSideLag);
             }
 
             // =============================================================
@@ -272,6 +314,19 @@ namespace Nightflow.Systems
 
             // Decay recoil (exponential, frame-rate independent)
             _recoilOffset *= math.exp(-ImpactRecoilDecay * deltaTime);
+
+            // =============================================================
+            // Impact Shake
+            // =============================================================
+
+            _impactShakeLeft = math.max(0f, _impactShakeLeft - deltaTime);
+            float impactShake = _impactShake * ImpactShake.Envelope(_impactShakeLeft, _impactShakeDuration);
+
+            // A new hit takes over from a shake that has already died down further
+            if (crashStarted)
+                StartImpactShake(1f, ImpactShake.CrashDuration, ref impactShake);
+            else if (!cut && hitStrength > impactShake)
+                StartImpactShake(hitStrength, ImpactShake.Duration, ref impactShake);
 
             // =============================================================
             // Damage Wobble
@@ -343,6 +398,10 @@ namespace Nightflow.Systems
             float shakeY = (math.sin(_shakeTime * 43.1f) * 0.5f + math.sin(_shakeTime * 71.9f) * 0.5f) * shakeAmp;
             float shakeRoll = isCrashed ? 0f : math.sin(_shakeTime * 23.3f) * TractionShakeRoll * tractionEdge;
 
+            float3 impactWave = ImpactShake.Wave(_shakeTime) * impactShake;
+            shakeX += impactWave.x * ImpactShake.Distance;
+            shakeY += impactWave.y * ImpactShake.Distance;
+
             // =============================================================
             // Update Camera State
             // =============================================================
@@ -368,7 +427,9 @@ namespace Nightflow.Systems
                     // =========================================================
                     camera.ValueRW.Mode = CameraMode.Crash;
                     targetDistance = CrashMaxDistance;
-                    targetHeight = BaseHeight * 2f;
+                    targetHeight = UnderTunnelCeiling(ref state, playerPos.z)
+                        ? CrashTunnelHeight
+                        : BaseHeight * 2f;
                     targetFOV = camera.ValueRO.FOV;
                     distanceResponse = CrashZoomResponse;
                     heightResponse = CrashZoomResponse;
@@ -432,28 +493,29 @@ namespace Nightflow.Systems
 
                 // Rigid offset from the car (smoothed above), so the camera
                 // never lags further behind as the speed builds
-                float3 cameraPos = playerPos
+                float3 followed = playerPos - right * _sideLag;
+                float3 cameraPos = followed
                     - _heading * camera.ValueRO.FollowDistance
                     + up * camera.ValueRO.FollowHeight
                     + right * camera.ValueRO.LateralOffset
                     + camera.ValueRO.TargetOffset;
 
-                // Recoil, damage wobble, suspension shake, speed/traction shake
-                cameraPos += _recoilOffset;
-                cameraPos += right * (wobbleAmount + suspensionShake.x + shakeX);
-                cameraPos += up * (suspensionShake.y + shakeY);
+                // Recoil, damage wobble, suspension shake, speed/traction/impact shake
+                cameraPos += shakeScale * (_recoilOffset
+                    + right * (wobbleAmount + suspensionShake.x + shakeX)
+                    + up * (suspensionShake.y + shakeY));
 
                 camera.ValueRW.Position = cameraPos;
 
                 // Look down the road just ahead of the car
                 float lookAhead = math.min(MaxLookAhead, math.max(playerSpeed, 0f) * LookAheadFactor);
-                float3 lookTarget = playerPos + _heading * lookAhead + up * LookHeight;
+                float3 lookTarget = followed + _heading * lookAhead + up * LookHeight;
                 float3 lookDir = math.normalizesafe(lookTarget - cameraPos, _heading);
 
                 quaternion targetRot = quaternion.LookRotationSafe(lookDir, up);
 
                 // Apply roll from drift + damage wobble + traction shake
-                float totalRoll = camera.ValueRO.Roll + wobbleAmount * 0.5f + shakeRoll;
+                float totalRoll = camera.ValueRO.Roll + (wobbleAmount * 0.5f + shakeRoll) * shakeScale;
                 if (math.abs(totalRoll) > 0.0001f)
                 {
                     targetRot = math.mul(targetRot, quaternion.RotateZ(totalRoll));
@@ -468,10 +530,39 @@ namespace Nightflow.Systems
                 }
                 camera.ValueRW.YawOffset = whipYaw;
 
-                camera.ValueRW.Rotation = cut
+                _rotation = cut
                     ? targetRot
-                    : math.slerp(camera.ValueRO.Rotation, targetRot, VehicleDynamics.Damp(LookResponse, deltaTime));
+                    : math.slerp(_rotation, targetRot, VehicleDynamics.Damp(LookResponse, deltaTime));
+
+                // The impact's roll is too quick for the smoothing: it goes on top
+                camera.ValueRW.Rotation = math.mul(_rotation,
+                    quaternion.RotateZ(impactWave.z * ImpactShake.Roll * shakeScale));
             }
+        }
+
+        private void StartImpactShake(float strength, float duration, ref float current)
+        {
+            _impactShake = strength;
+            _impactShakeDuration = duration;
+            _impactShakeLeft = duration;
+            current = strength;
+        }
+
+        /// <summary>
+        /// Whether the crash camera, which stays behind the wreck, is or will
+        /// come to be inside a tunnel.
+        /// </summary>
+        private bool UnderTunnelCeiling(ref SystemState state, float wreckZ)
+        {
+            foreach (var segment in SystemAPI.Query<RefRO<TrackSegment>>().WithAll<TrackSegmentTag>())
+            {
+                if (segment.ValueRO.Type == (int)TrackSegmentType.Tunnel &&
+                    segment.ValueRO.StartZ < wreckZ &&
+                    segment.ValueRO.EndZ > wreckZ - CrashMaxDistance)
+                    return true;
+            }
+
+            return false;
         }
     }
 

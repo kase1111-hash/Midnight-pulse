@@ -3,6 +3,7 @@
 // alignment and loss of control. Expected values come from the Python
 // reference model the constants were tuned with.
 
+using System.Collections.Generic;
 using NUnit.Framework;
 using Unity.Mathematics;
 using Nightflow.Components;
@@ -171,6 +172,72 @@ namespace Nightflow.Tests
         }
 
         [Test]
+        public void ResumedRun_GetsBackToThePausedSpeed()
+        {
+            float v = 28f;
+            float resume = 60f;
+            int frames = 0;
+
+            while (resume > 0f && frames < 600)
+            {
+                v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, false, float.MaxValue, Dt);
+                frames++;
+            }
+
+            Assert.AreEqual(60f, v, 1e-3f);
+            Assert.Less(frames * Dt, 3f);
+        }
+
+        [Test]
+        public void ResumedRun_WaitsForTheLaneToClear()
+        {
+            float v = 28f;
+            float resume = 60f;
+
+            for (int i = 0; i < 60; i++)
+                v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, false, 30f, Dt);
+
+            Assert.AreEqual(30f, v, 1e-3f);
+            Assert.AreEqual(60f, resume);
+
+            // Slower car right ahead: held, never braked
+            Assert.AreEqual(28f, VehicleDynamics.StepResumeSpeed(28f, ref resume, 41f, false, 20f, Dt));
+        }
+
+        [Test]
+        public void ResumedRun_BrakingGoesNoLowerThanTheBrakeAllows()
+        {
+            // Below the brake's floor: held while braking, then pulled up to
+            // the floor and no further
+            float v = 28f;
+            float resume = 60f;
+            for (int i = 0; i < 60; i++)
+                v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, true, float.MaxValue, Dt);
+
+            Assert.AreEqual(28f, v);
+
+            for (int i = 0; i < 300; i++)
+                v = VehicleDynamics.StepResumeSpeed(v, ref resume, 41f, false, float.MaxValue, Dt);
+
+            Assert.AreEqual(41f, v, 1e-3f);
+            Assert.AreEqual(0f, resume);
+
+            // Above it: the brake ends the pull
+            resume = 60f;
+            Assert.AreEqual(50f, VehicleDynamics.StepResumeSpeed(50f, ref resume, 41f, true, float.MaxValue, Dt));
+            Assert.AreEqual(0f, resume);
+        }
+
+        [Test]
+        public void ResumedRun_NothingToGetBack_ChangesNothing()
+        {
+            float resume = 40f;
+
+            Assert.AreEqual(45f, VehicleDynamics.StepResumeSpeed(45f, ref resume, 30f, false, 10f, Dt));
+            Assert.AreEqual(0f, resume);
+        }
+
+        [Test]
         public void StepForward_HeldBrake_NeverPullsWithoutAPace()
         {
             // Autopilot / no run: pace 0 disables every pull, the brake still trims
@@ -265,40 +332,33 @@ namespace Nightflow.Tests
 
         #region Lane integration
 
+        // The player's own lane changes are tested in PlayerSteeringTests
+
         [TestCase(40f)]
         [TestCase(80f)]
         [TestCase(100f)]
-        public void LaneChange_ArrivesInNewLaneAndSettles(float speed)
+        public void TimedChange_ArrivesInNewLaneAndSettles(float speed)
         {
-            var result = RunLaneChange(speed, 0f, Dt, 3f, 1);
+            var result = RunTimedChange(speed, Dt, 3f, 1);
 
             Assert.AreEqual(LaneCentre(2), result.Lateral.Offset, 0.01f);
             Assert.AreEqual(0f, result.Lateral.Velocity, 0.05f);
-            Assert.IsFalse(result.LostControl);
+            Assert.Less(result.MaxUsage, VehicleDynamics.TractionWarningUsage);
         }
 
         [Test]
-        public void LaneChange_IsQuick_NotTheOldCrawl()
+        public void TimedChange_IsQuick_NotTheOldCrawl()
         {
             // Regression: lateral motion was scaled by dt twice and took ~18 s
-            var result = RunLaneChange(60f, 0f, Dt, 1.2f, 1);
+            var result = RunTimedChange(40f, Dt, 1.2f, 1);
             Assert.AreEqual(LaneCentre(2), result.Lateral.Offset, 0.25f);
         }
 
         [Test]
-        public void LaneChange_LoadGrowsWithSpeed_SlidesOnlyAtExtremeSpeed()
+        public void TimedChange_IsFrameRateIndependent()
         {
-            Assert.Less(RunLaneChange(80f, 0f, Dt, 3f, 1).MaxUsage, VehicleDynamics.TractionWarningUsage);
-            Assert.Greater(RunLaneChange(120f, 0f, Dt, 3f, 1).MaxUsage, 1f);
-            Assert.IsFalse(RunLaneChange(120f, 0f, Dt, 3f, 1).LostControl);
-            Assert.IsTrue(RunLaneChange(140f, 0f, Dt, 3f, 1).LostControl);
-        }
-
-        [Test]
-        public void LaneChange_IsFrameRateIndependent()
-        {
-            var slow = RunLaneChange(100f, 0f, 1f / 30f, 3f, 1);
-            var fast = RunLaneChange(100f, 0f, 1f / 144f, 3f, 1);
+            var slow = RunTimedChange(80f, 1f / 30f, 3f, 1);
+            var fast = RunTimedChange(80f, 1f / 144f, 3f, 1);
 
             Assert.AreEqual(fast.Lateral.Offset, slow.Lateral.Offset, 0.01f);
             Assert.AreEqual(fast.MaxUsage, slow.MaxUsage, 0.05f);
@@ -307,14 +367,13 @@ namespace Nightflow.Tests
         [Test]
         public void SustainedTightArc_HoldsAt80_SpinsOutAt90()
         {
-            // A constant R = 300 m arc for 4 s: a worst case the generator never
-            // builds (it reaches R = 300 m only for a metre or two at segment
-            // joins, see GeneratedBend_*), kept as a regression on the grip model
-            var safe = RunLaneChange(80f, 1f / 300f, Dt, 4f, 0);
+            // A constant R = 100 m arc for 4 s: a worst case the plan never builds
+            // (see PlannedBends_*), kept as a regression on the grip model
+            SteeredCar safe = new SteeredCar(80f) { Curvature = 1f / 100f }.Wait(4f);
             Assert.IsFalse(safe.LostControl);
             Assert.AreEqual(LaneCentre(1), safe.Lateral.Offset, 0.1f);
 
-            var tooFast = RunLaneChange(90f, 1f / 300f, Dt, 4f, 0);
+            SteeredCar tooFast = new SteeredCar(90f) { Curvature = 1f / 100f }.Wait(4f);
             Assert.IsTrue(tooFast.LostControl);
             Assert.Less(tooFast.Lateral.Offset, LaneCentre(1));   // ran wide (outward = left)
         }
@@ -322,18 +381,40 @@ namespace Nightflow.Tests
         [TestCase(1f / 30f)]
         [TestCase(1f / 60f)]
         [TestCase(1f / 144f)]
-        public void GeneratedBend_GripsTo95_SlidesAt100_LostAt120(float frameTime)
+        public void PlannedBends_HoldTheCarInItsLane(float frameTime)
         {
-            // The tightest bend the track generator can make, read the way
-            // LaneMagnetismSystem reads it (t = progress in world z)
-            Assert.Less(HoldLaneThroughGeneratedBend(95f, frameTime).MaxUsage, 1f);
+            // Hands off the wheel, at the speed the road is built for
+            foreach (float v in new[] { 25f, 40f, 60f, 80f, 100f, 120f, 140f })
+            {
+                SteeredCar car = SteerThroughPlannedBends(v, frameTime);
+                Assert.Less(car.MaxUsage, 0.5f, $"{v} m/s");
+                Assert.AreEqual(LaneCentre(1), car.MinOffset, 0.05f, $"{v} m/s");
+                Assert.AreEqual(LaneCentre(1), car.MaxOffset, 0.05f, $"{v} m/s");
+            }
+        }
 
-            var sliding = HoldLaneThroughGeneratedBend(100f, frameTime);
-            Assert.Greater(sliding.MaxUsage, 1f);
-            Assert.IsFalse(sliding.LostControl);
-
-            Assert.IsFalse(HoldLaneThroughGeneratedBend(110f, frameTime).LostControl);
-            Assert.IsTrue(HoldLaneThroughGeneratedBend(120f, frameTime).LostControl);
+        [TestCase(0f)]
+        [TestCase(1f)]
+        public void PlannedBends_LeaveRoomForALaneChange(float quickness)
+        {
+            // At the worst moment, to either side, with the slowest and the
+            // quickest steering: nothing slides up to 70 m/s and no car is lost
+            // up to 120. Faster than that the road is close to straight, and a
+            // lane change takes all the grip there is by itself
+            foreach (float v in new[] { 40f, 55f, 70f, 80f, 100f, 120f })
+            {
+                float end = SecondsToDrive(HardestStretch(v), v);
+                foreach (int direction in new[] { -1, 1 })
+                {
+                    for (float at = 0f; at < end; at += 0.25f)
+                    {
+                        SteeredCar car = SteerThroughPlannedBends(v, Dt, at, direction, quickness);
+                        Assert.IsFalse(car.LostControl, $"{v} m/s, {at} s, {direction}");
+                        if (v <= 70f)
+                            Assert.Less(car.MaxUsage, 1f, $"{v} m/s, {at} s, {direction}");
+                    }
+                }
+            }
         }
 
         // Wear a car can carry and keep running: a part fails at health 0.1,
@@ -352,8 +433,8 @@ namespace Nightflow.Tests
         {
             float worst = 0f;
             foreach (int dir in new[] { -1, 1 })
-                for (float at = 0f; at < 1200f / v; at += 0.25f)
-                    worst = math.max(worst, DriveGeneratedBend(v, Dt, true, at, dir, share).MaxUsage);
+                for (float at = 0f; at < SecondsToDrive(HardestStretch(v), v); at += 0.25f)
+                    worst = math.max(worst, AutopilotThroughPlannedBends(v, share, at, dir).MaxUsage);
             return worst;
         }
 
@@ -362,12 +443,12 @@ namespace Nightflow.Tests
         {
             // The autopilot keeps a paused or idle run at its hold speed (or
             // below it, the speed it was paused at) and dodges hazards with lane
-            // changes: even one made anywhere in the tightest generated bend
+            // changes: even one made anywhere in the hardest planned bends
             // must stay below the tyre squeal (usage 0.75), so nothing slides or
             // squeals under the menu. Regression: its changes took the player's
             // shorter time below ~67 m/s and squealed on failed tyres at ~50
             float hold = GameFlowLogic.SuspendedRunHoldSpeed(share);
-            Assert.Less(DriveGeneratedBend(hold, Dt, true, -1f, 1, share).MaxUsage, 0.5f);
+            Assert.Less(AutopilotThroughPlannedBends(hold, share).MaxUsage, 0.5f);
 
             foreach (float v in new[] { 40f, 45f, 50f, 55f, hold })
             {
@@ -382,57 +463,21 @@ namespace Nightflow.Tests
             // Paused faster than its hold speed, the autopilot sheds the excess
             // at SettleDecel and keeps dodging meanwhile (running over the
             // hazard would cost far more): even a dodge in the worst place in
-            // the tightest generated bend, right after the handoff, stays clear
-            // of the squeal from 1.05x the hold speed and never slides from 1.2x
+            // the hardest planned bends, right after the handoff, stays clear
+            // of the squeal, however fast the run was
             float hold = GameFlowLogic.SuspendedRunHoldSpeed(share);
-            Assert.Less(WorstDodgeWhileSettling(hold * 1.05f, share), 0.75f, $"share {share}");
-            Assert.Less(WorstDodgeWhileSettling(hold * 1.2f, share), 1f, $"share {share}");
+            foreach (float excess in new[] { 1.05f, 1.2f, 1.6f, 2f })
+                Assert.Less(WorstDodgeWhileSettling(hold * excess, share), 0.75f, $"share {share}, {excess}x");
         }
 
         private static float WorstDodgeWhileSettling(float fromSpeed, float share)
         {
             float worst = 0f;
-            for (float handoff = 0f; handoff < 1200f / fromSpeed; handoff += 1f)
+            for (float handoff = 0f; handoff < SecondsToDrive(HardestStretch(fromSpeed), fromSpeed); handoff += 1f)
                 foreach (float after in new[] { 0f, 0.5f, 1f })
                     foreach (int dir in new[] { -1, 1 })
-                        worst = math.max(worst, SettleThroughGeneratedBend(fromSpeed, share, handoff, handoff + after, dir));
+                        worst = math.max(worst, SettleThroughPlannedBends(fromSpeed, share, handoff, handoff + after, dir));
             return worst;
-        }
-
-        [TestCase(1f / 30f)]
-        [TestCase(1f / 60f)]
-        [TestCase(1f / 144f)]
-        public void LaneChange_HeldIntoABlockedLane_NoHarderThanATap(float frameTime)
-        {
-            // Regression: the in-lane lean's rate was fed to the spring's damper,
-            // so a change started from a full lean (key held into a blocked lane
-            // until it cleared) kicked the car back toward the old lane first
-            // and slid ~20 m/s earlier than a tapped change
-            foreach (float v in new[] { 80f, 100f, 110f })
-            {
-                var tapped = RunLaneChange(v, 0f, frameTime, 3f, 1);
-                var held = RunLaneChange(v, 0f, frameTime, 3f, 1, heldSteer: 1f, leanedAtStart: true);
-
-                Assert.LessOrEqual(held.MaxUsage, tapped.MaxUsage + 0.02f, $"{v} m/s");
-                Assert.IsFalse(held.LostControl, $"{v} m/s");
-                Assert.Greater(held.MinOffset, LaneCentre(1) + VehicleDynamics.InLaneOffsetMax - 0.05f,
-                    $"{v} m/s: ran back toward the old lane");
-            }
-        }
-
-        [TestCase(1f / 30f)]
-        [TestCase(1f / 60f)]
-        [TestCase(1f / 144f)]
-        public void LaneChange_KeyHeldIntoTheEdgeLane_NoHarderThanATap(float frameTime)
-        {
-            // The lean comes back on as the change completes with the key held
-            foreach (float v in new[] { 80f, 100f, 110f })
-            {
-                var tapped = RunLaneChange(v, 0f, frameTime, 3f, 1, fromLane: 2);
-                var held = RunLaneChange(v, 0f, frameTime, 3f, 1, heldSteer: 1f, fromLane: 2);
-                Assert.LessOrEqual(held.MaxUsage, tapped.MaxUsage + 0.02f, $"{v} m/s");
-                Assert.IsFalse(held.LostControl, $"{v} m/s");
-            }
         }
 
         [Test]
@@ -457,29 +502,6 @@ namespace Nightflow.Tests
             Assert.AreEqual(1.5f, rMid, 1e-5f);
             Assert.AreEqual(1f, end, 1e-6f);
             Assert.AreEqual(0f, rEnd, 1e-6f);
-        }
-
-        [TestCase(0.1f)]
-        [TestCase(0.25f)]
-        [TestCase(0.45f)]
-        public void LaneBlend_AbortCarriesOnFromWhereTheCarIs(float progressAtAbort)
-        {
-            const float duration = 0.8f;
-
-            // Just before the abort, heading for the new lane
-            float before = VehicleDynamics.LaneBlend(progressAtAbort * duration, duration, false, out float rateBefore);
-
-            // SteeringSystem mirrors the timer and flags the abort
-            float mirrored = duration * (1f - progressAtAbort);
-            float after = VehicleDynamics.LaneBlend(mirrored, duration, true, out float rateAfter);
-
-            Assert.AreEqual(before, after, 1e-5f, "lateral target must not jump on an abort");
-            Assert.Greater(rateBefore, 0f);
-            Assert.Less(rateAfter, 0f, "an aborted change heads back to the original lane");
-            Assert.AreEqual(rateBefore, -rateAfter, 1e-4f);
-
-            // ...and finishes exactly back in the original lane
-            Assert.AreEqual(0f, VehicleDynamics.LaneBlend(duration, duration, true, out _), 1e-6f);
         }
 
         [Test]
@@ -731,14 +753,13 @@ namespace Nightflow.Tests
         {
             // Regression: yielding toward the edge for an ambulance and then
             // moving over into the edge lane ran the target into the soft edge
-            // while the spring still chased the lane change's speed (usage 1.5
-            // at 100 m/s against 0.87 for the same change on its own)
+            // while the spring still chased the lane change's speed
             float halfRoad = GameConstants.RoadWidth * 0.5f;
             float limit = halfRoad * VehicleDynamics.EdgeSoftZoneRatio - VehicleDynamics.AvoidanceEdgeMargin;
             foreach (float v in new[] { 90f, 100f, 110f })
             {
-                var plain = RunLaneChange(v, 0f, frameTime, 3f, 1, fromLane: 2);
-                var yielding = RunLaneChange(v, 0f, frameTime, 3f, 1, fromLane: 2, yieldRequest: 2.2f);
+                var plain = RunTimedChange(v, frameTime, 3f, 1, fromLane: 2);
+                var yielding = RunTimedChange(v, frameTime, 3f, 1, fromLane: 2, yieldRequest: 2.2f);
 
                 Assert.LessOrEqual(yielding.MaxUsage, plain.MaxUsage + 0.05f, $"{v} m/s");
                 Assert.IsFalse(yielding.LostControl, $"{v} m/s");
@@ -755,13 +776,12 @@ namespace Nightflow.Tests
         {
             // Regression: a change toward the emergency vehicle's side (the
             // yield pointing back at the lane being left) faded that yield too,
-            // so the target crossed the lane plus the yield in one change and
-            // slid from 60 m/s (usage 1.03 against 0.42 for the same change).
-            // The yield now stays applied and the car keeps it in the new lane
+            // so the target crossed the lane plus the yield in one change. The
+            // yield now stays applied and the car keeps it in the new lane
             foreach (float v in new[] { 60f, 80f, 100f })
             {
-                var plain = RunLaneChange(v, 0f, frameTime, 3f, 1);
-                var against = RunLaneChange(v, 0f, frameTime, 3f, 1, yieldRequest: -2.2f);
+                var plain = RunTimedChange(v, frameTime, 3f, 1);
+                var against = RunTimedChange(v, frameTime, 3f, 1, yieldRequest: -2.2f);
 
                 Assert.LessOrEqual(against.MaxUsage, plain.MaxUsage + 0.05f, $"{v} m/s");
                 Assert.IsFalse(against.LostControl, $"{v} m/s");
@@ -781,8 +801,8 @@ namespace Nightflow.Tests
             // slid from 60 m/s (usage 0.9 even with the autopilot's grip at 85)
             foreach (float v in new[] { 60f, 80f, 100f })
             {
-                var plain = RunLaneChange(v, 0f, frameTime, 3f, -1);
-                var crossing = RunLaneChange(v, 0f, frameTime, 3f, -1, yieldRequest: -2.7f, yieldBefore: 1.3f);
+                var plain = RunTimedChange(v, frameTime, 3f, -1);
+                var crossing = RunTimedChange(v, frameTime, 3f, -1, yieldRequest: -2.7f, yieldBefore: 1.3f);
 
                 Assert.LessOrEqual(crossing.MaxUsage, plain.MaxUsage + 0.05f, $"{v} m/s");
                 Assert.IsFalse(crossing.LostControl, $"{v} m/s");
@@ -853,12 +873,12 @@ namespace Nightflow.Tests
         {
             foreach (float v in new[] { 90f, 100f, 110f })
             {
-                var plain = RunLaneChange(v, 0f, frameTime, 3f, 1);
+                var plain = RunTimedChange(v, frameTime, 3f, 1);
                 float worst = 0f;
                 bool lost = false;
                 for (float exitAt = 0.5f; exitAt < 1.2f; exitAt += 0.02f)
                 {
-                    var r = RunLaneChange(v, 0f, frameTime, 3f, 1, forkExitAt: exitAt);
+                    var r = RunTimedChange(v, frameTime, 3f, 1, forkExitAt: exitAt);
                     worst = math.max(worst, r.MaxUsage);
                     lost |= r.LostControl;
                 }
@@ -897,6 +917,7 @@ namespace Nightflow.Tests
             public float MinOffset;
             public float MaxTarget;
             public float MaxOffset;
+            public float Seconds;
             public bool LostControl;
         }
 
@@ -940,25 +961,22 @@ namespace Nightflow.Tests
 
         /// <summary>
         /// Mirrors LaneMagnetismSystem + VehicleMovementSystem for one car at a
-        /// constant speed: fromLane to fromLane + direction (0 = hold the lane)
-        /// on a road of constant curvature, optionally with a steer key held the
-        /// whole time (leaning the car while it is not changing lanes) and
-        /// starting from a settled lean (held into a blocked lane until it
-        /// cleared), or driven by the autopilot (more grip and magnetism).
+        /// constant speed on a straight road: a timed lane change from fromLane
+        /// to fromLane + direction, the way the autopilot makes it, or
+        /// (asPlayer) as quick as HazardPlacement counts on and without the
+        /// autopilot's extra grip and magnetism.
         /// </summary>
-        private static LaneChangeResult RunLaneChange(float speed, float curvature, float frameTime,
-            float seconds, int direction, float heldSteer = 0f, bool leanedAtStart = false,
-            int fromLane = 1, bool autopilot = false, float yieldRequest = 0f, float forkExitAt = -1f,
-            float yieldBefore = float.NaN)
+        private static LaneChangeResult RunTimedChange(float speed, float frameTime,
+            float seconds, int direction, int fromLane = 1, float yieldRequest = 0f, float forkExitAt = -1f,
+            float yieldBefore = float.NaN, bool asPlayer = false, float until = float.MaxValue)
         {
             float from = LaneCentre(fromLane);
             float to = LaneCentre(fromLane + direction);
-            float duration = autopilot
-                ? AutopilotLogic.LaneChangeDuration(speed, GameFlowLogic.SuspendedRunHoldSpeed(1f))
-                : HazardPlacement.LaneChangeDuration(speed);
-            float magnetism = math.clamp(math.sqrt(speed / 40f), 0.75f, 1.25f) * (autopilot ? 1.5f : 1f);
-            float grip = VehicleDynamics.GripLimit(speed, 1f, false, 1f, false, false, autopilot);
-            float lean = leanedAtStart ? VehicleDynamics.InLaneOffset(heldSteer) : 0f;
+            float duration = asPlayer
+                ? HazardPlacement.LaneChangeDuration(speed)
+                : AutopilotLogic.LaneChangeDuration(speed, GameFlowLogic.SuspendedRunHoldSpeed(1f));
+            float magnetism = math.clamp(math.sqrt(speed / 40f), 0.75f, 1.25f) * (asPlayer ? 1f : 1.5f);
+            float grip = VehicleDynamics.GripLimit(speed, 1f, false, 1f, false, false, !asPlayer);
 
             // An emergency yield already settled before the change starts (at
             // yieldBefore when given: the request has just changed to
@@ -967,16 +985,16 @@ namespace Nightflow.Tests
             float avoid = 0f;
             float settledRequest = float.IsNaN(yieldBefore) ? yieldRequest : yieldBefore;
             for (int i = 0; i < 600; i++)
-                avoid = VehicleDynamics.StepAvoidance(avoid, settledRequest, from + lean, halfRoad, 1f / 60f);
+                avoid = VehicleDynamics.StepAvoidance(avoid, settledRequest, from, halfRoad, 1f / 60f);
             float applied = avoid, yieldShare = 1f;
             bool wasChanging = false;
 
-            var lateral = new LateralState { Offset = from + lean + avoid };
+            var lateral = new LateralState { Offset = from + avoid };
             var drift = new DriftState();
             var result = new LaneChangeResult { MinOffset = lateral.Offset, MaxOffset = lateral.Offset, MaxTarget = lateral.Offset };
 
             float timer = 0f;
-            bool changing = direction != 0;
+            bool changing = true;
             int frames = (int)math.round(seconds / frameTime);
             float forkDeficit = 0f;
             const float forkSeconds = 2f;
@@ -1003,12 +1021,6 @@ namespace Nightflow.Tests
                         changing = false;
                 }
 
-                // In-lane lean: position only, never fed to the spring's damper,
-                // following its exact path through the frame
-                float desiredLean = changing ? 0f : VehicleDynamics.InLaneOffset(heldSteer);
-                float leanStart = lean;
-                lean = VehicleDynamics.LeanAt(leanStart, desiredLean, frameTime);
-
                 // Emergency yield, as LaneMagnetismSystem applies it: it holds
                 // still during a lane change; a change the way it points takes
                 // it over (fades with the blend, rate fed); one pointing back
@@ -1018,7 +1030,7 @@ namespace Nightflow.Tests
                 wasChanging = changingThisFrame;
                 float appliedStart = applied;
                 if (!changingThisFrame)
-                    avoid = VehicleDynamics.StepAvoidance(avoid, yieldRequest, target + lean, halfRoad, frameTime);
+                    avoid = VehicleDynamics.StepAvoidance(avoid, yieldRequest, target, halfRoad, frameTime);
                 applied = avoid;
                 yieldShare = 1f;
                 float feed = targetVelocity;
@@ -1031,10 +1043,9 @@ namespace Nightflow.Tests
 
                 var input = new LateralInputs
                 {
-                    TargetOffset = target + lean + applied,
+                    TargetOffset = target + applied,
                     TargetVelocity = feed,
                     Magnetism = magnetism * (1f - forkDeficit),
-                    CurveAccel = VehicleDynamics.CurveAcceleration(speed, curvature),
                     Grip = grip,
                     ForwardSpeed = speed,
                     HalfRoadWidth = GameConstants.RoadWidth * 0.5f,
@@ -1046,7 +1057,6 @@ namespace Nightflow.Tests
                 for (int i = 0; i < n; i++)
                 {
                     input.TargetOffset = target + targetVelocity * (i * h)
-                        + VehicleDynamics.LeanAt(leanStart, desiredLean, (i + 1) * h)
                         + math.lerp(appliedStart, applied, (i + 1) / (float)n);
                     result.MaxTarget = math.max(result.MaxTarget, input.TargetOffset);
                     VehicleDynamics.StepLateral(ref lateral, input, h);
@@ -1064,81 +1074,97 @@ namespace Nightflow.Tests
                 result.MaxUsage = math.max(result.MaxUsage, lateral.Usage);
                 result.MinOffset = math.min(result.MinOffset, lateral.Offset);
                 result.MaxOffset = math.max(result.MaxOffset, lateral.Offset);
-                if (!autopilot && VehicleDynamics.IsLostControl(slip, speed))
+                result.Seconds = now + frameTime;
+                if (VehicleDynamics.IsLostControl(slip, speed))
                     result.LostControl = true;
+                if (math.abs(lateral.Offset - from) > until)
+                    break;
             }
 
             result.Lateral = lateral;
             return result;
         }
 
-        /// <summary>
-        /// The tightest bend TrackGenerationSystem can build: segments of
-        /// SegmentLength with Hermite tangents at half the chord
-        /// (TangentAlpha 0.5), every one turning the same way at the full
-        /// MaxYawChange, the yaw cut back until the 11-sample peak curvature is
-        /// 1 / MinCurveRadius. The heading starts turned left so the chain stays
-        /// within the generator's ~25 degrees of +Z.
-        /// </summary>
-        private static void TightestGeneratedBend(int count,
-            out float3[] p0, out float3[] t0, out float3[] p1, out float3[] t1)
+        /// <summary>Seconds a timed change of the player's would take to bring the car this far (m) out of its lane.</summary>
+        internal static float SecondsOutOfTheLane(float speed, float metres)
         {
-            const float length = GameConstants.SegmentLength;
-            const float tangentAlpha = 0.5f;
-            const float maxYaw = 0.15f;
-            const float minRadius = 300f;
+            return RunTimedChange(speed, Dt, 9f, 1, asPlayer: true, until: metres).Seconds;
+        }
 
-            p0 = new float3[count];
-            t0 = new float3[count];
-            p1 = new float3[count];
-            t1 = new float3[count];
+        private static readonly Dictionary<float, RoadPiece[]> HardestStretches = new Dictionary<float, RoadPiece[]>();
 
-            float3 position = float3.zero;
-            float3 tangent = math.mul(quaternion.RotateY(-0.2f), new float3(0f, 0f, 1f));
+        /// <summary>
+        /// The winding stretch with the sharpest bend that RoadPlan makes for a
+        /// speed when the road winds the most, out of many, and the straight
+        /// road that leads up to it.
+        /// </summary>
+        private static RoadPiece[] HardestStretch(float speed)
+        {
+            if (HardestStretches.TryGetValue(speed, out RoadPiece[] hardest))
+                return hardest;
 
-            for (int k = 0; k < count; k++)
+            float sharpest = 0f;
+            for (uint seed = 1; seed <= 40; seed++)
             {
-                float yaw = maxYaw;
-                float3 end = float3.zero, ta = float3.zero, tb = float3.zero;
-                for (int pass = 0; pass < 2; pass++)
+                RoadPlanState state = RoadPlan.Start(float3.zero, 0f, 0f, seed);
+                var stretch = new List<RoadPiece>();
+                float sharp = 0f;
+                for (int i = 0; i < 80; i++)
                 {
-                    float3 endTangent = math.mul(quaternion.RotateY(yaw), tangent);
-                    end = position + math.normalize(tangent + endTangent) * length;
-                    ta = tangent * length * tangentAlpha;
-                    tb = endTangent * length * tangentAlpha;
+                    RoadPiece piece = RoadPlan.Next(ref state, 1f, speed);
+                    if (piece.IsStraight && sharp > 0f)
+                    {
+                        if (sharp > sharpest)
+                        {
+                            sharpest = sharp;
+                            hardest = stretch.ToArray();
+                        }
 
-                    float peak = 0f;
-                    for (int i = 0; i <= 10; i++)
-                        peak = math.max(peak, SplineUtilities.EvaluateCurvature(position, ta, end, tb, i / 10f));
+                        stretch.Clear();
+                        sharp = 0f;
+                    }
 
-                    if (pass == 0 && peak > 1f / minRadius)
-                        yaw *= (1f / minRadius) / peak;
-                    else
-                        break;
+                    stretch.Add(piece);
+                    sharp = math.max(sharp, math.abs(SplineUtilities.EvaluateSignedCurvature(
+                        piece.P0, piece.T0, piece.P1, piece.T1, 1f)));
                 }
-
-                p0[k] = position;
-                t0[k] = ta;
-                p1[k] = end;
-                t1[k] = tb;
-
-                position = end;
-                tangent = math.normalize(tb);
             }
+
+            HardestStretches[speed] = hardest;
+            return hardest;
         }
 
-        /// <summary>
-        /// A car holding its lane at a constant speed through the tightest
-        /// generated bend, reading the curvature the way LaneMagnetismSystem
-        /// does (t = progress through the segment in world z).
-        /// </summary>
-        private static LaneChangeResult HoldLaneThroughGeneratedBend(float speed, float frameTime, bool autopilot = false)
+        /// <summary>Seconds it takes to drive a road at a constant speed.</summary>
+        private static float SecondsToDrive(RoadPiece[] road, float speed)
         {
-            return DriveGeneratedBend(speed, frameTime, autopilot);
+            float length = 0f;
+            foreach (RoadPiece piece in road)
+                length += piece.Length;
+            return length / speed;
         }
 
         /// <summary>
-        /// The autopilot through the tightest generated bend at
+        /// The bend and the direction of the road at a world z, the way
+        /// LaneMagnetismSystem reads them. False past the end of the road.
+        /// </summary>
+        private static bool ReadRoad(RoadPiece[] road, float z, ref int segment, out float curvature, out float3 forward)
+        {
+            curvature = 0f;
+            forward = default;
+            while (segment < road.Length && z > road[segment].P1.z)
+                segment++;
+            if (segment == road.Length)
+                return false;
+
+            RoadPiece piece = road[segment];
+            float t = SplineUtilities.ParameterAtZ(piece.P0, piece.T0, piece.P1, piece.T1, z);
+            curvature = SplineUtilities.EvaluateSignedCurvature(piece.P0, piece.T0, piece.P1, piece.T1, t);
+            forward = math.normalize(SplineUtilities.EvaluateTangent(piece.P0, piece.T0, piece.P1, piece.T1, t));
+            return true;
+        }
+
+        /// <summary>
+        /// The autopilot through the hardest planned bends at
         /// <paramref name="fromSpeed"/> until <paramref name="handoff"/>
         /// seconds in, then bringing a run paused above its hold speed down to
         /// it as AutopilotSystem does (EaseTargetSpeed with SettleDecel, its
@@ -1146,11 +1172,10 @@ namespace Nightflow.Tests
         /// change, lane 1 to 1 + direction) at <paramref name="laneChangeAt"/>.
         /// Returns the worst tyre usage.
         /// </summary>
-        private static float SettleThroughGeneratedBend(float fromSpeed, float gripShare, float handoff,
+        private static float SettleThroughPlannedBends(float fromSpeed, float gripShare, float handoff,
             float laneChangeAt, int direction)
         {
-            TightestGeneratedBend(6, out var p0, out var t0, out var p1, out var t1);
-
+            RoadPiece[] road = HardestStretch(fromSpeed);
             float hold = GameFlowLogic.SuspendedRunHoldSpeed(gripShare);
             float speed = fromSpeed, eased = fromSpeed;
             float from = LaneCentre(1);
@@ -1158,11 +1183,11 @@ namespace Nightflow.Tests
             var lateral = new LateralState { Offset = from };
             float maxUsage = 0f;
 
-            float z = p0[0].z;
+            float z = road[0].P0.z;
             float time = 0f, timer = 0f, duration = 1f;
             bool changing = false, changed = false;
             int segment = 0;
-            while (segment < p0.Length)
+            while (ReadRoad(road, z, ref segment, out float curvature, out float3 forward))
             {
                 if (time >= handoff)
                 {
@@ -1191,12 +1216,6 @@ namespace Nightflow.Tests
                         changing = false;
                 }
 
-                float t = math.saturate((z - p0[segment].z) / (p1[segment].z - p0[segment].z));
-                float curvature = SplineUtilities.EvaluateSignedCurvature(
-                    p0[segment], t0[segment], p1[segment], t1[segment], t);
-                SplineUtilities.BuildFrameAtT(p0[segment], t0[segment], p1[segment], t1[segment], t,
-                    out float3 _, out float3 forward, out float3 _, out float3 _);
-
                 var input = new LateralInputs
                 {
                     TargetOffset = target,
@@ -1220,41 +1239,59 @@ namespace Nightflow.Tests
                 maxUsage = math.max(maxUsage, lateral.Usage);
                 z += speed * forward.z * Dt;
                 time += Dt;
-                while (segment < p0.Length && z > p1[segment].z)
-                    segment++;
             }
 
             return maxUsage;
         }
 
         /// <summary>
-        /// HoldLaneThroughGeneratedBend, optionally with a lane change (lane 1
-        /// to 1 + direction) starting <paramref name="laneChangeAt"/> seconds in
-        /// (the autopilot's take AutopilotLogic.LaneChangeDuration), and
-        /// optionally on a worn car (VehicleDynamics.GripShare).
+        /// The player at a constant speed through the hardest bends that are
+        /// planned for that speed, optionally with a tap on a steering key
+        /// <paramref name="tapAt"/> seconds in.
         /// </summary>
-        private static LaneChangeResult DriveGeneratedBend(float speed, float frameTime, bool autopilot = false,
-            float laneChangeAt = -1f, int direction = 1, float gripShare = 1f)
+        private static SteeredCar SteerThroughPlannedBends(float speed, float frameTime,
+            float tapAt = -1f, int direction = 1, float quickness = 0f)
         {
-            TightestGeneratedBend(6, out var p0, out var t0, out var p1, out var t1);
+            RoadPiece[] road = HardestStretch(speed);
+            var car = new SteeredCar(speed) { Quickness = quickness };
+            float z = road[0].P0.z;
+            int segment = 0;
+            while (ReadRoad(road, z, ref segment, out car.Curvature, out float3 forward))
+            {
+                bool tapped = tapAt >= 0f && car.Time >= tapAt && car.Time < tapAt + 0.1f;
+                car.Step(tapped ? direction : 0f, frameTime);
+                z += speed * forward.z * frameTime;
+            }
 
-            float magnetism = math.clamp(math.sqrt(speed / 40f), 0.75f, 1.25f) * (autopilot ? 1.5f : 1f);
-            float grip = VehicleDynamics.GripLimit(speed, 1f, false, 1f, false, false, autopilot) * gripShare;
+            return car;
+        }
+
+        /// <summary>
+        /// The autopilot at a constant speed through the hardest bends that are
+        /// planned for that speed, on a car that may be worn
+        /// (VehicleDynamics.GripShare), optionally with one of its lane changes
+        /// (lane 1 to 1 + direction) starting <paramref name="laneChangeAt"/>
+        /// seconds in.
+        /// </summary>
+        private static LaneChangeResult AutopilotThroughPlannedBends(float speed, float gripShare,
+            float laneChangeAt = -1f, int direction = 1)
+        {
+            RoadPiece[] road = HardestStretch(speed);
+
+            float magnetism = math.clamp(math.sqrt(speed / 40f), 0.75f, 1.25f) * 1.5f;
+            float grip = VehicleDynamics.GripLimit(speed, 1f, false, 1f, false, false, true) * gripShare;
             float from = LaneCentre(1);
             float to = LaneCentre(1 + direction);
-            float duration = autopilot
-                ? AutopilotLogic.LaneChangeDuration(speed, GameFlowLogic.SuspendedRunHoldSpeed(gripShare))
-                : HazardPlacement.LaneChangeDuration(speed);
+            float duration = AutopilotLogic.LaneChangeDuration(speed, GameFlowLogic.SuspendedRunHoldSpeed(gripShare));
 
             var lateral = new LateralState { Offset = from };
-            var drift = new DriftState();
             var result = new LaneChangeResult { MinOffset = from, MaxOffset = from };
 
-            float z = p0[0].z;
+            float z = road[0].P0.z;
             float time = 0f, timer = 0f;
             bool changing = false, changed = false;
             int segment = 0;
-            while (segment < p0.Length)
+            while (ReadRoad(road, z, ref segment, out float curvature, out float3 forward))
             {
                 if (!changed && laneChangeAt >= 0f && time >= laneChangeAt)
                 {
@@ -1269,16 +1306,10 @@ namespace Nightflow.Tests
                     float blend = VehicleDynamics.LaneBlend(timer, duration, out float rate);
                     target = math.lerp(from, to, blend);
                     targetVelocity = (to - from) * rate;
-                    timer += frameTime;
+                    timer += Dt;
                     if (timer >= duration)
                         changing = false;
                 }
-
-                float t = math.saturate((z - p0[segment].z) / (p1[segment].z - p0[segment].z));
-                float curvature = SplineUtilities.EvaluateSignedCurvature(
-                    p0[segment], t0[segment], p1[segment], t1[segment], t);
-                SplineUtilities.BuildFrameAtT(p0[segment], t0[segment], p1[segment], t1[segment], t,
-                    out float3 _, out float3 forward, out float3 _, out float3 _);
 
                 var input = new LateralInputs
                 {
@@ -1288,35 +1319,22 @@ namespace Nightflow.Tests
                     CurveAccel = VehicleDynamics.CurveAcceleration(speed, curvature),
                     Grip = grip,
                     ForwardSpeed = speed,
-                    HalfRoadWidth = GameConstants.RoadWidth * 0.5f,
-                    SlipCoupling = 0f,
-                    Yaw = drift.YawOffset
+                    HalfRoadWidth = GameConstants.RoadWidth * 0.5f
                 };
 
-                int n = VehicleDynamics.SubSteps(frameTime, out float h);
+                int n = VehicleDynamics.SubSteps(Dt, out float h);
                 for (int i = 0; i < n; i++)
                 {
                     input.TargetOffset = target + targetVelocity * (i * h);
                     VehicleDynamics.StepLateral(ref lateral, input, h);
                 }
 
-                var yaw = YawInput(speed, 0f, false);
-                yaw.LateralSpeed = lateral.Velocity;
-                yaw.Usage = lateral.Usage;
-                yaw.LoadDirection = lateral.LoadDirection;
-
-                float slip = 0f;
-                for (int i = 0; i < n; i++)
-                    slip = VehicleDynamics.StepYaw(ref drift, yaw, h);
-
                 result.MaxUsage = math.max(result.MaxUsage, lateral.Usage);
-                if (!autopilot && VehicleDynamics.IsLostControl(slip, speed))
-                    result.LostControl = true;
+                result.MinOffset = math.min(result.MinOffset, lateral.Offset);
+                result.MaxOffset = math.max(result.MaxOffset, lateral.Offset);
 
-                z += speed * forward.z * frameTime;
-                time += frameTime;
-                while (segment < p0.Length && z > p1[segment].z)
-                    segment++;
+                z += speed * forward.z * Dt;
+                time += Dt;
             }
 
             result.Lateral = lateral;

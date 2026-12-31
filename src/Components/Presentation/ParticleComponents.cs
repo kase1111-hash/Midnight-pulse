@@ -87,17 +87,12 @@ namespace Nightflow.Components
     }
 
     /// <summary>
-    /// Speed line effect controller (screen-space streaks).
+    /// Speed line effect controller (SpeedLinesSystem).
     /// </summary>
     public struct SpeedLineEffect : IComponentData
     {
         public bool IsActive;
         public float Intensity;         // 0-1 based on speed
-        public float SpeedThreshold;    // Minimum speed to activate
-        public float LineLength;        // Length of speed streaks
-        public float LineDensity;       // Number of lines
-        public float4 LineColor;        // Usually white/cyan
-        public float FadeSpeed;         // How fast lines fade
     }
 
     /// <summary>
@@ -160,11 +155,6 @@ namespace Nightflow.Components
         public float SmokeSpeed;
         public float SmokeLifetime;
         public float SmokeDrag;
-
-        // Speed line settings
-        public float SpeedLineThreshold;
-        public float SpeedLineMaxIntensity;
-        public float4 SpeedLineColor;
 
         // Global settings
         public int MaxTotalParticles;

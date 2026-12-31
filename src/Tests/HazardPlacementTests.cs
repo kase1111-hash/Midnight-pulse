@@ -3,7 +3,9 @@
 // of road as long as a lane change may ever become an unavoidable wall.
 
 using NUnit.Framework;
+using Unity.Mathematics;
 using Nightflow.Systems;
+using Nightflow.Config;
 
 namespace Nightflow.Tests
 {
@@ -18,6 +20,37 @@ namespace Nightflow.Tests
             foreach (int l in lanes) m |= 1 << l;
             return m;
         }
+
+        #region Placement in the lane
+
+        [TestCase(0.35f, 0.125f)]   // Tire
+        [TestCase(0.4f, 0.4f)]      // Debris
+        [TestCase(0.2f, 0.2f)]      // Cone
+        [TestCase(0.3f, 0.75f)]     // Barrier
+        [TestCase(0.9f, 2.25f)]     // Crashed car
+        public void Hazard_NeverReachesIntoTheNextLane(float halfWidth, float halfLength)
+        {
+            float2 half = new float2(halfWidth, halfLength);
+
+            for (int i = 0; i < 200; i++)
+            {
+                float yaw = HazardPlacement.Yaw(half, i / 200f);
+                float edge = VehicleContact.YawedHalfSize(half, yaw).x + HazardPlacement.LateralRoom(half, yaw);
+
+                Assert.LessOrEqual(edge, GameConstants.LaneWidth * 0.5f - HazardPlacement.LaneEdgeGap + 1e-4f);
+            }
+        }
+
+        [Test]
+        public void CrashedCar_FacesEitherWay()
+        {
+            float2 car = new float2(0.9f, 2.25f);
+
+            Assert.Greater(math.cos(HazardPlacement.Yaw(car, 0.25f)), 0.9f);
+            Assert.Less(math.cos(HazardPlacement.Yaw(car, 0.75f)), -0.9f);
+        }
+
+        #endregion
 
         #region IsPassable
 
